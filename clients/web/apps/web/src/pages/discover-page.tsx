@@ -16,6 +16,26 @@ import { isWorkBlocked } from '@hentai-park/domain-model';
 import { DiscoveryTitle, DiscoveryTranslation, useDiscoveryTranslation } from '../discovery-translation.js';
 import { useBackDismissable } from '../native.js';
 
+const DISCOVER_DEFAULT_DOMAIN_ORDER: readonly string[] = [
+  'doujin',
+  'illustration',
+  'anime',
+  'gallery',
+  'jav',
+  'adult',
+  'shortvideo',
+  'aiDrama',
+  'asmr',
+  'novel',
+  'feed',
+  'recording',
+  'live',
+  'onlineGame',
+  'game',
+  'tavern',
+  'other',
+];
+
 export function DiscoverPage({
   navigate,
   category,
@@ -47,9 +67,13 @@ export function DiscoverPage({
 
   const ordered = Array.isArray(prefs.settings.domainOrder) ? (prefs.settings.domainOrder as string[]) : [];
   const selected = Array.isArray(prefs.settings.homeCategories) ? (prefs.settings.homeCategories as string[]) : [];
+  const defaultOrder = [
+    ...DISCOVER_DEFAULT_DOMAIN_ORDER.filter((value) => domainOrder.includes(value)),
+    ...domainOrder.filter((value) => !DISCOVER_DEFAULT_DOMAIN_ORDER.includes(value)),
+  ];
   const categories = [
     ...ordered.filter((value) => domainOrder.includes(value)),
-    ...domainOrder.filter((value) => !ordered.includes(value)),
+    ...defaultOrder.filter((value) => !ordered.includes(value)),
   ].filter(
     (value) =>
       categoryInScope(value, dimension, media) &&
@@ -336,11 +360,12 @@ export function DiscoverPage({
   const hasMoreActions = !sitesOnly || rankSources.length > 0 || reverseAvailable;
   return (
     <DiscoveryTranslation.Provider value={sitesOnly ? null : translation}>
+      <div className={'discover-page' + (!category ? ' is-discover-root' : '') + (sitesOnly ? ' is-sites-directory' : '')}>
       <PageHeader
         title={category ? t(categoryLabels[category] ?? category) : sitesOnly ? t('站点目录') : t('发现')}
       >
         <a
-          className="chip"
+          className="chip discover-search-pill"
           href="/search"
           onClick={(event) => navigateClick(event, navigate, '/search')}
         >
@@ -348,7 +373,8 @@ export function DiscoverPage({
             <circle cx="11" cy="11" r="7" />
             <path d="m20 20-3.5-3.5" />
           </svg>
-          <span>{t('搜索')}</span>
+          <span className="discover-search-label">{t('搜索')}</span>
+          <span className="discover-search-placeholder">{t('搜索作品、标签或番号')}</span>
         </a>
         <button
           type="button"
@@ -865,6 +891,7 @@ export function DiscoverPage({
           </a>
         </>
       ) : null}
+      </div>
     </DiscoveryTranslation.Provider>
   );
 }

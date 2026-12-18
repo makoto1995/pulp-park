@@ -366,13 +366,14 @@ function HomeShelfSkeleton({ manifest, aspect }: { manifest: Record<string, unkn
   return <div className="content-shelf shelf-carousel home-skeleton-carousel" role="status" aria-label={t('正在加载')}>
     <button className="shelf-side shelf-side-start" disabled aria-label={t('向前浏览')}><Arrow previous full /></button>
     <div className={'shelf-track home-skeleton-strip ' + shelfAspectClass(aspect) + ' shelf-' + mediaKind} data-media-kind={mediaKind} aria-hidden="true">
-      {/* One sizing card follows the real shelf's breakpoints, cover and caption metrics. */}
-      <div className="shelf-item">
-        <div className={'work-card browse-cover-card media-' + mediaKind}>
-          <div className="browse-cover-frame cover" style={{ aspectRatio: String(Number(aspect.toFixed(4))) }} />
-          <div className="browse-card-body work-meta" />
+      {[0, 1, 2, 3].map((slot) => (
+        <div className="shelf-item" key={slot}>
+          <div className={'work-card browse-cover-card media-' + mediaKind}>
+            <div className="browse-cover-frame cover" style={{ aspectRatio: String(Number(aspect.toFixed(4))) }} />
+            <div className="browse-card-body work-meta" />
+          </div>
         </div>
-      </div>
+      ))}
     </div>
     <button className="shelf-side shelf-side-end" disabled aria-label={t('向后浏览')}><Arrow full /></button>
   </div>;

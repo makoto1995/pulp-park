@@ -155,7 +155,8 @@
   .browse-cover-frame .cover-image img {
     width: 100%;
     height: 100%;
-    object-fit: contain;
+    object-fit: cover;
+    object-position: center 20%;
   }
 
   .cover-empty-icon {
@@ -270,20 +271,29 @@
     top: 6px;
     inset-inline-end: 6px;
     z-index: 5;
-    width: 30px;
-    height: 30px;
-    min-width: 30px;
-    min-height: 30px;
+    width: 26px;
+    height: 26px;
+    min-width: 26px;
+    min-height: 26px;
     padding: 0;
     border-radius: 50%;
     border: 0;
-    background: rgb(15 18 24 / 68%);
+    background: rgb(15 18 24 / 46%);
     color: #fff;
+    font-size: 13px;
+    line-height: 1;
     display: grid;
     place-items: center;
     opacity: 0;
     backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
     transition: opacity 140ms ease, background-color 140ms ease;
+  }
+
+  .browse-card-menu-btn::after {
+    content: '';
+    position: absolute;
+    inset: -6px;
   }
 
   @media (hover: hover) and (pointer: fine) {
@@ -298,11 +308,11 @@
 
   @media (any-pointer: coarse) {
     .browse-card-menu-btn {
-      width: 36px;
-      height: 36px;
-      min-width: 36px;
-      min-height: 36px;
-      opacity: 0.88;
+      width: 26px;
+      height: 26px;
+      min-width: 26px;
+      min-height: 26px;
+      opacity: 0.72;
     }
   }
 
@@ -2732,13 +2742,17 @@
       display: none !important;
     }
 
-    html .app-shell .topbar {
+    html .app-shell.has-root-navigation .topbar {
+      display: none !important;
+    }
+
+    html .app-shell:not(.has-root-navigation) .topbar {
       display: flex !important;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      min-height: 48px;
-      padding: calc(6px + env(safe-area-inset-top, 0px)) 14px 6px;
+      min-height: 44px;
+      padding: calc(4px + var(--safe-top, 0px)) 12px 4px;
     }
 
     html .app-shell .topbar .breadcrumbs {

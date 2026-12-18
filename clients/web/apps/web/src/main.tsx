@@ -10,7 +10,7 @@ import './desktop.css';
 import './refactor-ux.css';
 import './arco-tauri.css';
 import appIcon from './app-icon.png';
-import { TauriWindowControls, isTauriEnvironment, tauriWindowAction } from './tauri-bridge.js';
+import { TauriWindowControls, isAndroidTauri, isTauriEnvironment, tauriWindowAction } from './tauri-bridge.js';
 import { allPages, api, request, subscribeEvents, type Session } from './api.js';
 import {
   AppNavigate,
@@ -505,6 +505,12 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
     try { new Notification('PulpPark', { body: t('订阅有新内容'), tag: 'pulp-park-subscriptions' }); } catch { /* browser denied the optional API */ }
   }, [notice, shared.incognito, shared.notificationsEnabled]);
+
+  useLayoutEffect(() => {
+    if (isAndroidTauri()) {
+      document.documentElement.dataset.androidShell = 'true';
+    }
+  }, []);
 
   useEffect(() => {
     const handler = (event: Event) => setSyncError(String((event as CustomEvent).detail ?? t('同步失败')));

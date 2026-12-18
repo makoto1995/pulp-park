@@ -2,28 +2,22 @@
 
 ### 改进
 
-- 下载管理支持按多章节展开查看进度与状态，任务状态变更后自动实时刷新列表。
-- 漫画导出 PDF 与 CBZ 改为流式传输，多卷导出自动打包保存；Android 端导出文件直接调用系统分享与保存面板。
-- 离线阅读与播放支持边下边读，并完整支持本地漫画、小说、视频（含分段流）以及音声与图文包的直接打开与进度拖动。
+- 全面优化移动端「发现」首页排版：顶部合并为单行胶囊搜索栏与筛选入口，精简推荐、站点目录、排行榜与领域导航栏高度，并将手机端首页作品预览升级为高密度 2×2 双列缩略图网格，首屏直接展示多张完整封面。
+- 调整「发现」页默认领域顺序，优先展示漫画、二次元美图、里番、三次元美图与视频等内容领域（若已自定义领域排序则保持个人设置不变）。
+- 作品封面统一铺满裁切展示，去除宽横图上下灰白留白；同时将封面右上角菜单按钮调整为小巧半透明悬浮样式，减少对封面的遮挡。
 
 ### 修复
 
-- 修复下载或导入漫画后点击离线阅读提示内容不存在或已被移除的问题。
-- 修复在 Android 端点击下载、导出文件或在离线页点击顶部下载入口时出现应用闪退的问题。
-- 修复视频作品在未提前播放的情况下无法直接创建下载任务的问题，并补齐视频下载失败或暂停后的线路与清晰度切换能力。
-- 修复本地 CBZ 漫画导入后无法离线打开与再次导出的问题。
+- 修复 Android 移动端一级标签页顶部出现大片冗余空白的问题（消除重复状态栏安全区与隐藏顶栏占位）。
 
 ## English
 
 ### Improvements
 
-- Expanded multi-chapter downloads into per-chapter rows with live status updates in the Downloads view.
-- Switched PDF, CBZ, and media exports to low-memory streaming with automatic archive packaging for multi-volume exports, and integrated native Android system share and save sheets for exported files.
-- Enabled full offline reading and playback for comics (including read-while-downloading), novels, videos (including segmented streams), audio works, and post bundles with smooth seek support.
+- Redesigned the mobile Discover home layout with a single-row pill search and filter bar, compact segmented and domain tabs, and a high-density 2x2 thumbnail grid so multiple full covers fit immediately on the first screen.
+- Updated the default Discover domain ordering to prioritize manga, illustrations, anime, photo galleries, and videos first while preserving any custom user domain ordering.
+- Switched work card covers to full-bleed framing to remove grey letterbox bars and refined the corner action button into a compact translucent overlay.
 
 ### Fixes
 
-- Fixed offline reading displaying a content-not-found error after downloading or importing works.
-- Fixed Android crashes triggered when starting downloads, exporting PDF or CBZ files, or tapping the Downloads action from the offline reader.
-- Fixed video works failing to enqueue downloads without playing them first, and added video line and quality switching for paused or failed downloads.
-- Fixed locally imported CBZ comics failing to open offline or re-export.
+- Fixed excess blank space at the top of primary tabs on Android caused by duplicated top safe-area padding and hidden topbar space.
