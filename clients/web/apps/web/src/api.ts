@@ -1053,7 +1053,7 @@ export const api = {
       headers: { 'x-request-id': uuid() },
     });
     if (!response.ok) {
-      throw new ApiError(response.status, 'EXPORT_FAILED', t('导出诊断报告失败，请重试'));
+      throw new ApiError(t('导出诊断报告失败，请重试'), response.status, { code: 'EXPORT_FAILED' });
     }
     const text = await response.text();
     const headerName = response.headers.get('x-export-filename');
