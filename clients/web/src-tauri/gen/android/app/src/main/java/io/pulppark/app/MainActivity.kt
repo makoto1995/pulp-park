@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
@@ -327,6 +328,29 @@ class MainActivity : TauriActivity() {
     @JavascriptInterface
     fun downloadAndShare(url: String, filename: String, mimeType: String): Boolean {
       return startLocalDownloadAndShare(url, filename, mimeType)
+    }
+
+    @JavascriptInterface
+    fun openExternalUrl(url: String): Boolean {
+      val trimmed = url.trim()
+      if (!trimmed.startsWith("https://")) return false
+      return try {
+        val uri = Uri.parse(trimmed)
+        if (uri.scheme != "https" || uri.host.isNullOrBlank()) return false
+        runOnUiThread {
+          try {
+            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+              addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+          } catch (_: Throwable) {
+            Toast.makeText(this@MainActivity, "无法打开外部链接", Toast.LENGTH_SHORT).show()
+          }
+        }
+        true
+      } catch (_: Throwable) {
+        false
+      }
     }
   }
 }

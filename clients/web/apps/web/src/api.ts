@@ -317,6 +317,31 @@ export type Subscription = {
   version: number;
   updatedAt: string;
 };
+export type AppUpdateAsset = {
+  name: string;
+  size: number;
+  downloadUrl: string;
+  sha256Url?: string | null;
+};
+
+export type AppUpdateInfo = {
+  repo: string;
+  currentVersion: string;
+  latestVersion: string;
+  tagName: string;
+  title: string;
+  status: 'up_to_date' | 'update_available' | 'rollback';
+  hasUpdate: boolean;
+  isRollback: boolean;
+  publishedAt?: string | null;
+  releaseUrl: string;
+  asset?: AppUpdateAsset | null;
+  notes: string;
+  platform: string;
+  arch: string;
+  checkedAt: string;
+};
+
 export type LibraryEntry = {
   source: string;
   workId: string;
@@ -1069,6 +1094,10 @@ export const api = {
       method: 'DELETE',
       body: JSON.stringify({ requestKey: requestKey() }),
     }),
+  checkAppUpdate: (lang?: string) =>
+    request<AppUpdateInfo>(
+      '/api/v1/app/update-check' + (lang ? '?lang=' + encodeURIComponent(lang) : ''),
+    ),
   gameSavesExport: (gameId: string) =>
     request<{source:string;game:string;origin:string;localStorage:Record<string,string>}>('/api/v1/game-sessions/' + enc(gameId) + '/saves'),
   gameSavesImport: (gameId: string, saves: Record<string, unknown>) =>

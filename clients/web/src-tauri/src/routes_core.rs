@@ -1,7 +1,7 @@
 use crate::state::{iso_now, ApiError, AppState};
 use axum::{
     extract::{Path, Query, State},
-    http::{header, HeaderValue, StatusCode},
+    http::{header, HeaderMap, HeaderValue, Method, StatusCode},
     response::{
         sse::{Event, KeepAlive, Sse},
         IntoResponse, Response,
@@ -11,13 +11,17 @@ use axum::{
 };
 use async_stream::stream;
 use futures_core::Stream;
+use park_net::Purpose;
 use serde_json::{json, Value};
 use std::{
+    cmp::Ordering as CmpOrdering,
     convert::Infallible,
     fs,
     sync::{atomic::Ordering, Arc},
     time::Duration,
 };
+use tokio_util::sync::CancellationToken;
+use url::Url;
 
 pub fn router() -> Router<Arc<AppState>> {
     Router::new()
@@ -40,6 +44,8 @@ pub fn router() -> Router<Arc<AppState>> {
             get(get_diagnostics_logs).delete(clear_diagnostics_logs),
         )
         .route("/api/v1/diagnostics/export", get(export_diagnostics_report))
+        .route("/api/v1/app/update-check", get(check_app_update))
+        .route("/api/v1/app/open-url", post(open_external_url))
         .route("/api/v1/maintenance", get(get_maintenance))
         .route("/api/v1/maintenance/storage", get(get_storage))
         .route("/api/v1/maintenance/backups", get(list_auto_backups))
@@ -642,4 +648,415 @@ async fn edit_search_history(
         let _ = tokio::task::spawn_blocking(move || store.keyword_history(scope, op)).await;
     }
     Json(json!({ "ok": true, "requestId": state.req_id() }))
+}
+
+const OFFICIAL_REPO_SLUG: &str = "makoto1995/pulp-park";
+const OFFICIAL_LATEST_RELEASE_API: &str =
+    "https://api.github.com/repos/makoto1995/pulp-park/releases/latest";
+const OFFICIAL_RELEASE_TAG_PREFIX: &str =
+    "https://github.com/makoto1995/pulp-park/releases/tag/";
+const OFFICIAL_DOWNLOAD_PREFIX: &str =
+    "https://github.com/makoto1995/pulp-park/releases/download/";
+
+#[derive(Debug, PartialEq, Eq)]
+struct ParsedSemver {
+    major: u64,
+    minor: u64,
+    patch: u64,
+    pre: Option<String>,
+}
+
+fn parse_semver(raw: &str) -> Option<ParsedSemver> {
+    let trimmed = raw.trim().trim_start_matches(['v', 'V']);
+    let without_build = trimmed.split('+').next()?.trim();
+    if without_build.is_empty() {
+        return None;
+    }
+    let (core, pre) = match without_build.split_once('-') {
+        Some((c, p)) if !p.is_empty() => (c, Some(p.to_ascii_lowercase())),
+        _ => (without_build, None),
+    };
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse::<u64>().ok()?;
+    let minor = parts.next().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+    let patch = parts.next().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+    if parts.next().is_some() {
+        return None;
+    }
+    Some(ParsedSemver {
+        major,
+        minor,
+        patch,
+        pre,
+    })
+}
+
+fn split_alnum_suffix(seg: &str) -> (&str, Option<u64>) {
+    let idx = seg
+        .rfind(|c: char| !c.is_ascii_digit())
+        .map(|i| i + 1)
+        .unwrap_or(0);
+    if idx < seg.len() {
+        if let Ok(n) = seg[idx..].parse::<u64>() {
+            return (&seg[..idx], Some(n));
+        }
+    }
+    (seg, None)
+}
+
+fn compare_prerelease(a: &str, b: &str) -> CmpOrdering {
+    let mut it_a = a.split('.');
+    let mut it_b = b.split('.');
+    loop {
+        match (it_a.next(), it_b.next()) {
+            (None, None) => return CmpOrdering::Equal,
+            (None, Some(_)) => return CmpOrdering::Less,
+            (Some(_), None) => return CmpOrdering::Greater,
+            (Some(sa), Some(sb)) => {
+                let ord = match (sa.parse::<u64>(), sb.parse::<u64>()) {
+                    (Ok(na), Ok(nb)) => na.cmp(&nb),
+                    _ => {
+                        let (pa, na) = split_alnum_suffix(sa);
+                        let (pb, nb) = split_alnum_suffix(sb);
+                        if pa == pb {
+                            match (na, nb) {
+                                (Some(x), Some(y)) => x.cmp(&y),
+                                _ => sa.cmp(sb),
+                            }
+                        } else {
+                            sa.cmp(sb)
+                        }
+                    }
+                };
+                if ord != CmpOrdering::Equal {
+                    return ord;
+                }
+            }
+        }
+    }
+}
+
+fn compare_semver(current: &str, latest: &str) -> Option<CmpOrdering> {
+    let a = parse_semver(current)?;
+    let b = parse_semver(latest)?;
+    let core_cmp = (a.major, a.minor, a.patch).cmp(&(b.major, b.minor, b.patch));
+    if core_cmp != CmpOrdering::Equal {
+        return Some(core_cmp);
+    }
+    Some(match (&a.pre, &b.pre) {
+        (None, None) => CmpOrdering::Equal,
+        (None, Some(_)) => CmpOrdering::Greater,
+        (Some(_), None) => CmpOrdering::Less,
+        (Some(pa), Some(pb)) => compare_prerelease(pa, pb),
+    })
+}
+
+fn extract_release_notes(body: &str, prefer_zh: bool) -> String {
+    let normalized = body.replace("\r\n", "\n");
+    let mut zh_lines = Vec::new();
+    let mut en_lines = Vec::new();
+    let mut section: Option<&str> = None;
+    for line in normalized.lines() {
+        let t = line.trim();
+        if t == "## 中文" {
+            section = Some("zh");
+            continue;
+        }
+        if t == "## English" {
+            section = Some("en");
+            continue;
+        }
+        if t.starts_with("## ") {
+            section = None;
+            continue;
+        }
+        match section {
+            Some("zh") => zh_lines.push(line),
+            Some("en") => en_lines.push(line),
+            _ => {}
+        }
+    }
+    let chosen = if prefer_zh && !zh_lines.is_empty() {
+        zh_lines.join("\n").trim().to_string()
+    } else if !en_lines.is_empty() {
+        en_lines.join("\n").trim().to_string()
+    } else if !zh_lines.is_empty() {
+        zh_lines.join("\n").trim().to_string()
+    } else {
+        normalized.trim().to_string()
+    };
+    chosen.chars().take(4096).collect()
+}
+
+fn select_platform_asset(assets: &[Value], os: &str, arch: &str) -> Option<Value> {
+    let valid: Vec<(&str, &str, u64)> = assets
+        .iter()
+        .filter_map(|a| {
+            let name = a["name"].as_str()?;
+            let url = a["browser_download_url"].as_str()?;
+            if !url.starts_with(OFFICIAL_DOWNLOAD_PREFIX) {
+                return None;
+            }
+            let size = a["size"].as_u64().unwrap_or(0);
+            Some((name, url, size))
+        })
+        .collect();
+
+    let find_by = |pred: &dyn Fn(&str) -> bool| -> Option<(&str, &str, u64)> {
+        valid.iter().copied().find(|(name, _, _)| pred(name))
+    };
+
+    let chosen = match os {
+        "windows" => find_by(&|n| n.ends_with("-windows-x64.exe"))
+            .or_else(|| find_by(&|n| n.to_ascii_lowercase().ends_with(".exe"))),
+        "linux" => find_by(&|n| n.ends_with("-linux-x86_64.AppImage"))
+            .or_else(|| find_by(&|n| n.to_ascii_lowercase().ends_with(".appimage"))),
+        "android" => {
+            if arch == "aarch64" {
+                find_by(&|n| n.ends_with("-android-arm64-v8a.apk"))
+                    .or_else(|| find_by(&|n| n.ends_with("-android-universal.apk")))
+                    .or_else(|| find_by(&|n| n.to_ascii_lowercase().ends_with(".apk")))
+            } else {
+                find_by(&|n| n.ends_with("-android-universal.apk"))
+                    .or_else(|| find_by(&|n| n.to_ascii_lowercase().ends_with(".apk")))
+            }
+        }
+        _ => None,
+    }?;
+
+    let sha_name = format!("{}.sha256", chosen.0);
+    let sha_url = valid
+        .iter()
+        .find(|(n, _, _)| *n == sha_name)
+        .map(|(_, u, _)| *u);
+
+    Some(json!({
+        "name": chosen.0,
+        "size": chosen.2,
+        "downloadUrl": chosen.1,
+        "sha256Url": sha_url,
+    }))
+}
+
+async fn check_app_update(
+    State(state): State<Arc<AppState>>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+) -> Result<Json<Value>, ApiError> {
+    let current_version = env!("CARGO_PKG_VERSION").to_string();
+    let lang = q
+        .get("lang")
+        .cloned()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            state
+                .settings
+                .read()
+                .ok()
+                .and_then(|s| s["language"].as_str().filter(|v| !v.is_empty()).map(str::to_string))
+        })
+        .unwrap_or_else(|| "zh-Hans".to_string());
+    let prefer_zh = lang.to_ascii_lowercase().starts_with("zh");
+
+    let session = state
+        .sessions
+        .partition("__app_update__", Purpose::ExternalImage)
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))?;
+    let url = Url::parse(OFFICIAL_LATEST_RELEASE_API)
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))?;
+
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        header::ACCEPT,
+        HeaderValue::from_static("application/vnd.github+json"),
+    );
+    if let Ok(ua) = HeaderValue::from_str(&format!("PulpPark/{current_version}")) {
+        headers.insert(header::USER_AGENT, ua);
+    }
+
+    let req = park_net::Request {
+        url,
+        method: Method::GET,
+        headers,
+        body: None,
+        connect_address: None,
+        follow_redirects: true,
+    };
+    let cancel = CancellationToken::new();
+    let resp = state
+        .transport
+        .execute(&session, &[], req, 512 * 1024, Duration::from_secs(12), &cancel)
+        .await
+        .map_err(|_| {
+            state.log("warn", "app.update_check", None, Some("NETWORK"), None);
+            ApiError::new(StatusCode::BAD_GATEWAY, "NETWORK")
+        })?;
+
+    if !resp.status.is_success() {
+        let status_code = resp.status.as_u16();
+        let code = if status_code == 403 || status_code == 429 {
+            "RATE_LIMITED"
+        } else if status_code == 404 {
+            "NOT_FOUND"
+        } else {
+            "UNAVAILABLE"
+        };
+        state.log(
+            "warn",
+            "app.update_check",
+            None,
+            Some(code),
+            Some(status_code),
+        );
+        return Err(ApiError::new(
+            if status_code == 403 || status_code == 429 {
+                StatusCode::TOO_MANY_REQUESTS
+            } else {
+                StatusCode::BAD_GATEWAY
+            },
+            code,
+        ));
+    }
+
+    let release: Value = serde_json::from_slice(&resp.body)
+        .map_err(|_| ApiError::new(StatusCode::BAD_GATEWAY, "PARSE"))?;
+    let tag_name = release["tag_name"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| ApiError::new(StatusCode::BAD_GATEWAY, "PARSE"))?;
+    let html_url = release["html_url"]
+        .as_str()
+        .map(str::trim)
+        .unwrap_or("");
+    let expected_url = format!("{OFFICIAL_RELEASE_TAG_PREFIX}{tag_name}");
+    if html_url != expected_url {
+        return Err(ApiError::new(StatusCode::BAD_GATEWAY, "PARSE"));
+    }
+
+    let latest_version = tag_name.trim_start_matches(['v', 'V']).to_string();
+    let cmp = compare_semver(&current_version, &latest_version)
+        .ok_or_else(|| ApiError::new(StatusCode::BAD_GATEWAY, "PARSE"))?;
+    let (status_str, has_update, is_rollback) = match cmp {
+        CmpOrdering::Less => ("update_available", true, false),
+        CmpOrdering::Equal => ("up_to_date", false, false),
+        CmpOrdering::Greater => ("rollback", true, true),
+    };
+
+    let os = std::env::consts::OS;
+    let arch = std::env::consts::ARCH;
+    let assets = release["assets"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let asset = select_platform_asset(assets, os, arch);
+    let body_text = release["body"].as_str().unwrap_or("");
+    let notes = extract_release_notes(body_text, prefer_zh);
+    let title = release["name"]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("PulpPark {tag_name}"));
+
+    state.log("info", "app.update_check", None, None, Some(200));
+
+    Ok(Json(json!({
+        "repo": OFFICIAL_REPO_SLUG,
+        "currentVersion": current_version,
+        "latestVersion": latest_version,
+        "tagName": tag_name,
+        "title": title,
+        "status": status_str,
+        "hasUpdate": has_update,
+        "isRollback": is_rollback,
+        "publishedAt": release["published_at"].as_str(),
+        "releaseUrl": html_url,
+        "asset": asset,
+        "notes": notes,
+        "platform": os,
+        "arch": arch,
+        "checkedAt": iso_now(),
+        "requestId": state.req_id(),
+    })))
+}
+
+fn is_allowed_external_url(raw: &str) -> bool {
+    let Ok(parsed) = Url::parse(raw.trim()) else {
+        return false;
+    };
+    if parsed.scheme() != "https" || !parsed.username().is_empty() || parsed.password().is_some() {
+        return false;
+    }
+    let Some(host) = parsed.host_str().map(|h| h.to_ascii_lowercase()) else {
+        return false;
+    };
+    if host == "github.com" {
+        let p = parsed.path();
+        return p.starts_with("/makoto1995/pulp-park")
+            || p.starts_with("/twobirdsfly/Hentai-Park");
+    }
+    host == "objects.githubusercontent.com" || host == "release-assets.githubusercontent.com"
+}
+
+async fn open_external_url(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    let url = body["url"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| is_allowed_external_url(s))
+        .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"))?
+        .to_string();
+
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("rundll32")
+            .args(["url.dll,FileProtocolHandler", &url])
+            .spawn()
+            .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))?;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(&url)
+            .spawn()
+            .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(&url)
+            .spawn()
+            .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))?;
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = url;
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "UNSUPPORTED"));
+    }
+
+    Ok(Json(json!({ "opened": true, "requestId": state.req_id() })))
+}
+
+#[cfg(test)]
+mod update_check_tests {
+    use super::*;
+
+    #[test]
+    fn semver_ordering_handles_rc_and_stable() {
+        assert_eq!(compare_semver("1.0.0-rc4", "1.0.0-rc5"), Some(CmpOrdering::Less));
+        assert_eq!(compare_semver("1.0.0-rc5", "1.0.0"), Some(CmpOrdering::Less));
+        assert_eq!(compare_semver("1.0.0+100006", "1.0.0"), Some(CmpOrdering::Equal));
+        assert_eq!(compare_semver("1.0.1", "1.0.0"), Some(CmpOrdering::Greater));
+        assert_eq!(compare_semver("1.0.0-rc2", "1.0.0-rc10"), Some(CmpOrdering::Less));
+    }
+
+    #[test]
+    fn release_notes_split_by_language() {
+        let body = "## 中文\n\n### 修复\n- 修好了\n\n## English\n\n### Fixes\n- Fixed it\n";
+        assert!(extract_release_notes(body, true).contains("修好了"));
+        assert!(!extract_release_notes(body, true).contains("Fixed it"));
+        assert!(extract_release_notes(body, false).contains("Fixed it"));
+        assert!(!extract_release_notes(body, false).contains("修好了"));
+    }
 }

@@ -1301,10 +1301,11 @@ async fn pkg_preview(
 ) -> Result<Json<Value>, ApiError> {
     let svc = state.service.clone();
     let desc = tokio::task::spawn_blocking(move || -> Result<Value, ApiError> {
+        let app_ver = env!("CARGO_PKG_VERSION").to_string();
         let offer = if let Some(script) = body["script"].as_str() {
-            svc.preview_plugin_file(script.as_bytes().to_vec(), "0.17.2".into(), Request::new())?
+            svc.preview_plugin_file(script.as_bytes().to_vec(), app_ver, Request::new())?
         } else if let Some(url) = body["url"].as_str() {
-            svc.preview_plugin_url(url.to_string(), None, "0.17.2".into(), Request::new())?
+            svc.preview_plugin_url(url.to_string(), None, app_ver, Request::new())?
         } else {
             return Err(ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"));
         };
@@ -1321,10 +1322,11 @@ async fn pkg_install(
 ) -> Result<Json<Value>, ApiError> {
     let svc = state.service.clone();
     tokio::task::spawn_blocking(move || -> Result<(), ApiError> {
+        let app_ver = env!("CARGO_PKG_VERSION").to_string();
         let offer = if let Some(script) = body["script"].as_str() {
-            svc.preview_plugin_file(script.as_bytes().to_vec(), "0.17.2".into(), Request::new())?
+            svc.preview_plugin_file(script.as_bytes().to_vec(), app_ver, Request::new())?
         } else if let Some(url) = body["url"].as_str() {
-            svc.preview_plugin_url(url.to_string(), None, "0.17.2".into(), Request::new())?
+            svc.preview_plugin_url(url.to_string(), None, app_ver, Request::new())?
         } else {
             return Err(ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"));
         };

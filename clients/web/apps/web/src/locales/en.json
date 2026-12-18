@@ -2261,5 +2261,19 @@
   "默认启动页": "Default start page",
   "发现（推荐缩略图）": "Discover (recommended thumbnails)",
   "订阅（关注更新）": "Subscriptions (following updates)",
-  "去发现页浏览推荐": "Browse Discover recommendations"
+  "去发现页浏览推荐": "Browse Discover recommendations",
+  "最新版本": "Latest version",
+  "检测到版本号回退": "Version downgrade detected",
+  "当前安装版本高于官方最新正式版，如需安装请确认覆盖风险。": "The installed version is newer than the latest official release. Confirm before installing an older package.",
+  "更新说明": "Release notes",
+  "下载安装包": "Download installer",
+  "查看发布页": "View release page",
+  "不再提醒此版本": "Ignore this version",
+  "发现新版本": "New version available",
+  "查看更新": "View update",
+  "应用更新": "App updates",
+  "当前已是最新版本": "You are up to date",
+  "正在检查更新…": "Checking for updates…",
+  "检查应用更新": "Check for app updates",
+  "检查更新失败": "Update check failed"
 }

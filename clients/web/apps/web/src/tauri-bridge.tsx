@@ -19,6 +19,7 @@ type AndroidNativeBridge = {
   openSiteAuth?: (payloadJson: string) => void;
   shareTextFile?: (filename: string, mimeType: string, content: string) => boolean;
   downloadAndShare?: (url: string, filename: string, mimeType: string) => boolean;
+  openExternalUrl?: (url: string) => boolean;
 };
 
 function getAndroidBridge(): AndroidNativeBridge | undefined {
@@ -66,6 +67,37 @@ export function downloadAndroidFile(url: string, filename = '', mimeType = ''): 
   } catch {
     return false;
   }
+}
+
+/** Opens an official HTTPS release/download URL in the system browser across Android, desktop Tauri, and Web. */
+export async function openExternalUrl(url: string): Promise<boolean> {
+  const trimmed = url.trim();
+  if (!trimmed.startsWith('https://')) return false;
+  const bridge = getAndroidBridge();
+  if (bridge?.openExternalUrl) {
+    try {
+      if (bridge.openExternalUrl(trimmed)) return true;
+    } catch {
+      /* fall through */
+    }
+  }
+  if (isTauriDesktopWindow()) {
+    try {
+      const resp = await fetch('/api/v1/app/open-url', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ url: trimmed }),
+      });
+      if (resp.ok) return true;
+    } catch {
+      /* fall through */
+    }
+  }
+  const win = window.open(trimmed, '_blank', 'noopener,noreferrer');
+  if (win) return true;
+  window.location.assign(trimmed);
+  return true;
 }
 
 /** Detects whether the frontend is running inside a Tauri v2 desktop/mobile webview. */

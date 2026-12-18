@@ -2261,5 +2261,19 @@
   "默认启动页": "Página de inicio predeterminada",
   "发现（推荐缩略图）": "Descubrir (miniaturas recomendadas)",
   "订阅（关注更新）": "Suscripciones (actualizaciones)",
-  "去发现页浏览推荐": "Explorar recomendaciones en Descubrir"
+  "去发现页浏览推荐": "Explorar recomendaciones en Descubrir",
+  "最新版本": "Última versión",
+  "检测到版本号回退": "Se detectó una versión anterior",
+  "当前安装版本高于官方最新正式版，如需安装请确认覆盖风险。": "La versión instalada es más reciente que la última versión oficial. Confirma antes de instalar un paquete anterior.",
+  "更新说明": "Notas de la versión",
+  "下载安装包": "Descargar instalador",
+  "查看发布页": "Ver página de lanzamiento",
+  "不再提醒此版本": "Ignorar esta versión",
+  "发现新版本": "Nueva versión disponible",
+  "查看更新": "Ver actualización",
+  "应用更新": "Actualizaciones de la app",
+  "当前已是最新版本": "Ya tienes la última versión",
+  "正在检查更新…": "Buscando actualizaciones…",
+  "检查应用更新": "Buscar actualizaciones",
+  "检查更新失败": "Error al buscar actualizaciones"
 }

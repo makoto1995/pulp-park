@@ -120,6 +120,7 @@ fn is_allowed_log_event(event: &str) -> bool {
             | "subscription.check"
             | "download.error"
             | "download.export"
+            | "app.update_check"
             | "logs.exported"
     )
 }

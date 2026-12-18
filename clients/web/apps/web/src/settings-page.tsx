@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { StatusMessage, applySeedTheme, confirmAction, hexToSeedColor, seedColorToHex, showToast } from '@hentai-park/design-system';
 import { api } from './api.js';
+import { AppUpdatePanel } from './app-update-controls.js';
 import { BlockPreferences } from './block-preferences.js';
 import { CollectionPreferences } from './collection-preferences.js';
 import { FilePicker } from './file-picker.js';
@@ -978,6 +979,13 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
               twobirdsfly/Hentai-Park
             </a>
           </p>
+          <AppUpdatePanel
+            currentVersion={
+              typeof (state.data?.[2] as Record<string, unknown> | undefined)?.version === 'string'
+                ? String((state.data?.[2] as Record<string, unknown>).version)
+                : undefined
+            }
+          />
           <div className="action-row" style={{ marginBottom: 16 }}>
             <a className="chip" href="/logs" onClick={link}>
               {t('运行与诊断日志')}

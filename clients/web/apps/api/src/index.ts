@@ -938,6 +938,85 @@ export function buildApp(db = new AppDatabase(), media = new MediaProxy(), optio
             .header('cache-control', 'private, no-store')
             .send(body);
         });
+        router.get('/app/update-check', async (request, reply) => {
+          const q = queryObject(request);
+          const lang = String(q.lang ?? 'zh-Hans');
+          const preferZh = lang.toLowerCase().startsWith('zh');
+          const currentVersion = process.env.npm_package_version || '1.0.0';
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 12000);
+          try {
+            const resp = await fetch('https://api.github.com/repos/makoto1995/pulp-park/releases/latest', {
+              headers: {
+                accept: 'application/vnd.github+json',
+                'user-agent': `PulpPark/${currentVersion}`,
+              },
+              signal: controller.signal,
+            });
+            if (!resp.ok) {
+              const code = resp.status === 403 || resp.status === 429 ? 'RATE_LIMITED' : 'UNAVAILABLE';
+              return reply.code(resp.status === 403 || resp.status === 429 ? 429 : 502).send({ error: { code, message: code } });
+            }
+            const rel = (await resp.json()) as {
+              tag_name?: string;
+              name?: string;
+              html_url?: string;
+              body?: string;
+              published_at?: string;
+              assets?: Array<{ name?: string; size?: number; browser_download_url?: string }>;
+            };
+            const tagName = String(rel.tag_name ?? '').trim();
+            const expectedUrl = `https://github.com/makoto1995/pulp-park/releases/tag/${tagName}`;
+            if (!tagName || rel.html_url !== expectedUrl) {
+              return reply.code(502).send({ error: { code: 'PARSE', message: 'PARSE' } });
+            }
+            const latestVersion = tagName.replace(/^[vV]/, '');
+            const parseVer = (v: string) => {
+              const clean = v.trim().replace(/^[vV]/, '').split('+')[0] ?? '';
+              const [core = '0', pre] = clean.split('-', 2);
+              const parts = core.split('.').map((n) => Number(n) || 0);
+              return { major: parts[0] ?? 0, minor: parts[1] ?? 0, patch: parts[2] ?? 0, pre: pre?.toLowerCase() ?? null };
+            };
+            const a = parseVer(currentVersion);
+            const b = parseVer(latestVersion);
+            let cmp = a.major - b.major || a.minor - b.minor || a.patch - b.patch;
+            if (cmp === 0) {
+              if (!a.pre && b.pre) cmp = 1;
+              else if (a.pre && !b.pre) cmp = -1;
+              else if (a.pre && b.pre) cmp = a.pre.localeCompare(b.pre, undefined, { numeric: true });
+            }
+            const status = cmp < 0 ? 'update_available' : cmp > 0 ? 'rollback' : 'up_to_date';
+            const rawBody = String(rel.body ?? '').replace(/\r\n/g, '\n');
+            const zhMatch = rawBody.match(/## 中文\n([\s\S]*?)(?=\n## |$)/);
+            const enMatch = rawBody.match(/## English\n([\s\S]*?)(?=\n## |$)/);
+            const pickedNotes = preferZh
+              ? (zhMatch?.[1] ?? enMatch?.[1] ?? rawBody)
+              : (enMatch?.[1] ?? zhMatch?.[1] ?? rawBody);
+            const notes = pickedNotes.trim().slice(0, 4096);
+            return {
+              repo: 'makoto1995/pulp-park',
+              currentVersion,
+              latestVersion,
+              tagName,
+              title: String(rel.name || `PulpPark ${tagName}`),
+              status,
+              hasUpdate: cmp !== 0,
+              isRollback: cmp > 0,
+              publishedAt: rel.published_at ?? null,
+              releaseUrl: expectedUrl,
+              asset: null,
+              notes,
+              platform: process.platform,
+              arch: process.arch,
+              checkedAt: new Date().toISOString(),
+              requestId: request.id,
+            };
+          } catch {
+            return reply.code(502).send({ error: { code: 'NETWORK', message: 'NETWORK' } });
+          } finally {
+            clearTimeout(timer);
+          }
+        });
     }, { prefix: '/api/v1' });
     return app;
 }

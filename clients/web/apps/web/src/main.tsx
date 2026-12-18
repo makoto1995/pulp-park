@@ -26,6 +26,7 @@ import {
   type Route,
 } from './app/app-context.js';
 import { AppLockGate } from './app-lock.js';
+import { AppUpdateBanner } from './app-update-controls.js';
 import { clearBrowseSessions, handleBrowseSessionEvent } from './browse-session-cache.js';
 import { NavigationIcon, categoryLabels, domainHref, domainOrder } from './browse-ui.js';
 import { configureCoverCache } from './cover-image.js';
@@ -916,6 +917,7 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
                   <a className="skip-link" href="#page-content">
                     {t('跳到页面内容')}
                   </a>
+                  <AppUpdateBanner incognito={shared.incognito === true} />
                   {syncError ? (
                     <StatusMessage tone="danger" title={t('状态同步失败')}>
                       {syncError}
