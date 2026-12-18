@@ -10,7 +10,7 @@ E-Hentai 名称列来自 [EhTagTranslation/Database](https://github.com/EhTagTra
 
 重建流程：`tools/import_tag_translations.mjs --input <上游快照目录> --commit <固定提交>`；采样后 `tools/build_reviewed_tag_packs.mjs --inventory <采样文件> --report <根test目录中的报告文件>`。采样中每站提供`source`、`scope`与`tags`；标签提供原始`name`、`namespace`，人工译文用`reviewed: true`和`translation`明确声明，已确认专名可用`preserve: true`。原始采样与审校报告只保存于根`test/`。再次采样时，只复用实际出现且已有审校记录的译文，不保留未观察到的旧词。需要简化中文译文时用安装有OpenCC的Python执行`tools/normalize_tag_chinese.py`。
 
-运行时从实际 Flutter 资源清单发现内置词包，不按固定八站限制解析或安装；新增内置词包需在 `pubspec.yaml` 声明对应资源目录。官方菜单可检查并发现经过身份、地址、版本与摘要校验的远端索引，按实际站点和语言展示可安装包。没有专用词包的域或站点可开启内容翻译，未命中标签交由机器翻译，原标签保持不变。
+运行时从内置词包资源目录（`assets/tag_translations/`）动态发现词包，不按固定八站限制解析或安装；打包时由共享资源同步脚本随前端与 Tauri 产物一并内嵌。官方菜单可检查并发现经过身份、地址、版本与摘要校验的远端索引，按实际站点和语言展示可安装包。没有专用词包的域或站点可开启内容翻译，未命中标签交由机器翻译，原标签保持不变。
 
 格式包含 `schema: 1`、`source`、`locale`、三段 `version` 与 `tags` 映射。键为源站标签，命名空间键写作 `namespace:label`，优先于普通 `label`；查找忽略大小写，但不改变用于搜索、屏蔽或保存的原标签。译文不得为空或使用TODO等占位符。明确保留的同名专名不计作新增译文。每次重新采集时都必须保留原始键，不从已简化的展示值反推原文。
 

@@ -1,5 +1,7 @@
 # Android 全站点测试
 
+> **说明**：本目录中的 `run_sites.py` 源自上游旧原生 Android 客户端（`clients/android/`），该目录已在 PulpPark 分支移除并由统一 Tauri v2 工程替代；历史测试报告与报告校验脚本保留供参考。当前验证站点插件请使用共享 Node 运行时（见[插件协议](../docs/SOURCE_API.md)与[验证技能](../.agents/skills/verify-source/SKILL.md)）或直接在 PulpPark 客户端实测。
+
 在项目根目录运行一条命令，生成 [最新报告](site-report.md)。
 
 ```powershell

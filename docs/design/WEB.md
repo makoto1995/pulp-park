@@ -1,5 +1,5 @@
 ---
-name: HentaiPark
+name: PulpPark
 description: 内容优先、按任务组织的跨站浏览与消费界面
 colors:
   background: "#edf1f8"

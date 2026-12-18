@@ -1,4 +1,4 @@
-# HentaiPark Web 功能详细设计
+# PulpPark Web 功能详细设计
 
 文中的 `apps/`、`packages/`、`scripts/` 均相对于 `clients/web/`。参见[插件协议](../SOURCE_API.md)和[验证方法](ACCEPTANCE.md)。
 

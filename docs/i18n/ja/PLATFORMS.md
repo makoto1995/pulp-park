@@ -1,41 +1,44 @@
-# 対応プラットフォームとインストール
+# 対応環境とインストール
 
-HentaiPark はもともと Android スマートフォン専用に作ったアプリです。**今のところ、普段使いにおすすめできるのは Android スマートフォン版だけです。** 画面の配置や操作感を実機で確かめ、細かく調整したのはこの版だけです。Android タブレットを含め、それ以外はすべて試作・検証段階です。
+ダウンロード前に対象プラットフォームとパッケージ種別をご確認ください。配布ページは[プロジェクト概要](README.md)および [GitHub Releases](https://github.com/makoto1995/pulp-park/releases) を参照してください。
+
+**PulpPark** は **[twobirdsfly/Hentai-Park](https://github.com/twobirdsfly/Hentai-Park)** に着想を得た派生フォークです。**Windows・Linux・Android** を単一の純 Rust + Tauri v2 コア（`clients/web/src-tauri`）と共通 UI に統合し、3 プラットフォームで一貫した「購読 / 本棚 / ソース / 設定」体験を提供します。
+
+<a id="windows"></a>
+
+## Windows（x64）
+
+- **パッケージ**：WebView2 ベースの単体ポータブル `PulpPark-<version>-windows-x64.exe`（独立したログイン・ゲームウィンドウ内蔵）。そのまま起動できます。
+- **データ保存先**：既定では `%LOCALAPPDATA%\PulpPark`（既存の旧 `HentaiPark` フォルダがある場合は自動で引き継ぎます）。実行ファイルと同じフォルダに空の `portable.flag` を置くとポータブルモード（`data/`）で動作します。`PULPPARK_DATA_DIR` も指定可能です。
+
+<a id="linux"></a>
+
+## Linux（x86_64）
+
+- **パッケージ**：ポータブル `PulpPark-<version>-linux-x86_64.AppImage`（WebKitGTK 4.1 / GTK3 利用）：
+  ```sh
+  chmod +x PulpPark-*-linux-x86_64.AppImage
+  ./PulpPark-*-linux-x86_64.AppImage
+  ```
+- **データ保存先**：`$XDG_DATA_HOME/pulp-park` と `$XDG_CACHE_HOME/pulp-park`（旧 `hentai-park` があれば自動引き継ぎ）。`portable.flag` および `PULPPARK_DATA_DIR` に対応します。
+- **ビルド手順**：[Web・Tauri 開発ガイド](../../web/DEVELOPMENT.md) を参照してください。
 
 <a id="android"></a>
 
-## Android スマートフォン
+## Android（7.0+）
 
-Android 7.0 以降に APK をインストールできます。ほとんどのスマートフォンでは `arm64-v8a` を選びます。
+- **パッケージ ID と独自署名**：独立したパッケージ ID **`io.pulppark.app`** と独自リリース署名（`CN=Kann`）を採用しており、オリジナル版と共存インストール可能です。同一署名の更新版はデータを保持したまま上書きできます。
+- **APK の選び方**：
+  - `PulpPark-<version>-android-arm64-v8a.apk`：**ほとんどの実機におすすめ**（約 62 MB）
+  - `PulpPark-<version>-android-universal.apk`：`arm64-v8a` + `x86_64` 同梱（エミュレーター向け）
+- **サイトログイン**：全画面 WebView（`SiteAuthActivity`）でログインし、右上のボタンでその場で認証・同期します。システム全体の VPN を使わない場合は「設定 → ネットワーク」でプロキシを設定してください。
 
-## Android タブレット
+<a id="web"></a>
 
-スマートフォンと同じ APK を使います。端末のアーキテクチャに合うものを選んでください。大画面での配置や操作感はまだ検証中です。
+## セルフホスト Web
 
-<a id="ios"></a>
+個人利用向けにローカルまたは Docker で稼働できます。リモート接続には認証情報が必要で、HTTPS の利用を推奨します。詳細は [Web デプロイ手順](../../../clients/web/DEPLOYMENT.md) を参照してください。端末間移行は「設定 → バックアップ」の暗号化 `.parkbak` を利用します。
 
-## iPhone
+## iOS / macOS および元リポジトリのネイティブ版について
 
-iOS 15 以降が必要です。IPA はインストール前に署名してください。`unsigned` は再署名が必要です。インストールできる端末はプロビジョニングプロファイルによって決まります。更新時は同じ Bundle ID と署名を使い、データとキーチェーンへのアクセスを維持してください。アプリ内で更新をインストールすることはできません。
-
-バックグラウンドではダウンロード、録画、翻訳が中断される場合があります。長時間の処理は画面を開いたまま行ってください。購読の確認時刻はシステムが決定し、強制終了後は停止する場合があります。オフライン HLS はプレイリストと分割ファイルで保存します。HTML ゲームにはセーブデータを分離できる iOS 17 以降が必要です。Flash は非対応で、別オリジンのフレームには仮想キーが届かない場合があります。アプリロックはアプリ切替画面のプレビューを隠します。スクリーンショットの全面禁止、音量ボタンでのページ送り、リフレッシュレートの手動設定には対応しません。一部サイトは認証を完了できず、再生やダウンロードはシステムが対応する形式に限られます。
-
-## iPad
-
-iPadOS 15 以降で iPhone と同じ IPA を試せます。署名方法、バックグラウンド処理、メディア形式の制限は [iPhone の項目](#ios)を参照してください。
-
-## macOS
-
-macOS 12 以降では、Apple シリコンと Intel に対応したユニバーサル ZIP をお試しいただけます。プレビュー版はアドホック署名で、Apple の公証は受けていません。
-
-## Windows
-
-Windows では端末に合う x64 または ARM64 のインストーラー、あるいはポータブル ZIP を選んでください。 ポータブル ZIP は展開して実行できます。`unsigned` は署名なしを示します。Windows では読書メモ、酒場のリソースと会話をバックアップします。サイトのログイン状態は任意です。元のファイルを保管し、復元した本文の位置と会話を確認してください。
-
-## Linux
-
-GTK プレビュー版で閲覧、読書、ダウンロードができます。再生には GStreamer、ログインには WebKitGTK を使用します。ローカルでビルドした `.deb` を Ubuntu 26.04 x86_64 でのみ確認しました。他の環境とデスクトップ版の全機能は未検証です。[ビルドと制限事項](../../linux/DEVELOPMENT.md)を参照してください。
-
-## Web
-
-[セルフホスト](../../../clients/web/DEPLOYMENT.md)で利用でき、1 つのインスタンスを使えるのは 1 人です。リモートアクセスにはインスタンスの認証情報が必要です。HTTPS を推奨しますが、信頼できるプライベートネットワークでは HTTP で直接接続できます。端末間の自動同期はありません。 Web は JSON と `.parkbak` に対応します。Android との .parkbak 交換では、お気に入り、履歴、進捗、メモ、購読対象、酒場のリソースと会話、共通設定、任意のサイトセッションを移せます。プラットフォーム固有の項目は復元結果で確認してください。読み込み後にお気に入りと進捗を確認し、ダウンロードしたメディアは別途保存してください。
+本フォークでは旧個別ネイティブクライアントを廃止し、Tauri v2 統合版とセルフホスト Web に専念しています。iOS / macOS や元祖ネイティブ版が必要な場合は **[https://github.com/twobirdsfly/Hentai-Park](https://github.com/twobirdsfly/Hentai-Park)** をご覧ください。

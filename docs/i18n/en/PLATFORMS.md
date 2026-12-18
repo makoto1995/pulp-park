@@ -1,41 +1,45 @@
-# Platforms and installation
+# Platforms and Installation
 
-HentaiPark started as an app just for Android phones. **The Android phone app is still the only version I recommend for everyday use.** It’s the only one whose layout and interactions I’ve tested and fine-tuned on real devices. The Android tablet experience and every other client are still prototypes.
+Check your target platform and package type before downloading. See the [project README](README.md) and [GitHub Releases](https://github.com/makoto1995/pulp-park/releases).
+
+**PulpPark** is inspired by and forked from **[twobirdsfly/Hentai-Park](https://github.com/twobirdsfly/Hentai-Park)**. This fork unifies **Windows, Linux, and Android** onto a single Pure-Rust + Tauri v2 core (`clients/web/src-tauri`) and responsive UI, delivering the same Subscriptions / Library / Sources / Settings workflow across all three platforms.
+
+<a id="windows"></a>
+
+## Windows (x64)
+
+- **Package**: Standalone portable `PulpPark-<version>-windows-x64.exe` powered by WebView2 with dedicated site sign-in and game windows. Download and run directly—no separate runtime required.
+- **Data directory**: Stored in `%LOCALAPPDATA%\PulpPark` by default (automatically reusing an existing legacy `%LOCALAPPDATA%\HentaiPark` folder if present). Place an empty `portable.flag` beside the `.exe` for portable `data/` storage, or set `PULPPARK_DATA_DIR`.
+
+<a id="linux"></a>
+
+## Linux (x86_64)
+
+- **Package**: Portable `PulpPark-<version>-linux-x86_64.AppImage` (using host WebKitGTK 4.1 / GTK3):
+  ```sh
+  chmod +x PulpPark-*-linux-x86_64.AppImage
+  ./PulpPark-*-linux-x86_64.AppImage
+  ```
+- **Data directory**: Uses `$XDG_DATA_HOME/pulp-park` and `$XDG_CACHE_HOME/pulp-park` (reusing legacy `hentai-park` directories if present). Supports `portable.flag` and `PULPPARK_DATA_DIR`.
+- **Build guide**: See [Web & Tauri Engineering Guide](../../web/DEVELOPMENT.md).
 
 <a id="android"></a>
 
-## Android phones
+## Android (7.0+)
 
-Install the APK on Android 7.0 or later. Most phones use `arm64-v8a`.
+- **Package ID & independent signing**: Uses application ID **`io.pulppark.app`** and an independent self-signed certificate (`CN=Kann`), allowing clean side-by-side installation alongside the upstream app and in-place upgrades across PulpPark releases.
+- **APK variants**:
+  - `PulpPark-<version>-android-arm64-v8a.apk`: **Recommended for most phones** (~62 MB);
+  - `PulpPark-<version>-android-universal.apk`: Includes `arm64-v8a` + `x86_64` for emulators or mixed devices.
+- **Site sign-in & network**: Native fullscreen `SiteAuthActivity` verifies credentials directly when tapping Done & Sync and shows inline feedback on errors. If you do not use a system-wide VPN, configure your proxy under Settings → Network.
+- **Network security**: Cleartext HTTP is restricted strictly to loopback (`127.0.0.1` / `localhost`) for the embedded Rust core; all external site requests enforce HTTPS and TLS certificate verification.
 
-## Android tablets
+<a id="web"></a>
 
-Tablets use the same APKs as phones. Pick the one for your device’s architecture. The tablet layout and controls are still being tested.
+## Self-Hosted Web
 
-<a id="ios"></a>
+Run locally or via Docker for single-user browser access across desktop and mobile. Remote access requires an instance credential and HTTPS is recommended. See [Web Deployment](../../../clients/web/DEPLOYMENT.md). Devices do not cloud-sync automatically; export encrypted `.parkbak` backups under Settings → Backup to migrate data.
 
-## iPhone
+## iOS / macOS & Upstream Native Clients
 
-iOS 15 or later is required. Sign the IPA before installation. Files marked `unsigned` need to be re-signed. Installation depends on the provisioning profile. Use the same bundle ID and signing identity when upgrading to retain access to data and Keychain items. There is no in-app installation of updates.
-
-iOS may suspend long downloads, recordings or translations in the background. Keep the app open for long tasks. Subscription checks are scheduled by the system; force-quitting can stop them. Offline HLS stays as a playlist with segments. HTML games require iOS 17 or later for isolated saves. Flash is unsupported; virtual keys may not reach cross-origin frames. The app lock hides the app-switcher preview. Screenshot blocking, volume-key page turns and manual refresh-rate selection are unavailable. Some sites may require verification that cannot be completed on iOS; playback and downloads depend on supported formats.
-
-## iPad
-
-On iPadOS 15 or later, use the same IPA as on iPhone. See the [iPhone section](#ios) for signing, background tasks and supported media formats.
-
-## macOS
-
-The universal preview ZIP for macOS 12 and later supports Apple silicon and Intel. It is ad hoc signed and has not been notarized by Apple.
-
-## Windows
-
-For Windows, choose the x64 or ARM64 installer or portable ZIP for your device. Portable ZIPs can be extracted and run directly. Files marked `unsigned` are not signed. Windows backups include reading notes, Tavern assets and conversations. Site sessions are optional. Keep the original file and check the restored passages and conversations.
-
-## Linux
-
-The GTK preview supports browsing, reading and downloads. It uses GStreamer for playback and WebKitGTK for site sign-in. Only a locally built `.deb` on Ubuntu 26.04 x86_64 has been tested. Other distributions, architectures and full desktop feature parity remain unverified. See [build instructions and limits](../../linux/DEVELOPMENT.md).
-
-## Web
-
-You can [host it yourself](../../../clients/web/DEPLOYMENT.md) for one user. Remote access requires an instance credential. Use HTTPS or connect over HTTP on a trusted private network. Clients do not sync automatically. Web supports JSON and `.parkbak`. The shared .parkbak sections carry collections, history, progress, notes, subscription targets, Tavern resources and conversations, shared settings and optional site sessions. Check the restore report for platform-specific items. Check collections and progress after import; save downloaded media separately.
+This fork retired the legacy standalone native clients to focus on the unified Tauri v2 experience and self-hosted Web. If you need upstream iOS, macOS, or legacy native clients, please visit **[https://github.com/twobirdsfly/Hentai-Park](https://github.com/twobirdsfly/Hentai-Park)**.

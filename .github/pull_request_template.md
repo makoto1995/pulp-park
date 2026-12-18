@@ -12,4 +12,4 @@
 <!-- 写出验证步骤、结果和仍未验证的范围。分别说明本地检查和目标平台实测。 -->
 <!-- 界面改动注明设备或窗口条件；插件改动按实际能力说明真实请求、图片解码或播放结果。 -->
 
-[开发与验证说明](https://github.com/twobirdsfly/Hentai-Park/blob/main/docs/DEVELOPMENT.md)
+[开发与验证说明](https://github.com/makoto1995/pulp-park/blob/main/docs/DEVELOPMENT.md)

@@ -4,7 +4,7 @@
 
 [Volver al inicio del proyecto](README.md)
 
-> **18+** Solo para adultos y donde lo permita la ley local. El contenido procede de sitios externos; HentaiPark no lo aloja.
+> **18+** Solo para adultos y donde lo permita la ley local. El contenido procede de sitios externos; PulpPark no lo aloja.
 
 La lectura, reproducción, comentarios, suscripciones y descargas dependen de cada sitio. Consulta las opciones disponibles en la app. Las actualizaciones de sitios pueden exigir actualizar la app.
 
@@ -16,7 +16,6 @@ En la ficha de una obra de E-Hentai, nhentai, JM o WNACG, pulsa **Seleccionar et
 
 En Categorías de JM puedes combinar varias etiquetas y ordenar los resultados. Las etiquetas normales se buscan en el campo de etiquetas. Al añadir una palabra popular o una categoría especial se busca en todos los campos, incluidos el título y el autor.
 
-En Apple, inicia sesión en E-Hentai y abre Favoritos del sitio en la biblioteca para explorar carpetas. Elige la carpeta en las interacciones de la obra. Los favoritos locales se guardan por separado.
 
 En los ajustes del sitio puedes definir el User-Agent y las cabeceras de las solicitudes HTTPS que el complemento envía al sitio. Introduce las cabeceras como objeto JSON, por ejemplo `{"Accept-Language":"es"}`. Para importar cookies, introduce `name=value; theme=dark`. Al guardar, se combinan con las del dominio de la página de inicio (o del origen declarado si la página de inicio es externa) y se actualizan las del mismo nombre y ruta raíz (`/`). Las copias con cuentas de sitios o cookies requieren cifrado.
 

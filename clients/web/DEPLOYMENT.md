@@ -29,7 +29,7 @@ docker compose ps
 
 首次启动会安装内置插件。等容器显示 `healthy` 后，在浏览器打开表中对应的完整地址，输入 `AUTH_TOKEN` 并按提示确认成年。没有用户名。应用锁 PIN 用于解锁已有会话，不能代替 Server 登录。
 
-**只使用镜像的 NAS 管理界面**也能部署。选择 `drdon1234/hentai-park:latest` 或指定已发布标签，设置环境变量 `AUTH_TOKEN`（HTTPS 另设 `WEB_ALLOWED_ORIGIN`），按表发布 TCP 端口，将持久卷挂到 `/data`，另挂独立持久卷到 `/var/lib/park-keys` 并设置 `WEB_DATA_KEY_DIR=/var/lib/park-keys`，设置停止后自动重启（除非手动停止）。镜像已默认使用 Server 模式、容器端口 `8787`、非 root 用户和健康检查。如果界面不能限定监听 IP，请先用网络规则限制端口可达范围，或使用 Compose。
+**只使用镜像的 NAS 管理界面**也能部署。如需运行 PulpPark 最新源码，请先按[源码构建说明](../../docs/web/DEVELOPMENT.md)从本仓库构建本地 Docker 镜像（`compose.yaml` 默认回退到上游镜像 `drdon1234/hentai-park:latest`，可通过 `WEB_IMAGE` 覆盖）。部署时设置环境变量 `AUTH_TOKEN`（HTTPS 另设 `WEB_ALLOWED_ORIGIN`），按表发布 TCP 端口，将持久卷挂到 `/data`，另挂独立持久卷到 `/var/lib/park-keys` 并设置 `WEB_DATA_KEY_DIR=/var/lib/park-keys`，设置停止后自动重启（除非手动停止）。镜像已默认使用 Server 模式、容器端口 `8787`、非 root 用户和健康检查。如果界面不能限定监听 IP，请先用网络规则限制端口可达范围，或使用 Compose。
 
 ## 选择网络边界
 

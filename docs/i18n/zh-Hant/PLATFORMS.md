@@ -1,41 +1,44 @@
-# 平台與安裝
+# 平台說明
 
-HentaiPark 最初只為 Android 手機開發。**目前唯一推薦日常使用的是 Android 手機版。** 只有手機版的介面配置和操作體驗經過實機測試與反覆微調。Android 平板和其他各端都還在原型驗證階段。
+安裝前先確認目標平台與封裝格式；下載入口見[專案首頁](README.md)與 [GitHub Releases](https://github.com/makoto1995/pulp-park/releases)。
+
+**PulpPark** 基於並受啟發於 **[twobirdsfly/Hentai-Park](https://github.com/twobirdsfly/Hentai-Park)**，本分支已將 **Windows、Linux 與 Android** 統一收斂至同一套純 Rust + Tauri v2 核心（`clients/web/src-tauri`）與現代響應式介面，三端共用一致的「訂閱 / 書架 / 來源 / 設定」體驗。
+
+<a id="windows"></a>
+
+## Windows（x64）
+
+- **安裝包**：單體可攜 `PulpPark-<version>-windows-x64.exe`（內建 WebView2 承載與獨立站點登入／遊戲視窗），下載即用。
+- **資料目錄**：預設存放於 `%LOCALAPPDATA%\PulpPark`；若本機已有舊版 `HentaiPark` 資料目錄會自動無損沿用。同目錄建立空檔 `portable.flag` 可切換為可攜模式（資料置於同層 `data/` 目錄），亦可設定環境變數 `PULPPARK_DATA_DIR`。
+
+<a id="linux"></a>
+
+## Linux（x86_64）
+
+- **安裝包**：可攜 `PulpPark-<version>-linux-x86_64.AppImage`（依賴宿主流覽器元件 WebKitGTK 4.1 / GTK3），賦權即可執行：
+  ```sh
+  chmod +x PulpPark-*-linux-x86_64.AppImage
+  ./PulpPark-*-linux-x86_64.AppImage
+  ```
+- **資料目錄**：預設遵循 XDG 目錄（`$XDG_DATA_HOME/pulp-park` 與 `$XDG_CACHE_HOME/pulp-park`），偵測到舊版 `hentai-park` 目錄時自動無損沿用；支援 `portable.flag` 與 `PULPPARK_DATA_DIR`。
+- **建置說明**：見 [Web 與 Tauri 工程說明](../../web/DEVELOPMENT.md)。
 
 <a id="android"></a>
 
-## Android 手機
+## Android（7.0+）
 
-Android 7.0 以上可安裝 APK，多數手機選 `arm64-v8a`。
+- **套件名稱與獨立簽名**：採用獨立套件名稱 **`io.pulppark.app`** 與獨立自簽名憑證（`CN=Kann`），可與原版並行安裝互不衝突；後續同憑證版本可直接覆蓋升級保留所有資料。
+- **封裝選擇**：
+  - `PulpPark-<version>-android-arm64-v8a.apk`：**多數實機推薦**（約 62 MB）；
+  - `PulpPark-<version>-android-universal.apk`：包含 `arm64-v8a` + `x86_64`，適合模擬器或未確認架構裝置。
+- **站點登入**：內建原生全螢幕 `SiteAuthActivity` 網頁登入，點右上角「完成並同步」於登入頁內直接驗證並同步 Cookie／`localStorage`；若未啟用系統全域代理，請先於「設定 → 網路」填寫代理位址。
 
-## Android 平板
+<a id="web"></a>
 
-與手機共用 APK，依裝置架構選擇即可。平板的大螢幕配置和操作方式仍在驗證中。
+## Web 自行架設
 
-<a id="ios"></a>
+每個執行個體供單一使用者透過桌面或手機瀏覽器存取，可在本機執行或以 Docker 部署。遠端存取需執行個體憑證，建議搭配 HTTPS；部署方式見 [Web 部署說明](../../../clients/web/DEPLOYMENT.md)。各端無自動雲端同步，可透過「設定 → 備份」以加密 `.parkbak` 遷移資料。
 
-## iPhone
+## 關於 iOS / macOS 與上游原生用戶端
 
-需要 iOS 15 或以上版本。安裝前必須簽署 IPA；標示 `unsigned` 的檔案需要重新簽署。能否安裝取決於描述檔。覆蓋更新時請沿用原有的 Bundle ID 與簽署身分，以保留資料與鑰匙圈存取權。無法在 App 內直接安裝更新。
-
-iOS 可能暫停背景下載、錄製及翻譯，長時間任務請保持前景。訂閱檢查由系統排程，強制結束 App 後可能停止。離線 HLS 保留播放清單與分段。HTML 遊戲需 iOS 17 以上才能隔離存檔，不支援 Flash；跨來源框架可能收不到虛擬按鍵。App 鎖會遮蔽切換器預覽；無法全面阻擋截圖、用音量鍵翻頁或手動選擇更新率。部分站點驗證無法在 iOS 完成，播放與下載取決於系統支援的格式。
-
-## iPad
-
-iPadOS 15 以上可試用，與 iPhone 共用 IPA。簽署方式、背景工作與媒體格式限制見 [iPhone 一節](#ios)。
-
-## macOS
-
-macOS 12 及以上可試用通用 ZIP，支援 Apple 晶片與 Intel。體驗套件採用臨時簽署，尚未通過 Apple 公證。
-
-## Windows
-
-Windows 提供 x64 與 ARM64 安裝程式及可攜式 ZIP。 可攜版 ZIP 解壓縮後即可執行。標示 `unsigned` 的檔案未經簽署。Windows 備份包含閱讀標註、酒館資源及對話。站點登入狀態可選，還原後請核對原文位置與對話，保留原始檔案。
-
-## Linux
-
-GTK 預覽版可瀏覽、閱讀與下載，使用 GStreamer 播放及 WebKitGTK 登入。僅驗證過 Ubuntu 26.04 x86_64 本機建置的 `.deb`，其他發行版、架構與完整桌面功能仍待驗證。見[建置與限制](../../linux/DEVELOPMENT.md)。
-
-## Web
-
-可[自行架設](../../../clients/web/DEPLOYMENT.md)，每個執行個體供一人使用，遠端存取需要執行個體的登入憑證，建議使用 HTTPS，可信任的私人網路也可透過 HTTP 直連。各平台不會自動同步。 Web 支援 JSON 和 `.parkbak`。與 Android 交換 .parkbak 時可移轉收藏、進度、歷史、標註、訂閱目標、酒館資源和會話、共用設定及選取的站點憑證。請核對報告中的平台專用項目。匯入後請核對收藏與進度，並另外保存已下載的媒體。
+本分支已移除舊版獨立原生用戶端並聚焦於三端統一 Tauri v2 與自託管 Web。若需使用上游原版 iOS / macOS 或原生端，請造訪原始儲存庫：**[https://github.com/twobirdsfly/Hentai-Park](https://github.com/twobirdsfly/Hentai-Park)**。

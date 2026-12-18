@@ -4,7 +4,7 @@
 
 [快速开始](#快速开始) · [manifest 字段](#manifest-字段) · [方法](#方法) · [运行时 API](#运行时-api) · [错误码](#错误码) · [国际化](#国际化) · [发布](#发布)
 
-HentaiPark 的每个站点都是一个独立的 JavaScript 插件。应用在运行时加载插件，可以从仓库安装、更新、启用或停用，**不需要重新编译应用**。官方插件位于 [`assets/sources/`](../assets/sources/)，可以直接当作示例。
+PulpPark 的每个站点都是一个独立的 JavaScript 插件。应用在运行时加载插件，可以从仓库安装、更新、启用或停用，**不需要重新编译应用**。官方插件位于 [`assets/sources/`](../assets/sources/)，可以直接当作示例。
 
 本文是插件协议的唯一说明。站点业务规则留在插件里，通用网络、缓存和图片能力由框架提供；框架不按站点名称做特例。
 
@@ -12,7 +12,7 @@ HentaiPark 的每个站点都是一个独立的 JavaScript 插件。应用在运
 
 ### 运行环境
 
-- 插件运行在应用内独立的 JS 引擎中（Android、Apple 为核心内嵌的 QuickJS，Web 为服务端子进程中的 QuickJS，Windows 为无界面 WebView2），有完整的现代 JS 与 `DOMParser`。原生层提供加解密、Cookie 和原生 HTTP；原生 HTTP 没有 CORS 限制，浏览器网络和媒体请求遵循下文各自的规则。
+- 插件运行在应用内独立的 JS 引擎中（桌面与 Android Tauri v2 端为核心内嵌的 QuickJS，自托管 Web 为服务端子进程中的 QuickJS），有完整的现代 JS 与 `DOMParser`。原生层提供加解密、Cookie 和原生 HTTP；原生 HTTP 没有 CORS 限制，浏览器网络和媒体请求遵循下文各自的规则。
 - 宿主按需启动或回收运行时。插件不能假定应用启动时已执行脚本，也不能依赖全局变量在多次调用之间保留。
 - 同一份运行时（[`assets/runtime/park_runtime.js`](../assets/runtime/park_runtime.js)）也能在 Node 中运行，开发时可以直接对真实站点做冒烟测试。Node 宿主只用于开发，不是不受信任脚本的安全沙箱。
 
@@ -311,7 +311,7 @@ media: { mode: 'native', origin: 'https://example.com', domains: ['media.example
 
 ### 隔离与安全
 
-- 每个插件运行在**独立的** JS 环境（Android、Apple、Web 各自一个 QuickJS 引擎，Windows 各自一个无界面 WebView2）中，彼此看不到全局对象；原生桥只认调用来自哪个环境，插件无法冒充其他插件。
+- 每个插件运行在**独立的** JS 环境（每个站点拥有独立的 QuickJS 实例）中，彼此看不到全局对象；原生桥只认调用来自哪个环境，插件无法冒充其他插件。
 - 每个插件有**独立的 Cookie 罐**：请求只会带上、也只会保存到自己的 Cookie。
 - Secure Cookie 不随 HTTP 请求发送。验证页打开与浏览器 Cookie 导入都按已安装插件的 `domains` 校验，导入保留可获取的安全属性与有效期。清除站点 Cookie 或卸载时，同时关闭对应浏览器会话并清理该站点的浏览器 Cookie；浏览器的站点 Cookie 由系统共享，因此声明同一站点的插件会受该站点清理的影响。
 - `domains` 声明插件所属站点（可注册域名，自动包含子域）。只有这些站点的 Cookie 会同步到内置浏览器（Cloudflare 验证与网页登录共用），浏览器模式的 `network.origin` 也必须属于它们。省略时从 `homepage`、`network.origin`、`account.cookieUrl/loginUrl` 推导。

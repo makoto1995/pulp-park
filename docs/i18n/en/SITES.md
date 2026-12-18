@@ -4,7 +4,7 @@
 
 [Back to project home](README.md)
 
-> **18+** Adults only, where permitted by local law. Content comes from third-party sites; HentaiPark does not host it.
+> **18+** Adults only, where permitted by local law. Content comes from third-party sites; PulpPark does not host it.
 
 Reading, playback, comments, subscriptions and downloads vary by site. Check what the app offers for each site. Site updates may require an app upgrade.
 
@@ -16,7 +16,6 @@ On E-Hentai, nhentai, JM and WNACG, choose **Select tags** in the work details, 
 
 On the JM Categories page you can combine tags and sort the results. Ordinary tags search the tag field. Adding a popular keyword or special category searches all fields, including titles and authors.
 
-On Apple devices, sign in to E-Hentai and open Site favorites in the library to browse folders. Select a destination in the work’s site interactions. Local favorites stay separate.
 
 In site settings, you can set the User-Agent and headers for HTTPS requests the plugin sends to that site. Enter headers as a JSON object, for example `{"Accept-Language":"en"}`. To import cookies, enter `name=value; theme=dark`. Saving merges them into the homepage host’s (or the declared site origin’s, for an external landing page) cookies, updating entries with the same name and root path (`/`). Backups containing site accounts or cookies require encryption.
 

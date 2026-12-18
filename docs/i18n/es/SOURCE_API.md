@@ -4,7 +4,7 @@
 
 [Inicio rápido](#inicio-rápido) · [Campos del manifest](#campos-del-manifest) · [Métodos](#métodos) · [API del entorno](#api-del-entorno) · [Códigos de error](#códigos-de-error) · [Localización](#localización) · [Publicación](#publicación)
 
-Cada sitio de HentaiPark es un plugin JavaScript independiente. La app carga los plugins en tiempo de ejecución; se pueden instalar desde un repositorio, actualizar, activar o desactivar **sin recompilar la app**. Los plugins oficiales están en [`assets/sources/`](../../../assets/sources/) y sirven de ejemplo.
+Cada sitio de PulpPark es un plugin JavaScript independiente. La app carga los plugins en tiempo de ejecución; se pueden instalar desde un repositorio, actualizar, activar o desactivar **sin recompilar la app**. Los plugins oficiales están en [`assets/sources/`](../../../assets/sources/) y sirven de ejemplo.
 
 La versión en chino simplificado de este documento es la de referencia. Las reglas de cada sitio viven en su plugin; la red, la caché y las imágenes las aporta el framework, que nunca trata un sitio de forma especial por su nombre.
 
@@ -12,7 +12,7 @@ La versión en chino simplificado de este documento es la de referencia. Las reg
 
 ### Entorno
 
-- Los plugins se ejecutan en su propio motor JS dentro de la app (QuickJS integrado en el núcleo en Android y Apple, QuickJS en un subproceso del servidor en Web, un WebView2 sin interfaz en Windows), con JS moderno y `DOMParser`. La capa nativa aporta criptografía, cookies y HTTP nativo; el HTTP nativo no tiene restricciones CORS, mientras que la red del navegador y los medios siguen sus propias reglas, descritas más abajo.
+- Los plugins se ejecutan en su propio motor JS dentro de la app (QuickJS integrado en el núcleo Rust en clientes Tauri v2 de Windows, Linux y Android, y QuickJS en un subproceso del servidor en Web autoalojada), con JS moderno y `DOMParser`. La capa nativa aporta criptografía, cookies y HTTP nativo; el HTTP nativo no tiene restricciones CORS, mientras que la red del navegador y los medios siguen sus propias reglas, descritas más abajo.
 - El entorno de ejecución se inicia y se libera según sea necesario. No des por hecho que el script se ejecuta al iniciar la aplicación ni que las variables globales se conservan entre llamadas.
 - El mismo entorno ([`assets/runtime/park_runtime.js`](../../../assets/runtime/park_runtime.js)) funciona en Node, de modo que puedes probar contra sitios reales mientras desarrollas. El host de Node es una herramienta de desarrollo, no un entorno aislado para scripts no fiables.
 
@@ -271,7 +271,7 @@ media: { mode: 'native', scope: 'session', origin: 'https://example.com' },
 
 ### Aislamiento y seguridad
 
-- Cada plugin se ejecuta en su **propio** entorno JS (su propio motor QuickJS en Android, Apple y Web; su propio WebView2 sin interfaz en Windows), así que no ve las variables globales de los demás; el puente nativo sabe qué entorno lo llama, por lo que un script no puede hacerse pasar por otro plugin.
+- Cada plugin se ejecuta en su **propio** entorno JS (su propia instancia aislada de QuickJS), así que no ve las variables globales de los demás; el puente nativo sabe qué entorno lo llama, por lo que un script no puede hacerse pasar por otro plugin.
 - Cada plugin tiene su **propio almacén de cookies**: sus solicitudes solo llevan y guardan sus cookies.
 - Las cookies Secure nunca se envían por HTTP. Abrir páginas de verificación e importar cookies del navegador se comprueba contra los `domains` del plugin instalado, conservando los atributos de seguridad y la caducidad disponibles. Borrar las cookies de un sitio o desinstalarlo también cierra su sesión del navegador y borra sus cookies del navegador; esas cookies las comparte el sistema, así que los plugins que declaren el mismo sitio se ven afectados por esa limpieza.
 - `domains` declara a qué sitios pertenece un plugin (dominios registrables, con subdominios). Solo las cookies de esos sitios se sincronizan con el navegador integrado (compartido por la verificación de Cloudflare y el inicio de sesión web), y `network.origin` en modo navegador debe pertenecer a ellos. Si falta, se deduce de `homepage`, `network.origin` y `account.cookieUrl/loginUrl`.
@@ -658,7 +658,7 @@ Un repositorio es un solo `index.json` en cualquier alojamiento estático. Los u
 
 ### Versiones y reglas de actualización
 
-- Los plugins deben declarar minAppVersion (por ejemplo, 0.9.2), coincidente con el índice oficial. El apiVersion actual es 2 y requiere HentaiPark 0.9.2 o posterior. Las actualizaciones y las instalaciones por URL comprueban la compatibilidad antes de sustituir el plugin; si no es compatible, se conserva el instalado. Los avisos automáticos separan las actualizaciones compatibles de las que requieren una app más reciente. Ignorar esta versión solo silencia las versiones de la app o de los plugins indicadas, persiste tras reiniciar y no afecta a las comprobaciones manuales.
+- Los plugins deben declarar minAppVersion (por ejemplo, 0.9.2), coincidente con el índice oficial. El apiVersion actual es 2 y requiere PulpPark 0.9.2 o posterior. Las actualizaciones y las instalaciones por URL comprueban la compatibilidad antes de sustituir el plugin; si no es compatible, se conserva el instalado. Los avisos automáticos separan las actualizaciones compatibles de las que requieren una app más reciente. Ignorar esta versión solo silencia las versiones de la app o de los plugins indicadas, persiste tras reiniciar y no afecta a las comprobaciones manuales.
 
 - Las versiones son tres enteros no negativos separados por puntos y sin ceros a la izquierda (p. ej. `0.0.1`), comparados numéricamente por partes; se rechazan partes de menos o de más y sufijos de prelanzamiento.
 - Las actualizaciones oficiales deben aportar el `sha256` del texto UTF-8 del script (sin recortar espacios ni convertir saltos de línea), y la `key` y la `version` del script deben coincidir con el índice; `apiVersion` debe ser exactamente la del entorno de la app o se rechaza la actualización.

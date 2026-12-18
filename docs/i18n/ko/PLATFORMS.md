@@ -1,41 +1,44 @@
-# 플랫폼 및 설치
+# 플랫폼 및 설치 안내
 
-HentaiPark는 처음에 Android 휴대폰만을 위해 만들었습니다. **지금도 일상용으로 추천하는 버전은 Android 휴대폰용뿐입니다.** 화면 배치와 조작감을 실기기에서 직접 확인하고 세세하게 다듬은 버전은 휴대폰용이 유일합니다. Android 태블릿과 나머지 플랫폼은 모두 시제품을 검증하는 단계입니다.
+다운로드 전에 대상 플랫폼과 패키지 형식을 확인하세요. 다운로드는 [프로젝트 홈](README.md)과 [GitHub Releases](https://github.com/makoto1995/pulp-park/releases)에서 받을 수 있습니다.
+
+**PulpPark**는 **[twobirdsfly/Hentai-Park](https://github.com/twobirdsfly/Hentai-Park)** 에서 영감을 받은 독립 포크입니다. **Windows, Linux, Android**를 단일 순수 Rust + Tauri v2 코어(`clients/web/src-tauri`)와 반응형 UI로 통합해 세 플랫폼 모두 동일한 「구독 / 서재 / 소스 / 설정」 경험을 제공합니다.
+
+<a id="windows"></a>
+
+## Windows (x64)
+
+- **패키지**: WebView2 기반 단일 포터블 `PulpPark-<version>-windows-x64.exe`(독립 로그인·게임 창 내장). 별도 설치 없이 바로 실행할 수 있습니다.
+- **데이터 경로**: 기본 `%LOCALAPPDATA%\PulpPark`(기존 `HentaiPark` 폴더가 있으면 자동으로 이어서 사용). 실행 파일 옆에 빈 `portable.flag`를 두면 포터블 모드(`data/`)로 동작하며 `PULPPARK_DATA_DIR` 환경 변수도 지원합니다.
+
+<a id="linux"></a>
+
+## Linux (x86_64)
+
+- **패키지**: 포터블 `PulpPark-<version>-linux-x86_64.AppImage`(WebKitGTK 4.1 / GTK3):
+  ```sh
+  chmod +x PulpPark-*-linux-x86_64.AppImage
+  ./PulpPark-*-linux-x86_64.AppImage
+  ```
+- **데이터 경로**: `$XDG_DATA_HOME/pulp-park` 및 `$XDG_CACHE_HOME/pulp-park`(기존 `hentai-park` 폴더 자동 호환). `portable.flag`와 `PULPPARK_DATA_DIR`을 지원합니다.
+- **빌드 안내**: [Web 및 Tauri 개발 가이드](../../web/DEVELOPMENT.md)를 참고하세요.
 
 <a id="android"></a>
 
-## Android 휴대폰
+## Android (7.0+)
 
-Android 7.0 이상에서 APK를 설치할 수 있습니다. 대부분의 휴대폰에는 `arm64-v8a`가 맞습니다.
+- **패키지 ID 및 독립 서명**: 독립 패키지 ID **`io.pulppark.app`** 와 자체 서명 인증서(`CN=Kann`)를 사용해 원본 앱과 함께 설치할 수 있으며, 이후 동일 서명 버전으로 데이터를 유지한 채 덮어쓰기 업데이트가 가능합니다.
+- **APK 선택**:
+  - `PulpPark-<version>-android-arm64-v8a.apk`: **대부분의 실제 스마트폰 권장**(약 62 MB)
+  - `PulpPark-<version>-android-universal.apk`: `arm64-v8a` + `x86_64` 포함(에뮬레이터용)
+- **사이트 로그인**: 전체 화면 네이티브 WebView(`SiteAuthActivity`)에서 로그인 후 우측 상단 버튼으로 즉시 검증·동기화합니다. 기기 전체 VPN을 쓰지 않는 경우 「설정 → 네트워크」에서 프록시를 설정하세요.
 
-## Android 태블릿
+<a id="web"></a>
 
-휴대폰과 같은 APK를 씁니다. 기기 아키텍처에 맞는 파일을 선택하세요. 태블릿의 큰 화면 배치와 조작 방식은 아직 검증 중입니다.
+## Web 셀프 호스팅
 
-<a id="ios"></a>
+1인용으로 로컬 또는 Docker에서 직접 운영할 수 있습니다. 원격 접속 시 인스턴스 인증 정보가 필요하며 HTTPS를 권장합니다. 자세한 내용은 [Web 배포 안내](../../../clients/web/DEPLOYMENT.md)를 참고하세요. 기기 간 데이터 이전은 「설정 → 백업」의 암호화 `.parkbak` 파일을 사용합니다.
 
-## iPhone
+## iOS / macOS 및 원본 네이티브 클라이언트
 
-iOS 15 이상이 필요합니다. IPA는 설치 전에 서명해야 하며 `unsigned` 파일은 다시 서명해야 합니다. 설치 가능 여부는 프로비저닝 프로파일에 따라 다릅니다. 업데이트할 때 기존 번들 ID와 서명 ID를 유지해야 데이터와 키체인에 계속 접근할 수 있습니다. 앱 안에서 업데이트를 직접 설치할 수는 없습니다.
-
-iOS는 백그라운드 다운로드, 녹화, 번역을 중지할 수 있습니다. 오래 걸리는 작업은 앱을 열어 둔 채 실행하세요. 구독 확인은 시스템이 예약하며 앱을 강제 종료하면 중단될 수 있습니다. 오프라인 HLS는 재생 목록과 세그먼트로 보관합니다. HTML 게임은 저장 공간 분리를 위해 iOS 17 이상이 필요합니다. Flash는 지원하지 않으며 다른 출처의 프레임에는 가상 키 입력이 전달되지 않을 수 있습니다. 앱 잠금은 앱 전환기 미리보기를 가립니다. 화면 캡처의 전면 차단, 볼륨 키로 페이지 넘기기, 주사율 수동 선택은 지원하지 않습니다. 일부 사이트 인증은 완료되지 않을 수 있으며 재생과 다운로드는 시스템이 지원하는 형식에 따라 달라집니다.
-
-## iPad
-
-iPadOS 15 이상에서는 iPhone과 같은 IPA를 사용할 수 있습니다. 서명 방법과 백그라운드 작업 및 미디어 형식 제한은 [iPhone 항목](#ios)을 참고하세요.
-
-## macOS
-
-macOS 12 이상에서는 Apple Silicon과 Intel을 지원하는 범용 ZIP을 사용해 볼 수 있습니다. 미리보기 패키지는 임시 서명되었으며 Apple 공증을 받지 않았습니다.
-
-## Windows
-
-Windows에서는 기기에 맞는 x64 또는 ARM64 설치 파일이나 포터블 ZIP을 선택하세요. 포터블 ZIP은 압축을 푼 뒤 실행할 수 있습니다. `unsigned`는 서명되지 않은 파일입니다. Windows 백업에는 독서 메모, 선술집 리소스와 대화가 포함됩니다. 사이트 로그인 상태는 선택 사항입니다. 원본을 보관하고 복원된 본문 위치와 대화를 확인하세요.
-
-## Linux
-
-GTK 미리보기 버전은 탐색, 읽기 및 다운로드를 지원합니다. 재생에는 GStreamer, 로그인에는 WebKitGTK를 사용합니다. Ubuntu 26.04 x86_64에서 로컬 빌드한 `.deb`만 검증했습니다. 다른 환경 및 전체 데스크톱 기능은 아직 검증하지 않았습니다. [빌드 방법과 제한 사항](../../linux/DEVELOPMENT.md)을 참고하세요.
-
-## Web
-
-[직접 호스팅](../../../clients/web/DEPLOYMENT.md)할 수 있으며 인스턴스 하나는 한 사람만 사용합니다. 원격 접속에는 인스턴스 인증 정보가 필요합니다. HTTPS를 권장하며 신뢰할 수 있는 사설망에서는 HTTP로 직접 접속할 수도 있습니다. 기기 간 자동 동기화는 지원하지 않습니다. Web은 JSON과 `.parkbak`을 지원합니다. Android와 .parkbak으로 즐겨찾기, 기록, 진행 상황, 메모, 구독 대상, 선술집 리소스와 대화, 공통 설정 및 선택한 사이트 세션을 옮길 수 있습니다. 플랫폼별 항목은 복원 결과에서 확인하세요. 가져온 뒤 즐겨찾기와 진행 상황을 확인하고 다운로드한 미디어는 따로 보관하세요.
+이 포크는 구형 개별 네이티브 클라이언트를 제거하고 통합 Tauri v2와 셀프 호스팅 Web에 집중합니다. iOS / macOS 또는 원본 네이티브 앱이 필요하다면 **[https://github.com/twobirdsfly/Hentai-Park](https://github.com/twobirdsfly/Hentai-Park)** 를 방문해 주세요.

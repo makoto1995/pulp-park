@@ -1,8 +1,9 @@
-# HentaiPark Web
+# PulpPark Web & Tauri Workspace
 
-独立单用户 Web 实例：发现/搜索、漫画与小说、文章/频道/独立相册、视频与音声、游戏与酒馆、收藏与进度、离线下载/订阅、站点插件以及 `.parkbak` / JSON 数据备份。支持多标签页与桌面/移动 PWA 安装，不提供多用户账号。
+统一客户端工程与独立单用户 Web 实例：支持 Windows / Linux / Android 三端 Tauri v2 打包（见 `src-tauri/`）以及独立自托管 Web（发现/搜索、订阅条件构建、漫画与小说、文章/频道/独立相册、视频与音声、游戏与酒馆、收藏与进度、离线下载、站点插件以及 `.parkbak` / JSON 加密备份）。
 
-使用预构建镜像请参阅 [Docker 和 NAS 部署](DEPLOYMENT.md)，只需一份 Compose 文件。
+- **三端桌面与移动打包**（Windows `.exe` / Linux `.AppImage` / Android `.apk`）：详见 [Web 与 Tauri 工程说明](../../docs/web/DEVELOPMENT.md)。
+- **Docker / NAS 预构建镜像部署**：请参阅 [Docker 和 NAS 部署](DEPLOYMENT.md)，只需一份 Compose 文件。
 
 ## 从源码启动
 
@@ -12,7 +13,7 @@
 
 ```powershell
 pnpm install --frozen-lockfile
-pnpm build
+pnpm build          # 完整构建（含自托管 park-daemon）；仅构建 Tauri 嵌入式前端可用 pnpm build:frontend
 pnpm --filter @hentai-park/browser-worker exec playwright install chromium
 pnpm start
 ```

@@ -1,78 +1,90 @@
-# Web 工程与发布
+# Web 与 Tauri 工程说明
 
-[开发说明入口](../DEVELOPMENT.md) · [部署](../../clients/web/DEPLOYMENT.md) · [Web 设计](../design/WEB.md) · [插件协议](../SOURCE_API.md)
+[开发说明入口](../DEVELOPMENT.md) · [平台说明](../PLATFORMS.md) · [部署](../../clients/web/DEPLOYMENT.md) · [Web 设计](../design/WEB.md) · [插件协议](../SOURCE_API.md)
 
-## 构建与目录
+## 工程定位与目录
 
-Web 位于 `clients/web`，使用独立 pnpm workspace。从仓库根目录构建需要 Node.js 24.22.3+（24.x）、pnpm 10.33.2、Rust 与对应目标的 C 编译工具链。容器构建在独立的目标架构阶段编译 Rust。
+`clients/web/` 是 PulpPark 唯一的客户端工程，统一承载：
+
+- **前端应用（`apps/web`）**：React + Vite 单页应用，供 Windows / Linux / Android 桌面与移动 Tauri v2 外壳以及自托管 Web 共用。
+- **三端统一 Tauri v2 外壳（`src-tauri`，crate 名 `pulp-park-tauri`，应用标识 `io.pulppark.app`）**：内嵌 `apps/web/dist`、`assets/sources/*.js` 与运行时脚本，在本地回环地址启动纯 Rust Axum + `park-ffi` 引擎，覆盖 **Windows（x64）**、**Linux（x86_64 AppImage）** 与 **Android（7.0+ APK）**。
+- **自托管 Web 服务（`apps/api`、`apps/browser-worker`、`packages/*`）**：独立单用户 Web 实例与 Docker 镜像。
+
+## 环境准备与前端构建
+
+从仓库根目录构建需要 Node.js 24.22.3+、pnpm 10.33.2、Rust stable 与对应平台 C 编译工具链。
 
 ```sh
 pnpm --dir clients/web install --frozen-lockfile
 pnpm --dir clients/web verify:structure
 pnpm --dir clients/web typecheck
-pnpm --dir clients/web build
-pnpm --dir clients/web --filter @hentai-park/browser-worker exec playwright install chromium
-pnpm --dir clients/web start
-pnpm --dir clients/web dev
+pnpm --dir clients/web build:frontend
 ```
 
-Linux 原生运行还需 Playwright 系统库，可使用 `playwright install --with-deps chromium`。Dockerfile 已安装匹配锁文件的 Chromium 和系统库，不需要宿主机安装浏览器。运行镜像使用生产依赖，由 tini 管理进程。
+- `pnpm --dir clients/web build:frontend`（即 `node scripts/build.mjs --external-daemon`）：按拓扑编译内部 TypeScript 包（`source-contract` / `domain-model` / `design-system` 等）、准备 `clients/web/assets/` 共享副本与 `polyfills.js`、并产出 `apps/web/dist`，**不编译独立 `park-daemon`**，供 Tauri v2（`beforeBuildCommand`）和 CI 快速构建使用。
+- `pnpm --dir clients/web build`：在 `build:frontend` 基础上额外编译 `park-daemon`，用于自托管 Web Node 服务（`pnpm --dir clients/web start` / `dev`）。
+- 仅运行浏览器自动化自托管模式时需要 Playwright Chromium：`pnpm --dir clients/web --filter @hentai-park/browser-worker exec playwright install chromium`（Linux 使用 `--with-deps`）。
 
-`assets/sources/*.js`、`assets/runtime/park_runtime.js` 是唯一人工维护来源。`build` 生成被忽略的 `clients/web/assets` 副本、polyfill、应用版本和兼容索引，使用真实 SourceHost/QuickJS inspect 计算 manifest 与 SHA-256。插件声明和共享 SDK 原样使用；版本读取根 `pubspec.yaml`。`sources:index` 也重新复制共享资产。启动、开发与 Windows 启动器在产物缺失或共享资产变化时重建，普通 Web 源码修改后执行 `build`。
+`assets/sources/*.js` 与 `assets/runtime/park_runtime.js` 是唯一人工维护来源；`clients/web/assets/` 与 `apps/web/dist/` 均由构建脚本生成并被 Git 忽略。所有测试、复现脚本和发行产物仅放在被 Git 忽略的根目录 `test/`。
 
-运行路径从脚本位置确定，`.env` 固定读取 `clients/web/.env`，相对 `DATA_DIR` 和 `DOWNLOAD_DIR` 相对 `clients/web` 解释。默认数据位于 `clients/web/data`。启动器保留项目路径隔离的互斥、Windows Job Object 子进程回收、关闭通知及浏览器自动打开。
+## Windows Tauri v2 单体可执行文件
 
-构建将工作区锁文件对应的 `park-daemon` 放入 `apps/api/dist/`。实例启动时通过标准输入管道管理子进程寿命，读取它实际绑定的回环端口，每次启动单独生成内部 Bearer 凭据。浏览器继续使用原来同源的会话、CSRF 和 URL。离线内容、文件 Range、酒馆文本版本和历史写入经该通道传输。历史命令在同一 SQLite 事务检查版本，提交进度、实例事件、SSE 修订和幂等回执。离线文件由任务 ID 的 SHA-256 目录及文件资源序号定位。旧客户端草稿保留在相同 origin 的 IndexedDB。
+构建前先执行一次 `pnpm --dir clients/web build:frontend`，再编译桌面端发布包：
 
-纵向漫画阅读器在上方图片解码改变排版时，会把保存页重新对齐到视口。翻页控件直接写入所选页，滚轮、触摸、键盘或滚动条产生的正文滚动按实际可见页写入。在线章节和离线下载共用这套定位逻辑。
+```powershell
+cargo build --locked --manifest-path clients/web/src-tauri/Cargo.toml --profile desktop -p pulp-park-tauri
+```
 
-Web 阅读页通过 `preferOffline=true` 优先查找已完成下载。服务端先检查屏蔽规则，再返回候选任务，浏览器通过已有的同源离线接口读取内容。预览、未完成任务和直播沿用在线路径，离线描述或文件读取失败时每章自动回退在线一次。直接打开 `/offline/` 仍只读本地文件，保留分卷播放与手动重试。
+产物位于 `target/desktop/PulpPark.exe`，内置 WebView2 承载以及独立站点登录 / 视频 / 游戏窗口。
 
-所有测试、夹具、截图和验收产物仅放根 `test/`，不纳入 Git。根 `/test/` 规则与 Web 依赖、产物、数据忽略规则必须保留。
+- **数据目录**：默认使用 `%LOCALAPPDATA%\PulpPark`（若旧版 `%LOCALAPPDATA%\HentaiPark` 已存在且新目录未创建，则自动无损沿用旧目录）；支持同目录放置 `portable.flag` 启用便携模式，或设置 `PULPPARK_DATA_DIR`（兼容 `HENTAIPARK_DATA_DIR`）。
+- **无头冒烟验证**：`PulpPark.exe --smoke-port 18895` 会启动本地回环服务并打印 `READY http://127.0.0.1:18895/`，可用于自动化校验前端页面与 `/api/v1/sources` 等接口。
 
-存储页按数据所有者清理。首页卡片使用当前浏览器的 IndexedDB，清理封面会删除应用的具名封面缓存，并刷新后续封面请求的 URL。浏览器管理其 HTTP 缓存的实际回收时间。Service Worker 激活时只淘汰旧版应用外壳缓存。单站 Cookie 操作由 API 撤销该站在用的会话，再由插件宿主串行更新对应站点的 Cookie 分区。
+## Linux Tauri AppImage 打包
 
-发现首页和分区页共享同一站点的推荐列表。如果任一已展开的站点栏仍在读取该列表，收起另一处的站点栏会保留当前请求。最后一处收起时可取消尚未完成的读取。
+在安装了 WebKitGTK 4.1（`libwebkit2gtk-4.1-dev`、`libgtk-3-dev`、`libayatana-appindicator3-dev`、`librsvg2-dev`、`patchelf`、`desktop-file-utils`、`squashfs-tools`）、Rust 工具链与 `appimagetool` 的 Linux 环境下执行：
 
-## 本地构建容器
+```sh
+pnpm --dir clients/web build:frontend
+bash clients/web/scripts/build-tauri-appimage.sh
+```
 
-预构建镜像使用独立的 [compose.yaml](../../clients/web/compose.yaml)。从源码构建时，在仓库根目录执行以下命令。先按[部署说明](../../clients/web/DEPLOYMENT.md)通过环境变量或 `clients/web/.env` 配置凭据及访问地址，不要将凭据写入受 Git 跟踪的文件。
+默认输出 `test/release/PulpPark-<version>-linux-<arch>.AppImage` 及对应 `.sha256`（桌面 ID `io.pulppark.app`）；运行时优先读取 `PULPPARK_DATA_DIR`（兼容 `HENTAIPARK_DATA_DIR`）或同目录 `portable.flag`，否则使用 `$XDG_DATA_HOME/pulp-park` 与 `$XDG_CACHE_HOME/pulp-park`（已有旧版 `hentai-park` 目录时自动无损沿用）。
+
+## Android Tauri v2 APK 打包与签名
+
+`clients/web/src-tauri` 同步作为 Android 移动端统一工程（包名 `io.pulppark.app`，库名 `libpulp_park_tauri_lib.so`），通过 `MainActivity.kt`（安全区 Inset、明暗状态栏联动、弹窗优先返回拦截）和 `SiteAuthActivity.kt`（原生全屏 WebView 站点登录、即时调用 `/android-sync` + `/complete` 校验并同步 Cookie / `localStorage`）桥接移动端原生能力；网络安全配置仅放行 `127.0.0.1` / `localhost` 回环明文通信，公网强制 HTTPS 与系统 CA 校验。
+
+需要 Android SDK（API 36）、Android NDK、JDK 21、`clang`/`libclang`（供 `rquickjs-sys` 交叉编译 bindgen）以及 Rust Android 目标（`aarch64-linux-android`、`x86_64-linux-android`）：
+
+```powershell
+.\clients\web\scripts\build-tauri-android.ps1
+```
+
+- **独立发布签名**：`clients/web/src-tauri/gen/android/app/build.gradle.kts` 自动读取被 Git 忽略的 `clients/web/src-tauri/gen/android/key.properties`（`storeFile` / `storePassword` / `keyAlias` / `keyPassword`）；未提供时回退至 debug 签名，避免影响开源克隆构建。
+- **切分真机轻量包**：在 `tauri android build` 生成 universal 包后，可复用已编译 `.so` 快速产出真机 `arm64-v8a` 单架构包：
+  ```powershell
+  .\clients\web\src-tauri\gen\android\gradlew.bat -p clients\web\src-tauri\gen\android assembleArm64Release -x rustBuildArm64Release
+  ```
+
+## 自托管 Web 与本地 Docker 构建
+
+预构建镜像使用独立的 [compose.yaml](../../clients/web/compose.yaml)。从源码构建时在仓库根目录执行（先按[部署说明](../../clients/web/DEPLOYMENT.md)配置 `.env`，严禁提交凭据）：
 
 ```sh
 docker compose -f clients/web/compose.yaml -f clients/web/compose.build.yaml build
 docker compose -f clients/web/compose.yaml -f clients/web/compose.build.yaml up -d --pull never
 ```
 
-第二个文件添加仓库构建上下文并固定本地标签 `hentai-park-web:local`，避免覆盖发布镜像。源码更新后重复上述命令，后续管理同样带上两个文件。
+## GitHub Actions CI/CD 流水线
 
-## Linux Tauri AppImage 打包
+- **日常门禁（[`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)）**：每次推送或向 `main` 提交 PR 时自动并行执行：
+  1. `Localization & Web Checks`：八语言文案校验（`tools/check_localizations.mjs`）、目录结构检查、TypeScript 类型检查与 `build:frontend`；
+  2. `Rust Core & Tauri Check`：Linux 环境下构建前端 dist、`cargo check --locked -p pulp-park-tauri` 与 `park-ffi` 翻译单元测试。
+- **三端发版（[`.github/workflows/release.yml`](../../.github/workflows/release.yml)）**：推送 `v*` 标签（需与 `clients/web/src-tauri/Cargo.toml` 版本一致）或手动触发 `workflow_dispatch` 时，云端并行构建 **Windows x64 `.exe`（含冒烟验证）**、**Linux x86_64 `.AppImage`**、**Android `arm64-v8a` & `universal` `.apk`（含 `apksigner` / `aapt2` 验证）** 及各自 `.sha256`，并自动创建/更新 GitHub Release。
+  - 若在仓库 `Settings → Secrets and variables → Actions` 配置了 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`，云端自动使用正式发布证书签名并在构建结束后立即销毁临时密钥文件。
+- **自托管镜像发布（[`.github/workflows/web-release.yml`](../../.github/workflows/web-release.yml)）**：按需手动触发构建多架构 Docker 镜像。
 
-在安装了 WebKitGTK 4.1（`libwebkit2gtk-4.1-dev`、`libgtk-3-dev`、`libayatana-appindicator3-dev`）、Rust 工具链与 `appimagetool` 的 Linux 环境下，可直接将纯 Rust Tauri 桌面端打包为便携 `AppImage`（内嵌 Web 前端、运行时 polyfill 与官方源脚本）：
-
-```sh
-bash clients/web/scripts/build-tauri-appimage.sh
-```
-
-默认输出 `test/release/HentaiPark-<version>-linux-<arch>.AppImage` 及对应 `.sha256`；运行时优先读取 `HENTAIPARK_DATA_DIR` 或 AppImage 同目录 `portable.flag`（便携模式），否则回落至 `$XDG_DATA_HOME/hentai-park` 与 `$XDG_CACHE_HOME/hentai-park`。
-
-## Android Tauri v2 APK 打包
-
-`clients/web/src-tauri` 同时作为 Tauri v2 Android 移动端统一内核，复用与 Windows/Linux 桌面端完全一致的 React 前端、Rust `park-ffi` 源运行时、全量 83 站条件订阅及本地回环 Axum API，并通过 `SiteAuthActivity` 提供原生 WebView 站点登录与 Cookie / `localStorage` 同步（网络安全配置仅允许 `127.0.0.1` / `localhost` 环回明文通信，公网仍强制 HTTPS）。
-
-在安装了 Android SDK（API 36）、Android NDK、JDK 21 及对应 Rust Android 目标（`aarch64-linux-android`、`x86_64-linux-android`）的环境中执行：
-
-```powershell
-.\clients\web\scripts\build-tauri-android.ps1
-```
-
-默认生成 `arm64-v8a`（真机）与 `x86_64`（模拟器）APK。
-
-## 发布流水线
-
-从默认分支手动运行 `web-release.yml`。镜像版本取自 `clients/web/package.json`，与原生客户端独立。工作流先执行 Web 检查并构建 linux/amd64 镜像；启用发布后构建 linux/amd64 与 linux/arm64，并推送到 Docker Hub。可用架构以对应标签的镜像清单为准。
-
-构建任务仅需仓库读取权限。发布任务在 `release` 环境中读取 `DOCKERHUB_USERNAME` 和 `DOCKERHUB_TOKEN`，目标镜像由仓库变量 `DOCKERHUB_IMAGE` 指定。稳定版发布版本号和 `latest` 标签，每个构建附源码提交标签；固定部署产物使用镜像 digest。
-
-## 工程文档
+## 细分工程文档
 
 [架构](WEB_ARCHITECTURE.md) · [API](WEB_API.md) · [数据](WEB_DATA.md) · [插件宿主](WEB_PLUGIN_HOST.md) · [浏览器行为](WEB_NATIVE_BEHAVIOR.md) · [功能](WEB_FEATURES.md) · [验证方法](ACCEPTANCE.md)
