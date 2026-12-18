@@ -1,0 +1,430 @@
+name: PulpPark Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Build all 3 platforms and publish/update a GitHub Release'
+        type: boolean
+        default: false
+      prerelease:
+        description: 'Mark manual release as pre-release (auto-detected for tag triggers)'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pulppark-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Prepare metadata
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+      should_publish: ${{ steps.meta.outputs.should_publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Check 8-language localizations
+        run: node tools/check_localizations.mjs
+
+      - name: Read version and validate release tag
+        id: meta
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_PUBLISH: ${{ inputs.publish_release }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          set -euo pipefail
+          VERSION="$(sed -n 's/^version = "\([^"]*\)"$/\1/p' clients/web/src-tauri/Cargo.toml | head -n 1)"
+          if [[ -z "$VERSION" ]]; then
+            echo "Failed to read version from clients/web/src-tauri/Cargo.toml" >&2
+            exit 1
+          fi
+
+          TAG="v${VERSION}"
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            if [[ "$REF_NAME" != "$TAG" ]]; then
+              echo "Tag mismatch: pushed '$REF_NAME', expected '$TAG' from Cargo.toml" >&2
+              exit 1
+            fi
+            SHOULD_PUBLISH="true"
+            if [[ "$VERSION" == *-* ]]; then
+              IS_PRE="true"
+            else
+              IS_PRE="false"
+            fi
+          else
+            SHOULD_PUBLISH="${INPUT_PUBLISH:-false}"
+            IS_PRE="${INPUT_PRERELEASE:-true}"
+          fi
+
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$IS_PRE" >> "$GITHUB_OUTPUT"
+          echo "should_publish=$SHOULD_PUBLISH" >> "$GITHUB_OUTPUT"
+          echo "Resolved release: tag=$TAG version=$VERSION prerelease=$IS_PRE publish=$SHOULD_PUBLISH"
+
+  build-windows:
+    name: Build Windows (x64)
+    needs: prepare
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: clients/web/.nvmrc
+          cache: pnpm
+          cache-dependency-path: clients/web/pnpm-lock.yaml
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: pulppark-windows-desktop
+
+      - name: Build Web frontend
+        shell: pwsh
+        run: |
+          pnpm --dir clients/web install --frozen-lockfile
+          pnpm --dir clients/web --filter @hentai-park/web build
+
+      - name: Build PulpPark.exe (Tauri v2 desktop profile)
+        shell: pwsh
+        run: |
+          cargo build --locked --manifest-path clients/web/src-tauri/Cargo.toml --profile desktop -p pulp-park-tauri
+
+      - name: Package, smoke-test, and hash
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $outDir = Join-Path $PWD 'test\release-artifacts'
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+
+          $name = "PulpPark-$env:VERSION-windows-x64.exe"
+          $outExe = Join-Path $outDir $name
+          Copy-Item -Force 'target\desktop\PulpPark.exe' $outExe
+
+          $hash = (Get-FileHash -Algorithm SHA256 $outExe).Hash.ToLowerInvariant()
+          "$hash  $name" | Set-Content -Encoding ASCII "$outExe.sha256"
+
+          $smokeDir = Join-Path $env:RUNNER_TEMP 'pulppark-smoke'
+          New-Item -ItemType Directory -Force -Path $smokeDir | Out-Null
+          $env:PULPPARK_DATA_DIR = $smokeDir
+          $proc = Start-Process -FilePath $outExe -ArgumentList @('--smoke-port', '18895') -PassThru -WindowStyle Hidden
+          try {
+            $ok = $false
+            for ($i = 0; $i -lt 30; $i++) {
+              Start-Sleep -Milliseconds 500
+              try {
+                $html = (Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:18895/' -TimeoutSec 3).Content
+                if ($html -match '<title>PulpPark</title>') {
+                  $sources = Invoke-RestMethod -Uri 'http://127.0.0.1:18895/api/v1/sources' -TimeoutSec 5
+                  Write-Host ("Smoke check passed: title=PulpPark, sources={0}" -f $sources.items.Count)
+                  $ok = $true
+                  break
+                }
+              } catch {}
+            }
+            if (-not $ok) { throw 'Windows smoke test timed out' }
+          } finally {
+            if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pulppark-windows-x64
+          path: test/release-artifacts/*
+          if-no-files-found: error
+          retention-days: 7
+
+  build-linux:
+    name: Build Linux (x86_64 AppImage)
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux Tauri & AppImage dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libssl-dev \
+            pkg-config \
+            patchelf \
+            desktop-file-utils \
+            squashfs-tools \
+            file \
+            curl
+
+      - name: Download appimagetool
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/appimagetool" \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x "$RUNNER_TEMP/appimagetool"
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: clients/web/.nvmrc
+          cache: pnpm
+          cache-dependency-path: clients/web/pnpm-lock.yaml
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: pulppark-linux-desktop
+
+      - name: Build Web frontend
+        run: |
+          pnpm --dir clients/web install --frozen-lockfile
+          pnpm --dir clients/web --filter @hentai-park/web build
+
+      - name: Build and package AppImage
+        env:
+          APPIMAGETOOL: ${{ runner.temp }}/appimagetool
+        run: |
+          bash clients/web/scripts/build-tauri-appimage.sh --out-dir test/release-artifacts
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pulppark-linux-x86_64
+          path: test/release-artifacts/*
+          if-no-files-found: error
+          retention-days: 7
+
+  build-android:
+    name: Build Android (arm64-v8a & universal APK)
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: clients/web/.nvmrc
+          cache: pnpm
+          cache-dependency-path: clients/web/pnpm-lock.yaml
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: pulppark-android-release
+
+      - name: Ensure Android SDK 36 and NDK
+        id: android_sdk
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          export ANDROID_HOME="$SDK"
+          export PATH="$SDK/cmdline-tools/latest/bin:$PATH"
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0" >/dev/null
+
+          NDK_DIR="${ANDROID_NDK_LATEST_HOME:-}"
+          if [[ -z "$NDK_DIR" || ! -d "$NDK_DIR" ]]; then
+            NDK_DIR="$(ls -d "$SDK"/ndk/* 2>/dev/null | sort -V | tail -n 1 || true)"
+          fi
+          if [[ -z "$NDK_DIR" || ! -d "$NDK_DIR" ]]; then
+            sdkmanager --install "ndk;29.0.13599879" >/dev/null
+            NDK_DIR="$SDK/ndk/29.0.13599879"
+          fi
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "Using ANDROID_HOME=$SDK, NDK_HOME=$NDK_DIR"
+
+      - name: Configure optional release keystore from repository secrets
+        id: signing
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$KEYSTORE_B64" && -n "$STORE_PASS" && -n "$KEY_ALIAS" && -n "$KEY_PASS" ]]; then
+            KS_PATH="$RUNNER_TEMP/release.keystore"
+            printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KS_PATH"
+            printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+              "$KS_PATH" "$STORE_PASS" "$KEY_ALIAS" "$KEY_PASS" \
+              > clients/web/src-tauri/gen/android/key.properties
+            echo "signed=release" >> "$GITHUB_OUTPUT"
+            echo "Release signing configured from secrets."
+          else
+            echo "signed=debug-fallback" >> "$GITHUB_OUTPUT"
+            echo "::warning::ANDROID_KEYSTORE_* secrets not configured; release APKs will fall back to debug signing."
+          fi
+
+      - name: Build Web frontend
+        run: |
+          pnpm --dir clients/web install --frozen-lockfile
+          pnpm --dir clients/web --filter @hentai-park/web build
+
+      - name: Build universal and arm64-v8a Android APKs
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          TOOLCHAIN="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          SYSROOT="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+          CLANG_BIN="$TOOLCHAIN/clang"
+          RES_DIR="$("$CLANG_BIN" -print-resource-dir)"
+
+          export PATH="$TOOLCHAIN:$PATH"
+          export CLANG_PATH="$CLANG_BIN"
+
+          export CC_aarch64_linux_android="$TOOLCHAIN/aarch64-linux-android24-clang"
+          export AR_aarch64_linux_android="$TOOLCHAIN/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/aarch64-linux-android24-clang"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
+          export BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android="--target=aarch64-linux-android24 --sysroot=$SYSROOT -resource-dir=$RES_DIR"
+
+          export CC_x86_64_linux_android="$TOOLCHAIN/x86_64-linux-android24-clang"
+          export AR_x86_64_linux_android="$TOOLCHAIN/llvm-ar"
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$TOOLCHAIN/x86_64-linux-android24-clang"
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
+          export BINDGEN_EXTRA_CLANG_ARGS_x86_64_linux_android="--target=x86_64-linux-android24 --sysroot=$SYSROOT -resource-dir=$RES_DIR"
+
+          (
+            cd clients/web
+            pnpm dlx @tauri-apps/cli@2 android build --apk --ci --target aarch64 --target x86_64
+          )
+
+          (
+            cd clients/web/src-tauri/gen/android
+            chmod +x ./gradlew
+            ./gradlew assembleArm64Release -x rustBuildArm64Release
+          )
+
+          OUT_DIR="$PWD/test/release-artifacts"
+          mkdir -p "$OUT_DIR"
+          APK_BASE="clients/web/src-tauri/gen/android/app/build/outputs/apk"
+
+          UNI_NAME="PulpPark-${VERSION}-android-universal.apk"
+          ARM_NAME="PulpPark-${VERSION}-android-arm64-v8a.apk"
+          cp "$APK_BASE/universal/release/app-universal-release.apk" "$OUT_DIR/$UNI_NAME"
+          cp "$APK_BASE/arm64/release/app-arm64-release.apk" "$OUT_DIR/$ARM_NAME"
+
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
+          (
+            cd "$OUT_DIR"
+            for f in "$ARM_NAME" "$UNI_NAME"; do
+              sha256sum "$f" > "$f.sha256"
+              "$BT/apksigner" verify --print-certs "$f"
+              "$BT/aapt2" dump badging "$f" | grep -E '^package:|^application-label:|^native-code:'
+            done
+          )
+
+      - name: Clean temporary signing material
+        if: always()
+        shell: bash
+        run: |
+          rm -f "$RUNNER_TEMP/release.keystore" clients/web/src-tauri/gen/android/key.properties
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pulppark-android
+          path: test/release-artifacts/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish GitHub Release
+    needs: [prepare, build-windows, build-linux, build-android]
+    if: needs.prepare.outputs.should_publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: 'pulppark-*'
+          merge-multiple: true
+          path: release-assets
+
+      - name: Create or update GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          ls -lh release-assets/
+
+          CHECKSUMS="$(cat release-assets/*.sha256 | sort -k2)"
+          cat > "$RUNNER_TEMP/release-notes.md" <<EOF
+          > **Inspired by [twobirdsfly/Hentai-Park](https://github.com/twobirdsfly/Hentai-Park)**
+
+          ## PulpPark ${TAG}
+
+          Unified Pure-Rust + Tauri v2 release for **Windows (x64)**, **Linux (x86_64 AppImage)**, and **Android (7.0+, \`io.pulppark.app\`)**.
+
+          ### SHA-256 Checksums
+
+          \`\`\`text
+          ${CHECKSUMS}
+          \`\`\`
+          EOF
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+          else
+            PRE_FLAGS=()
+            if [[ "$PRERELEASE" == "true" ]]; then
+              PRE_FLAGS+=(--prerelease)
+            fi
+            gh release create "$TAG" release-assets/* \
+              --title "PulpPark ${TAG}" \
+              --notes-file "$RUNNER_TEMP/release-notes.md" \
+              "${PRE_FLAGS[@]}"
+          fi
