@@ -2140,10 +2140,11 @@
   /* Account Login Spotlight inside Settings */
   .account-spotlight {
     margin: 20px 0 24px;
-    padding: 16px 18px;
-    border-radius: 16px;
-    background: var(--browse-surface);
-    border: 1px solid var(--browse-border);
+    padding: 18px 20px;
+    border-radius: 14px;
+    background: var(--color-bg-2);
+    border: 1px solid var(--color-border-1);
+    box-shadow: var(--surface-card-shadow);
   }
 
   .settings-panel > .account-spotlight {
@@ -2152,27 +2153,32 @@
     border: 0;
     border-radius: 0;
     background: transparent;
+    box-shadow: none;
   }
 
   .account-spotlight .section-header {
     align-items: flex-start;
     gap: 12px;
-    margin-bottom: 14px;
+    margin-bottom: 16px;
   }
 
   .account-spotlight .section-header h2 {
     margin: 0 0 4px;
     font-size: 16px;
+    font-weight: 650;
+    letter-spacing: -0.015em;
   }
 
   .account-spotlight .section-header p {
     margin: 0;
     font-size: 13px;
+    line-height: 1.5;
+    color: var(--color-text-3);
   }
 
   .account-spotlight-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
     gap: 10px;
   }
 
@@ -2180,20 +2186,33 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 9px 11px;
+    padding: 10px 12px;
     border-radius: 12px;
-    background: color-mix(in srgb, var(--browse-text) 3.5%, var(--browse-surface));
-    border: 1px solid transparent;
+    background: var(--color-bg-2);
+    border: 1px solid var(--color-border-1);
     text-decoration: none;
-    color: var(--browse-text);
+    color: var(--color-text-1);
     min-width: 0;
-    transition: background-color 140ms ease, border-color 140ms ease;
+    transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
+  }
+
+  .account-spotlight-chevron {
+    margin-inline-start: auto;
+    color: var(--color-text-3);
+    flex-shrink: 0;
+    transition: transform 140ms ease, color 140ms ease;
   }
 
   @media (hover: hover) and (pointer: fine) {
     .account-spotlight-card:hover {
-      border-color: color-mix(in srgb, var(--action) 36%, var(--browse-border));
-      background: color-mix(in srgb, var(--action) 7%, var(--browse-surface));
+      border-color: var(--color-border-3);
+      background: var(--color-fill-1);
+      box-shadow: 0 2px 8px rgb(15 23 42 / 5%);
+      transform: translateY(-1px);
+    }
+    .account-spotlight-card:hover .account-spotlight-chevron {
+      color: var(--control-accent);
+      transform: translateX(2px);
     }
   }
 
@@ -2201,12 +2220,14 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
+    flex: 1;
     gap: 2px;
   }
 
   .account-spotlight-copy strong {
     font-size: 13.5px;
-    line-height: 1.25;
+    font-weight: 600;
+    line-height: 1.3;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2214,7 +2235,7 @@
 
   .account-spotlight-copy small {
     font-size: 11.5px;
-    color: var(--browse-muted);
+    color: var(--color-text-3);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2230,26 +2251,29 @@
 
   .sub-onboarding-hero {
     padding: 20px 22px;
-    border-radius: 16px;
-    background: var(--browse-surface);
-    border: 1px solid var(--browse-border);
+    border-radius: 14px;
+    background: var(--color-bg-2);
+    border: 1px solid var(--color-border-1);
+    box-shadow: var(--surface-card-shadow);
   }
 
   .sub-onboarding-hero h2 {
     margin: 0 0 6px;
-    font-size: 20px;
+    font-size: 19px;
+    letter-spacing: -0.015em;
   }
 
   .sub-onboarding-hero p {
     margin: 0;
-    font-size: 14px;
-    line-height: 1.5;
+    font-size: 13.5px;
+    line-height: 1.55;
+    color: var(--color-text-2);
   }
 
   .sub-onboarding-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
-    gap: 16px;
+    gap: 14px;
     align-items: stretch;
   }
 
@@ -2258,13 +2282,14 @@
     flex-direction: column;
     gap: 14px;
     padding: 18px;
-    border-radius: 16px;
-    background: var(--browse-surface);
-    border: 1px solid var(--browse-border);
+    border-radius: 14px;
+    background: var(--color-bg-2);
+    border: 1px solid var(--color-border-1);
+    box-shadow: var(--surface-card-shadow);
   }
 
   .sub-onboarding-card.is-recommended {
-    border-color: color-mix(in srgb, var(--action) 42%, var(--browse-border));
+    border-color: color-mix(in srgb, var(--action) 36%, var(--color-border-1));
   }
 
   .sub-onboarding-card-head {
@@ -2842,6 +2867,17 @@
       padding: 14px;
     }
 
+    .account-spotlight .section-header {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 10px;
+    }
+
+    .account-spotlight .section-header .action-row {
+      margin: 0;
+      gap: 8px;
+    }
+
     .account-spotlight-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 8px;
@@ -2868,13 +2904,14 @@
       justify-content: flex-end;
     }
 
-    /* Prevent horizontal overflow on mobile forms (e.g. Cookie Credentials textarea) */
-    .app-shell form label,
-    .app-shell .source-login-form label,
-    .app-shell .panel label {
+    /* Prevent horizontal overflow on mobile forms without overriding switch rows */
+    .app-shell form label:not(:has(> input[type='checkbox'], > input[type='radio'])),
+    .app-shell .source-login-form label:not(:has(> input[type='checkbox'], > input[type='radio'])),
+    .app-shell .panel label:not(:has(> input[type='checkbox'], > input[type='radio'])) {
       display: flex;
       flex-direction: column;
       align-items: stretch;
+      text-align: start;
       gap: 6px;
       width: 100%;
       min-width: 0;

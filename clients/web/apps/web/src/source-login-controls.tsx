@@ -52,12 +52,16 @@ export function SourceLoginControls({
   verification = false,
   verificationId,
   disabled,
+  triggerClassName,
+  quietSuccess = false,
 }: {
   source: string;
   onCompleted: () => void;
   verification?: boolean;
   verificationId?: string;
   disabled?: boolean;
+  triggerClassName?: string;
+  quietSuccess?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [expired, setExpired] = useState(false);
@@ -259,7 +263,7 @@ export function SourceLoginControls({
         : result.account.loggedIn
           ? t('原站账号已验证并登录。')
           : t('原站凭据已保存，站点未提供账号状态验证。');
-      setNotice(okMsg);
+      if (!quietSuccess) setNotice(okMsg);
       showToast(okMsg, 'success');
       onCompleted();
     });
@@ -288,7 +292,7 @@ export function SourceLoginControls({
         const okMsg = verification
           ? t('站点验证已完成，请重新执行原来的读取操作。')
           : t('原站账号已验证并登录。');
-        setNotice(okMsg);
+        if (!quietSuccess) setNotice(okMsg);
         showToast(detail.accountName ? `${okMsg} (${detail.accountName})` : okMsg, 'success');
         onCompleted();
         return;
@@ -325,20 +329,26 @@ export function SourceLoginControls({
       {t(verification ? '取消验证' : '取消网页登录')}
     </button>
   </div>;
-  const feedback = notice && <p role="status">{notice}</p>;
+  const feedback = notice && <p className="source-login-feedback" role="status">{notice}</p>;
   const controls = (
-    <div className="source-login-controls">
+    <div className={`source-login-controls${login ? ' is-session-active' : ''}`}>
       {busy && !login ? (
-        <button className="chip" onClick={close}>
+        <button type="button" className="secondary-link" onClick={close}>
           {t('取消')}
         </button>
       ) : null}
       {!login ? (
         verificationId && expired ? (
-          <button className="chip" onClick={() => { close(); onCompleted(); }}>{t('重试加载')}</button>
+          <button type="button" className="secondary-link" onClick={() => { close(); onCompleted(); }}>{t('重试加载')}</button>
         ) : verificationId && busy ? <p role="status">{t('正在读取原站页面…')}</p> : (
-          <button className="chip" disabled={busy} onClick={() => void start()}>
-            {t(verificationId ? '重试' : verification ? '打开站点人工验证' : '打开原站登录页面')}
+          <button type="button" className={triggerClassName ?? 'chip'} disabled={busy} onClick={() => void start()}>
+            {verification && !verificationId ? (
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
+                <path d="m9 12 2 2 4-4" />
+              </svg>
+            ) : null}
+            <span>{t(verificationId ? '重试' : verification ? '打开站点人工验证' : '打开原站登录页面')}</span>
           </button>
         )
       ) : isNativeWindow ? (

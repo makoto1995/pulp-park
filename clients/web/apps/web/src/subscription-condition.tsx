@@ -474,6 +474,9 @@ export function AccountLoginSpotlight({
                       : t('支持账号登录')}
                 </small>
               </span>
+              <svg className="account-spotlight-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="m9 6 6 6-6 6" />
+              </svg>
             </a>
           );
         })}

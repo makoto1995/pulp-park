@@ -1,41 +1,25 @@
 ## 中文
 
-### 新功能
-
-- PulpPark 1.0.0 正式发布，Windows、Linux 与 Android 三端统一基于全新 Tauri v2 架构交付，完整保留书库、阅读进度、下载与备份兼容。
-- 新增全平台应用本体检查更新能力：支持启动后静默检测新版本与在设置关于页手动检查，自动解析中英文更新说明并匹配当前平台与架构的安装包直链，支持不再提醒当前版本。
-- 全新 4 格主导航（发现、订阅、书架、设置）与缩略图优先的发现门户，并在设置中提供独立的站点账号登录专区与默认启动页切换。
-- 新增跨站点通用条件订阅构建器、封面卡片化订阅更新流，以及跨平台脱敏诊断日志持久化与一键导出。
-- 完整接通离线阅读与播放（支持漫画边下边读、小说、直链与分段视频流、音声及图文包）、流式无损 PDF 与 CBZ 导出（Android 调用原生系统分享与保存面板），以及视频下载与清晰度线路切换。
-
 ### 改进
 
-- 全面重构移动端发现页排版：消除 Android 顶部多余留白，顶部整合为单行胶囊搜索与筛选栏，手机端首屏以高密度 2×2 满铺缩略图呈现，默认优先展示漫画、二次元美图、里番、三次元美图与视频领域。
-- 统一作品封面裁切铺满显示，去除横图灰边，精简封面角标与操作按钮减少画面遮挡。
-- 全面修复此前多个热门站点（Pixiv 关注插画与小说、X 正在关注与帖子详情、FANBOX、Telegram、短剧与吃瓜源、Rule34Video 等）并新增 e621、H-Flash 与 2AdultFlashGames 等站点。
+- 全面重构站点配置页面（账号与站点设置）：移除正常状态下的冗余技术提示横幅，顶部整合为紧凑状态卡片（语义状态胶囊、站点标识与版本标签、一键启停开关及带图标快捷工具栏）。
+- 统一站点账号状态与手动凭据登录区域：状态胶囊直显登录态与账号名，按主操作、辅助操作与危险操作（退出并清理会话）分层呈现，并将剪贴板/Cookie 手动登录面板无缝收纳至账号卡片底部折叠区。
+- 升级全局控件与设置中心设计体系：统一浅色与深色模式的 1px 发丝边框、清晰输入与下拉框描边及柔和聚焦光环，取消次按钮粉底色块改用克制中性描边样式，全面升级开关、折叠面板、站点账号快捷入口与移动端来源管理卡片排版。
 
 ### 修复
 
-- 修复下载或导入漫画后离线阅读提示内容不存在、Android 端点击下载或导出闪退，以及视频未提前播放时无法直接创建下载任务的问题。
-- 修复桌面与移动端插件版本校验及诊断导出报错处理问题。
+- 修复站点设置及移动端表单中字段标签与提示说明异常居中对齐的问题，改为严格左对齐、带清晰描边及技术字段等宽字体的表单排版。
+- 修复移动端设置首页底部露出子页面内容、设置子页顶部出现重复返回按钮，以及移动端站点账号快捷入口头部按钮换行挤压和长站点名被过度截断的问题。
 
 ## English
 
-### New
-
-- Released PulpPark 1.0.0 stable across Windows, Linux, and Android on the unified Tauri v2 architecture while preserving full library, progress, download, and backup compatibility.
-- Added cross-platform app update checking with silent startup notifications and manual checks under Settings → About, showing localized release notes, platform-matched installer links, and per-version dismissal.
-- Introduced the streamlined 4-tab navigation (Discover, Subscriptions, Library, Settings), a thumbnail-first Discover portal, a dedicated Settings → Site Accounts sign-in section, and configurable default start page.
-- Added the universal conditional subscription builder, cover-rich subscription update cards, and rolling sanitized diagnostics logs with one-tap report export.
-- Delivered full offline reading and playback (comics with read-while-downloading, novels, direct and segmented videos, audio, and post bundles), low-memory streaming PDF and CBZ exports with native Android share sheets, and video downloads with line switching.
-
 ### Improvements
 
-- Redesigned the mobile Discover home layout to eliminate excess Android top spacing, consolidate the header into a single-row search and filter bar, and present a high-density 2x2 full-bleed cover grid prioritizing manga, illustrations, anime, galleries, and videos.
-- Switched work card covers to full-bleed framing without grey letterboxing and refined corner controls to keep artwork unobstructed.
-- Added e621, H-Flash, and 2AdultFlashGames sources and fixed key sites including Pixiv followed illustrations and novels, X following feeds and posts, FANBOX, Telegram, short drama and feed sources, and Rule34Video.
+- Redesigned the Site Configuration screen (Account & Site Settings): removed the noisy manifest banner on healthy sources and introduced a compact hero card with a semantic status pill, source key/version metadata, one-tap enable toggle, and icon-aligned quick action toolbar.
+- Unified Site Account status and manual credential sign-in into a single cohesive card with clear action hierarchy (primary web login, neutral secondary utilities, danger-tinted logout) and an integrated collapsible clipboard/Cookie login disclosure.
+- Elevated the app-wide settings and form design language across both Light and Dark themes with crisp 1px hairline borders, clearly framed inputs/selects with refined focus rings, neutral outlined secondary buttons, modern smooth switches/accordions, and polished Site Accounts and Sources list cards.
 
 ### Fixes
 
-- Fixed offline reading reporting missing content after downloads or imports, Android crashes when downloading or exporting files, and video downloads failing without playing first.
-- Fixed plugin version validation and diagnostic export error handling.
+- Fixed site settings and mobile form labels and helper captions being erroneously centered; fields now use left-aligned stacked typography, clear input framing, and monospace styling for technical inputs.
+- Fixed mobile Settings leaking the detail section beneath the index list, duplicate back buttons on Settings sub-pages, cramped header actions in Site Accounts, and narrow mobile source names getting truncated in Sources management.

@@ -20,7 +20,7 @@ import ShortVideoPage from '../short-video.js';
 import {CollectAuthorQueue} from '../author-playlists.js';
 import { SourceManagement } from '../source-management.js';
 // 仅为当前目录请求失败的分页提供原地验证与恢复。
-import { ReadVerification } from '../source-login-controls.js';
+import { ReadVerification, SourceLoginControls } from '../source-login-controls.js';
 import { SourcePackageControls } from '../source-packages-controls.js';
 import { SourceAvatar, summarizeSourceCapabilities } from '../home-source.js';
 import { WorkCard, WorkGrid } from '../shared/work-card.js';
@@ -145,11 +145,7 @@ export function SourceStatus({ source, manifest }: { source: Source; manifest: R
       </StatusMessage>
     );
   }
-  return (
-    <StatusMessage title={t('站点已启用')}>
-      {t('manifest 已加载；实际网络可用性以目录请求结果为准。')}
-    </StatusMessage>
-  );
+  return null;
 }
 
 export function SourcePackageReview({
@@ -1264,7 +1260,7 @@ export function SourcePage({
   }
 
   return (
-    <>
+    <div className="source-page-shell">
       <PageHeader
         leading={
           <SourceAvatar
@@ -1537,120 +1533,202 @@ export function SourcePage({
 
       {manageMode ? (
         <StateView loading={state.loading && !result} error={result ? undefined : state.error} empty={false}>
-          {result ? (
-            <section id="source-management" className="source-management-tools">
-              <SourceStatus source={result[0]} manifest={manifest} />
-          <div className="action-row">
-            <button
-              className="secondary-link"
-              disabled={busy}
-              onClick={() => void run('enable', { enabled: !result[0].enabled })}
-            >
-              {result[0].enabled ? t('停用站点') : t('启用站点')}
-            </button>
-            <button className="secondary-link" disabled={busy} onClick={() => void prepareUpdate()}>
-              {details?.installed === false ? t('安装') : t('更新')}
-            </button>
-            <button
-              className="secondary-link"
-              disabled={busy || details?.installed === false}
-              onClick={async () => {
-                if (await confirmAction(t('回滚到上一可用插件版本？'))) void run('update', { action: 'rollback' });
-              }}
-            >
-              {t('回滚')}
-            </button>
-            {typeof manifest.homepage === 'string' ? (
-              <a className="secondary-link" href={manifest.homepage} target="_blank" rel="noreferrer">
-                {t('打开原站')}
-              </a>
-            ) : null}
-            {network?.confirmation ? (
-              <button
-                className="secondary-link"
-                disabled={busy}
-                onClick={() => void run('verify', { url: manifest.homepage, selector: network.confirmation?.selector })}
-              >
-                {t('验证站点')}
-              </button>
-            ) : null}
-          </div>
-
-          {review ? (
-            <SourcePackageReview
-              item={review}
-              action={review.installed ? 'update' : 'install'}
-              busy={busy}
-              onConfirm={() => void confirmUpdate()}
-              onCancel={() => {
-                setReview(undefined);
-                setMessage(t('已取消审阅，未提交安装或更新请求'));
-              }}
-            />
-          ) : null}
-
-          {details?.installed !== false ? <SourceManagement key={source} source={source} manifest={manifest} enabled={details?.enabled === true} /> : null}
-
-          {details?.enabled === true && account ? (
-            <details className="settings-panel" open={!account.loginUrl}>
-              <summary style={{ cursor: 'pointer', fontWeight: 600 }}>
-                {t('站点登录')} · {t('从剪贴板解析')}
-              </summary>
-              <form
-                style={{ marginTop: 12 }}
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  login();
-                }}
-              >
-                <div className="section-header" style={{ marginBottom: 12 }}>
-                  <p style={{ margin: 0 }}>{t('登录信息会经本实例发送给原站，登录会话会保存在本实例。')}</p>
-                  <button type="button" className="chip" onClick={() => void pasteFromClipboard()}>
-                    {t('从剪贴板解析')}
-                  </button>
-                </div>
-                {account.type === 'cookies' ? (
-                  <>
-                    <p>{t('支持直接粘贴浏览器 Cookie 字符串、JSON 或 Netscape 格式。登录成功后自动清空输入。')}</p>
-                    <label>
-                      {t('Cookie 凭据')}
+          {result ? (() => {
+            const site = result[0];
+            const siteVersion = typeof manifest.version === 'string' ? manifest.version : typeof (site as ReviewSource).version === 'string' ? (site as ReviewSource).version : '';
+            const statusTone = !Object.keys(manifest).length || site.error || String(site.status ?? manifest.status ?? '') === 'unavailable'
+              ? 'is-danger'
+              : !site.enabled
+                ? 'is-neutral'
+                : ['rate_limited', 'limited', 'login_required', 'verification_required', 'partial'].includes(String(site.status ?? manifest.status ?? ''))
+                  ? 'is-warning'
+                  : 'is-success';
+            const statusText = details?.installed === false
+              ? t('未安装')
+              : site.enabled
+                ? t('已启用')
+                : t('已停用');
+            const manualLoginPanel = details?.enabled === true && account ? (
+              <details className="config-disclosure" open={!account.loginUrl}>
+                <summary className="config-disclosure-summary">
+                  <span>{t('站点登录')} · {t('从剪贴板解析')}</span>
+                </summary>
+                <form
+                  className="config-disclosure-body"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    login();
+                  }}
+                >
+                  <div className="config-manual-head">
+                    <p className="config-field-hint">{t('登录信息会经本实例发送给原站，登录会话会保存在本实例。')}</p>
+                    <button type="button" className="secondary-link" onClick={() => void pasteFromClipboard()}>
+                      {t('从剪贴板解析')}
+                    </button>
+                  </div>
+                  {account.type === 'cookies' ? (
+                    <div className="config-field-stack">
+                      <label htmlFor={`cookie-draft-${source}`} className="config-field-label">
+                        {t('Cookie 凭据')}
+                      </label>
                       <textarea
+                        id={`cookie-draft-${source}`}
+                        className="is-mono"
                         aria-label={t('站点Cookie JSON')}
                         value={cookieDraft}
                         onChange={(event) => setCookieDraft(event.target.value)}
                         autoComplete="off"
                         spellCheck={false}
-                        rows={5}
+                        rows={4}
                         required
                         placeholder={'session_id=...; cf_clearance=...'}
                       />
-                    </label>
-                  </>
-                ) : (
-                  account.fields?.map((field) => (
-                    <label key={field.key}>
-                      {pluginText(manifest, field.label)}
-                      <input
-                        type={field.secret ? 'password' : 'text'}
-                        value={credentials[field.key] ?? ''}
-                        onChange={(event) => setCredentials({ ...credentials, [field.key]: event.target.value })}
-                        autoComplete="off"
-                        required={!field.optional}
-                        placeholder={field.hint ? pluginText(manifest, field.hint) : undefined}
+                      <p className="config-field-hint">
+                        {t('支持直接粘贴浏览器 Cookie 字符串、JSON 或 Netscape 格式。登录成功后自动清空输入。')}
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="config-field-list">
+                      {account.fields?.map((field) => (
+                        <div key={field.key} className="config-field-stack">
+                          <label htmlFor={`cred-${source}-${field.key}`} className="config-field-label">
+                            {pluginText(manifest, field.label)}
+                          </label>
+                          <input
+                            id={`cred-${source}-${field.key}`}
+                            type={field.secret ? 'password' : 'text'}
+                            value={credentials[field.key] ?? ''}
+                            onChange={(event) => setCredentials({ ...credentials, [field.key]: event.target.value })}
+                            autoComplete="off"
+                            required={!field.optional}
+                            placeholder={field.hint ? pluginText(manifest, field.hint) : undefined}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <div className="config-form-footer">
+                    <button className="primary-link" disabled={busy} type="submit">
+                      {t('登录站点')}
+                    </button>
+                  </div>
+                </form>
+              </details>
+            ) : null;
+
+            return (
+              <section id="source-management" className="source-management-tools">
+                <section className="settings-panel config-card source-config-hero" aria-label={t('账号与站点设置')}>
+                  <div className="source-config-hero-top">
+                    <div className="source-config-identity">
+                      <span className={`config-status-pill ${statusTone}`}>
+                        <span className="config-status-dot" aria-hidden="true" />
+                        <span className="config-status-text">{statusText}</span>
+                      </span>
+                      <span className="source-config-meta">
+                        <code>{source}</code>
+                        {siteVersion ? <span>v{siteVersion}</span> : null}
+                      </span>
+                    </div>
+                    {details?.installed !== false ? (
+                      <label className="source-enable-switch" title={site.enabled ? t('停用站点') : t('启用站点')}>
+                        <input
+                          type="checkbox"
+                          role="switch"
+                          aria-label={site.enabled ? t('停用站点') : t('启用站点')}
+                          checked={site.enabled}
+                          disabled={busy}
+                          onChange={() => void run('enable', { enabled: !site.enabled })}
+                        />
+                      </label>
+                    ) : null}
+                  </div>
+
+                  <div className="source-config-toolbar">
+                    {typeof manifest.homepage === 'string' ? (
+                      <a className="secondary-link source-tool-btn" href={manifest.homepage} target="_blank" rel="noreferrer">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                          <polyline points="15 3 21 3 21 9" />
+                          <line x1="10" y1="14" x2="21" y2="3" />
+                        </svg>
+                        <span>{t('打开原站')}</span>
+                      </a>
+                    ) : null}
+                    <button type="button" className="secondary-link source-tool-btn" disabled={busy} onClick={() => void prepareUpdate()}>
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                        <polyline points="21 3 21 9 15 9" />
+                      </svg>
+                      <span>{details?.installed === false ? t('安装') : t('更新')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary-link source-tool-btn"
+                      disabled={busy || details?.installed === false}
+                      onClick={async () => {
+                        if (await confirmAction(t('回滚到上一可用插件版本？'))) void run('update', { action: 'rollback' });
+                      }}
+                    >
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <polyline points="1 4 1 10 7 10" />
+                        <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
+                      </svg>
+                      <span>{t('回滚')}</span>
+                    </button>
+                    {network?.confirmation ? (
+                      <button
+                        type="button"
+                        className="secondary-link source-tool-btn"
+                        disabled={busy}
+                        onClick={() => void run('verify', { url: manifest.homepage, selector: network.confirmation?.selector })}
+                      >
+                        <span>{t('验证站点')}</span>
+                      </button>
+                    ) : null}
+                    {details?.installed !== false && details?.enabled === true ? (
+                      <SourceLoginControls
+                        source={source}
+                        verification
+                        triggerClassName="secondary-link source-tool-btn"
+                        onCompleted={() => setMessage(t('站点验证已完成，请返回内容页面重试。'))}
                       />
-                    </label>
-                  ))
-                )}
-                <button className="secondary-link" disabled={busy} type="submit">
-                  {t('登录站点')}
-                </button>
-              </form>
-            </details>
-          ) : null}
-            </section>
-          ) : null}
+                    ) : null}
+                  </div>
+
+                  {message ? <p className="config-inline-notice" role="status">{message}</p> : null}
+                </section>
+
+                <SourceStatus source={site} manifest={manifest} />
+
+                {review ? (
+                  <SourcePackageReview
+                    item={review}
+                    action={review.installed ? 'update' : 'install'}
+                    busy={busy}
+                    onConfirm={() => void confirmUpdate()}
+                    onCancel={() => {
+                      setReview(undefined);
+                      setMessage(t('已取消审阅，未提交安装或更新请求'));
+                    }}
+                  />
+                ) : null}
+
+                {details?.installed !== false ? (
+                  <SourceManagement
+                    key={source}
+                    source={source}
+                    manifest={manifest}
+                    enabled={details?.enabled === true}
+                    hideVerification
+                    manualLogin={manualLoginPanel}
+                  />
+                ) : null}
+              </section>
+            );
+          })() : null}
         </StateView>
       ) : null}
-    </>
+    </div>
   );
 }
