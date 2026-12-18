@@ -63,7 +63,7 @@ jobs:
               exit 1
             fi
             SHOULD_PUBLISH="true"
-            if [[ "$VERSION" == *-* ]]; then
+            if [[ "$VERSION" == *-alpha* || "$VERSION" == *-beta* ]]; then
               IS_PRE="true"
             else
               IS_PRE="false"
@@ -255,6 +255,11 @@ jobs:
         with:
           shared-key: pulppark-android-release
 
+      - name: Install libclang for rquickjs-sys Android bindgen
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang libclang-dev
+
       - name: Ensure Android SDK 36 and NDK
         id: android_sdk
         shell: bash
@@ -422,6 +427,8 @@ jobs:
             PRE_FLAGS=()
             if [[ "$PRERELEASE" == "true" ]]; then
               PRE_FLAGS+=(--prerelease)
+            else
+              PRE_FLAGS+=(--latest)
             fi
             gh release create "$TAG" release-assets/* \
               --title "PulpPark ${TAG}" \

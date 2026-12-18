@@ -1580,60 +1580,64 @@ export function SourcePage({
             />
           ) : null}
 
-          {details?.enabled === true && account ? (
-            <form
-              className="settings-panel"
-              onSubmit={(event) => {
-                event.preventDefault();
-                login();
-              }}
-            >
-              <div className="section-header" style={{ marginBottom: 12 }}>
-                <h2 style={{ margin: 0 }}>{t('站点登录')}</h2>
-                <button type="button" className="chip" onClick={() => void pasteFromClipboard()}>
-                  {t('从剪贴板解析')}
-                </button>
-              </div>
-              <p>{t('登录信息会经本实例发送给原站，登录会话会保存在本实例。')}</p>
-              {account.type === 'cookies' ? (
-                <>
-                  <p>{t('支持直接粘贴浏览器 Cookie 字符串、JSON 或 Netscape 格式。登录成功后自动清空输入。')}</p>
-                  <label>
-                    {t('Cookie 凭据')}
-                    <textarea
-                      aria-label={t('站点Cookie JSON')}
-                      value={cookieDraft}
-                      onChange={(event) => setCookieDraft(event.target.value)}
-                      autoComplete="off"
-                      spellCheck={false}
-                      rows={5}
-                      required
-                      placeholder={'session_id=...; cf_clearance=...'}
-                    />
-                  </label>
-                </>
-              ) : (
-                account.fields?.map((field) => (
-                  <label key={field.key}>
-                    {pluginText(manifest, field.label)}
-                    <input
-                      type={field.secret ? 'password' : 'text'}
-                      value={credentials[field.key] ?? ''}
-                      onChange={(event) => setCredentials({ ...credentials, [field.key]: event.target.value })}
-                      autoComplete="off"
-                      required={!field.optional}
-                      placeholder={field.hint ? pluginText(manifest, field.hint) : undefined}
-                    />
-                  </label>
-                ))
-              )}
-              <button className="secondary-link" disabled={busy} type="submit">
-                {t('登录站点')}
-              </button>
-            </form>
-          ) : null}
+          {details?.installed !== false ? <SourceManagement key={source} source={source} manifest={manifest} enabled={details?.enabled === true} /> : null}
 
-              {details?.installed !== false ? <SourceManagement key={source} source={source} manifest={manifest} enabled={details?.enabled === true} /> : null}
+          {details?.enabled === true && account ? (
+            <details className="settings-panel" open={!account.loginUrl}>
+              <summary style={{ cursor: 'pointer', fontWeight: 600 }}>
+                {t('站点登录')} · {t('从剪贴板解析')}
+              </summary>
+              <form
+                style={{ marginTop: 12 }}
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  login();
+                }}
+              >
+                <div className="section-header" style={{ marginBottom: 12 }}>
+                  <p style={{ margin: 0 }}>{t('登录信息会经本实例发送给原站，登录会话会保存在本实例。')}</p>
+                  <button type="button" className="chip" onClick={() => void pasteFromClipboard()}>
+                    {t('从剪贴板解析')}
+                  </button>
+                </div>
+                {account.type === 'cookies' ? (
+                  <>
+                    <p>{t('支持直接粘贴浏览器 Cookie 字符串、JSON 或 Netscape 格式。登录成功后自动清空输入。')}</p>
+                    <label>
+                      {t('Cookie 凭据')}
+                      <textarea
+                        aria-label={t('站点Cookie JSON')}
+                        value={cookieDraft}
+                        onChange={(event) => setCookieDraft(event.target.value)}
+                        autoComplete="off"
+                        spellCheck={false}
+                        rows={5}
+                        required
+                        placeholder={'session_id=...; cf_clearance=...'}
+                      />
+                    </label>
+                  </>
+                ) : (
+                  account.fields?.map((field) => (
+                    <label key={field.key}>
+                      {pluginText(manifest, field.label)}
+                      <input
+                        type={field.secret ? 'password' : 'text'}
+                        value={credentials[field.key] ?? ''}
+                        onChange={(event) => setCredentials({ ...credentials, [field.key]: event.target.value })}
+                        autoComplete="off"
+                        required={!field.optional}
+                        placeholder={field.hint ? pluginText(manifest, field.hint) : undefined}
+                      />
+                    </label>
+                  ))
+                )}
+                <button className="secondary-link" disabled={busy} type="submit">
+                  {t('登录站点')}
+                </button>
+              </form>
+            </details>
+          ) : null}
             </section>
           ) : null}
         </StateView>

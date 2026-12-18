@@ -29,12 +29,20 @@ class MainActivity : TauriActivity() {
   ) { result ->
     if (result.resultCode == Activity.RESULT_OK) {
       val loginId = result.data?.getStringExtra(SiteAuthActivity.EXTRA_LOGIN_ID).orEmpty()
-      val safeId = JSONObject.quote(loginId)
+      val completed = result.data?.getBooleanExtra(SiteAuthActivity.EXTRA_COMPLETED, false) == true
+      val accountName = result.data?.getStringExtra(SiteAuthActivity.EXTRA_ACCOUNT_NAME).orEmpty()
+      val detail = JSONObject()
+        .put("loginId", loginId)
+        .put("completed", completed)
+        .put("accountName", accountName)
+        .toString()
+      val dispatchJs = "window.dispatchEvent(new CustomEvent('hp:android-auth-synced', { detail: $detail }));"
       runOnUiThread {
-        primaryWebView?.evaluateJavascript(
-          "window.dispatchEvent(new CustomEvent('hp:android-auth-synced', { detail: { loginId: $safeId } }));",
-          null
-        )
+        primaryWebView?.evaluateJavascript(dispatchJs, null)
+        // Dispatch once more after activity resume settles so throttled WebView frames never miss it.
+        primaryWebView?.postDelayed({
+          primaryWebView?.evaluateJavascript(dispatchJs, null)
+        }, 180L)
       }
     }
   }

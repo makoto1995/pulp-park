@@ -2,7 +2,7 @@
 // 打开、轮询及提交均绑定当前会话，取消、锁定或离页后不再接收旧会话的结果。
 import { uuid } from './uuid.js';
 import { useEffect, useRef, useState } from 'react';
-import { AdaptiveSheet } from '@hentai-park/design-system';
+import { AdaptiveSheet, showToast } from '@hentai-park/design-system';
 import {
   // 识别过期的验证请求，提供重新读取入口。
   ApiError,
@@ -105,10 +105,12 @@ export function SourceLoginControls({
   useBackDismissable(open, close);
   useEffect(() => {
     if (!open) return;
-    const events = ['hp:app-locked', 'hp:session-rotated', 'hp:unauthorized', 'hp:before-navigate', 'pagehide'];
+    const events = active.current?.androidAuth
+      ? ['hp:app-locked', 'hp:session-rotated', 'hp:unauthorized', 'hp:before-navigate']
+      : ['hp:app-locked', 'hp:session-rotated', 'hp:unauthorized', 'hp:before-navigate', 'pagehide'];
     for (const event of events) window.addEventListener(event, close);
     return () => { for (const event of events) window.removeEventListener(event, close); };
-  }, [open]);
+  }, [open, login?.androidAuth]);
 
   useEffect(
     () => () => {
@@ -187,7 +189,9 @@ export function SourceLoginControls({
       await action();
     } catch (error) {
       if (error instanceof ApiError && error.code === 'VERIFICATION_EXPIRED') setExpired(true);
-      setNotice(error instanceof Error ? error.message : t('网页登录操作未完成。'));
+      const msg = error instanceof Error ? error.message : t('网页登录操作未完成。');
+      setNotice(msg);
+      showToast(msg, 'danger');
     } finally {
       setBusy(false);
     }
@@ -250,28 +254,49 @@ export function SourceLoginControls({
         onCompleted();
         return;
       }
-      setNotice(
-        verification
-          ? t('站点验证已完成，请重新执行原来的读取操作。')
-          : result.account.loggedIn
-            ? t('原站账号已验证并登录。')
-            : t('原站凭据已保存，站点未提供账号状态验证。'),
-      );
+      const okMsg = verification
+        ? t('站点验证已完成，请重新执行原来的读取操作。')
+        : result.account.loggedIn
+          ? t('原站账号已验证并登录。')
+          : t('原站凭据已保存，站点未提供账号状态验证。');
+      setNotice(okMsg);
+      showToast(okMsg, 'success');
       onCompleted();
     });
 
   const autoCompletedRef = useRef('');
   useEffect(() => {
-    if (!login?.androidAuth || busy) return;
+    if (!login?.androidAuth) return;
     const onSynced = (event: Event) => {
-      const detail = (event as CustomEvent<{ loginId?: string }>).detail;
+      const detail = (event as CustomEvent<{ loginId?: string; completed?: boolean; accountName?: string }>).detail;
       if (detail?.loginId && detail.loginId !== login.loginId) return;
       if (autoCompletedRef.current === login.loginId) return;
       autoCompletedRef.current = login.loginId;
-      void complete();
+      if (detail?.completed === true) {
+        active.current = undefined;
+        setLogin(undefined);
+        setStatus(undefined);
+        setText('');
+        setFrame('');
+        if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
+        objectUrl.current = '';
+        if (verificationId) {
+          setOpen(false);
+          onCompleted();
+          return;
+        }
+        const okMsg = verification
+          ? t('站点验证已完成，请重新执行原来的读取操作。')
+          : t('原站账号已验证并登录。');
+        setNotice(okMsg);
+        showToast(detail.accountName ? `${okMsg} (${detail.accountName})` : okMsg, 'success');
+        onCompleted();
+        return;
+      }
+      if (!busy) void complete();
     };
     window.addEventListener('hp:android-auth-synced', onSynced);
-    if (status?.readyToComplete && autoCompletedRef.current !== login.loginId) {
+    if (!busy && status?.readyToComplete && autoCompletedRef.current !== login.loginId) {
       autoCompletedRef.current = login.loginId;
       void complete();
     }

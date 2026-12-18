@@ -33,12 +33,15 @@ class SiteAuthActivity : AppCompatActivity() {
   companion object {
     const val EXTRA_PAYLOAD = "hp_site_auth_payload"
     const val EXTRA_LOGIN_ID = "hp_site_auth_login_id"
+    const val EXTRA_COMPLETED = "hp_site_auth_completed"
+    const val EXTRA_ACCOUNT_NAME = "hp_site_auth_account_name"
   }
 
   private lateinit var webView: WebView
   private lateinit var titleView: TextView
   private lateinit var doneButton: Button
   private lateinit var progressBar: ProgressBar
+  private lateinit var statusBanner: TextView
 
   private var loginId: String = ""
   private var syncUrl: String = ""
@@ -122,7 +125,7 @@ class SiteAuthActivity : AppCompatActivity() {
     }
 
     doneButton = Button(this).apply {
-      text = "完成登录"
+      text = "完成并同步"
       setTextColor(Color.WHITE)
       background = android.graphics.drawable.GradientDrawable().apply {
         setColor(Color.parseColor("#D9643A"))
@@ -136,6 +139,19 @@ class SiteAuthActivity : AppCompatActivity() {
     toolbar.addView(titleView)
     toolbar.addView(doneButton)
     root.addView(toolbar)
+
+    statusBanner = TextView(this).apply {
+      visibility = View.GONE
+      setBackgroundColor(Color.parseColor("#4A1E24"))
+      setTextColor(Color.parseColor("#FFE4E6"))
+      textSize = 13f
+      setPadding(dp(14), dp(8), dp(14), dp(8))
+      layoutParams = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT
+      )
+    }
+    root.addView(statusBanner)
 
     progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
       max = 100
@@ -226,8 +242,9 @@ class SiteAuthActivity : AppCompatActivity() {
   private fun triggerSyncAndFinish() {
     if (syncing) return
     syncing = true
+    statusBanner.visibility = View.GONE
     doneButton.isEnabled = false
-    doneButton.text = "同步中…"
+    doneButton.text = "验证中…"
 
     val currentUrl = webView.url ?: cookieUrl
     val ua = webView.settings.userAgentString
@@ -262,6 +279,14 @@ class SiteAuthActivity : AppCompatActivity() {
     }
   }
 
+  private fun preferCookieValue(prev: String?, next: String): Boolean {
+    if (prev == null) return true
+    val nextAuth = next.contains('_')
+    val prevAuth = prev.contains('_')
+    if (nextAuth != prevAuth) return nextAuth
+    return next.length >= prev.length
+  }
+
   private fun collectCookies(currentUrl: String): JSONArray {
     val cm = CookieManager.getInstance()
     val probeUrls = linkedSetOf<String>()
@@ -272,6 +297,7 @@ class SiteAuthActivity : AppCompatActivity() {
       if (clean.isNotEmpty()) {
         probeUrls += "https://$clean/"
         probeUrls += "https://www.$clean/"
+        probeUrls += "https://accounts.$clean/"
       }
     }
     val seen = linkedMapOf<Pair<String, String>, String>()
@@ -285,8 +311,7 @@ class SiteAuthActivity : AppCompatActivity() {
         val value = part.substring(idx + 1).trim()
         if (name.isEmpty()) continue
         val key = host to name
-        val prev = seen[key]
-        if (prev == null || value.length >= prev.length) {
+        if (preferCookieValue(seen[key], value)) {
           seen[key] = value
         }
       }
@@ -298,6 +323,27 @@ class SiteAuthActivity : AppCompatActivity() {
     return arr
   }
 
+  private fun readResponseBody(conn: HttpURLConnection): String {
+    val stream = runCatching {
+      if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
+    }.getOrNull() ?: return ""
+    return runCatching { stream.bufferedReader(Charsets.UTF_8).use { it.readText() } }.getOrDefault("")
+  }
+
+  private fun formatCompleteFailure(code: Int, rawBody: String): String {
+    val obj = runCatching { JSONObject(rawBody) }.getOrNull()
+    val msg = obj?.optString("message").orEmpty().trim()
+    val errCode = obj?.optString("code").orEmpty().trim()
+    if (msg.isNotEmpty() && msg != errCode) return msg
+    return when {
+      code == 401 || errCode == "LOGIN_REQUIRED" -> "未检测到已登录状态，请确认已在页面登录成功后再点「完成并同步」"
+      errCode == "NETWORK" || code == 502 || code == 504 -> "验证账号时连接原站失败，请在设置中检查网络/代理配置"
+      errCode == "TIMEOUT" -> "验证账号超时，请检查网络或代理后重试"
+      errCode.isNotEmpty() -> "同步验证失败（$errCode），请重试"
+      else -> "同步验证失败（HTTP $code），请重试"
+    }
+  }
+
   private fun postSyncPayload(currentUrl: String, ua: String, storageObj: JSONObject) {
     val cookies = collectCookies(currentUrl)
     val body = JSONObject()
@@ -307,8 +353,15 @@ class SiteAuthActivity : AppCompatActivity() {
       .put("storage", storageObj)
       .toString()
 
+    val completeUrl = if (syncUrl.endsWith("/android-sync")) {
+      syncUrl.removeSuffix("/android-sync") + "/complete"
+    } else {
+      ""
+    }
+
     Thread {
-      val ok = runCatching {
+      // Step 1: upload extracted cookies & localStorage to local loopback Rust server
+      val syncOk = runCatching {
         val conn = (URL(syncUrl).openConnection() as HttpURLConnection).apply {
           requestMethod = "POST"
           connectTimeout = 8000
@@ -322,15 +375,67 @@ class SiteAuthActivity : AppCompatActivity() {
         code in 200..299
       }.getOrDefault(false)
 
-      runOnUiThread {
-        if (ok) {
-          setResult(Activity.RESULT_OK, Intent().putExtra(EXTRA_LOGIN_ID, loginId))
-          finish()
-        } else {
+      if (!syncOk) {
+        runOnUiThread {
           syncing = false
           doneButton.isEnabled = true
-          doneButton.text = "完成登录"
+          doneButton.text = "完成并同步"
+          statusBanner.text = "同步本地会话失败，请重试"
+          statusBanner.visibility = View.VISIBLE
           Toast.makeText(this, "同步失败，请重试", Toast.LENGTH_SHORT).show()
+        }
+        return@Thread
+      }
+
+      // Step 2: immediately complete & verify login on backend before closing so errors stay visible here
+      if (completeUrl.isNotEmpty()) {
+        val (compCode, compBody) = runCatching {
+          val conn = (URL(completeUrl).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 10000
+            readTimeout = 20000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+          }
+          OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write("{}") }
+          val code = conn.responseCode
+          val text = readResponseBody(conn)
+          conn.disconnect()
+          code to text
+        }.getOrElse { 0 to "" }
+
+        runOnUiThread {
+          if (compCode in 200..299) {
+            val acc = runCatching { JSONObject(compBody).optJSONObject("account") }.getOrNull()
+            val accName = acc?.optString("name").orEmpty().trim()
+            val loggedIn = acc?.optBoolean("loggedIn") == true
+            val toastText = when {
+              loggedIn && accName.isNotEmpty() -> "已登录并同步：$accName"
+              loggedIn -> "原站账号已验证并同步登录"
+              else -> "登录凭据已自动同步保存"
+            }
+            Toast.makeText(this, toastText, Toast.LENGTH_SHORT).show()
+            val intent = Intent()
+              .putExtra(EXTRA_LOGIN_ID, loginId)
+              .putExtra(EXTRA_COMPLETED, true)
+              .putExtra(EXTRA_ACCOUNT_NAME, accName)
+            setResult(Activity.RESULT_OK, intent)
+            finish()
+          } else {
+            syncing = false
+            doneButton.isEnabled = true
+            doneButton.text = "完成并同步"
+            val errMsg = formatCompleteFailure(compCode, compBody)
+            statusBanner.text = errMsg
+            statusBanner.visibility = View.VISIBLE
+            Toast.makeText(this, errMsg, Toast.LENGTH_LONG).show()
+          }
+        }
+      } else {
+        runOnUiThread {
+          Toast.makeText(this, "登录凭据已同步", Toast.LENGTH_SHORT).show()
+          setResult(Activity.RESULT_OK, Intent().putExtra(EXTRA_LOGIN_ID, loginId))
+          finish()
         }
       }
     }.start()
