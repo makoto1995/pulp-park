@@ -44,7 +44,6 @@ import {
   useThemeMode,
 } from './native.js';
 import { PageHeader, errorMessage, useAsync, useServerVersion } from './page-ui.js';
-import { BrowseHubPage } from './pages/browse-hub-page.js';
 import { DiscoverPage } from './pages/discover-page.js';
 import { SubscriptionsPage } from './subscriptions-page.js';
 import { CommentLinkDestination } from './content-controls.js';
@@ -534,11 +533,13 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
 
   const currentPath = location.split('?')[0]!.split('#')[0]!;
   const isConsuming = /^\/(?:read|watch)\//.test(currentPath);
+  const preferSubscriptionsHome = preferences.settings.defaultHomeTab === 'subscriptions';
   const isKeepAliveRoot =
     currentPath === '/' ||
+    currentPath === '/discover' ||
+    currentPath === '/browse' ||
     currentPath === '/subscriptions' ||
     currentPath === '/library' ||
-    currentPath === '/browse' ||
     currentPath === '/settings';
 
   useScrollRestoration(location, shared.incognito, !isConsuming && !isKeepAliveRoot);
@@ -723,14 +724,14 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
   }, []);
 
   const rootDestinations = useRef<Record<string, string>>({});
-  if (currentPath === '/' || currentPath === '/subscriptions') {
+  if (currentPath === '/discover' || currentPath === '/browse' || currentPath === '/sites' || (currentPath === '/' && !preferSubscriptionsHome)) {
+    rootDestinations.current['/discover'] = currentPath === '/browse' ? '/discover' : location;
+  }
+  if (currentPath === '/subscriptions' || (currentPath === '/' && preferSubscriptionsHome)) {
     rootDestinations.current['/subscriptions'] = location;
   }
   if (currentPath === '/library' || currentPath === '/history' || currentPath === '/downloads' || currentPath === '/tavern') {
     rootDestinations.current['/library'] = location;
-  }
-  if (currentPath === '/browse') {
-    rootDestinations.current['/browse'] = location;
   }
 
   const previousPath = useRef(window.location.pathname);
@@ -776,27 +777,31 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
   }, [navigate]);
 
   const active =
-    currentPath === '/' || currentPath.startsWith('/subscriptions')
-      ? '/subscriptions'
-      : currentPath === '/library' ||
-          currentPath === '/history' ||
-          currentPath === '/downloads' ||
-          currentPath.startsWith('/offline/') ||
-          currentPath === '/tavern'
-        ? '/library'
-        : currentPath === '/settings' || currentPath === '/logs' || currentPath === '/licenses'
-          ? '/settings'
-          : '/browse';
+    currentPath === '/'
+      ? preferSubscriptionsHome
+        ? '/subscriptions'
+        : '/discover'
+      : currentPath.startsWith('/subscriptions')
+        ? '/subscriptions'
+        : currentPath === '/library' ||
+            currentPath === '/history' ||
+            currentPath === '/downloads' ||
+            currentPath.startsWith('/offline/') ||
+            currentPath === '/tavern'
+          ? '/library'
+          : currentPath === '/settings' || currentPath === '/sources' || currentPath === '/logs' || currentPath === '/licenses'
+            ? '/settings'
+            : '/discover';
 
   const rootNavigation =
-    /^\/(?:subscriptions|library|history|downloads|tavern|browse|discover|sites|sources|domain(?:\/[^/?#]+)?|settings)?(?:[?#]|$)/.test(
+    /^\/(?:discover|subscriptions|library|history|downloads|tavern|browse|sites|sources|rankings|domain(?:\/[^/?#]+)?|settings)?(?:[?#]|$)/.test(
       location,
     ) && !(window.location.pathname === '/settings' && new URLSearchParams(window.location.search).has('section'));
 
   const primaryNavRoutes: Route[] = [
+    { path: '/discover', label: '发现', href: rootDestinations.current['/discover'] ?? '/discover' },
     { path: '/subscriptions', label: '订阅', href: rootDestinations.current['/subscriptions'] ?? '/subscriptions', badge: unreadSubscriptions || undefined },
     { path: '/library', label: '书架', href: rootDestinations.current['/library'] ?? '/library', badge: pendingDownloads || undefined },
-    { path: '/browse', label: '来源', href: rootDestinations.current['/browse'] ?? '/browse' },
     { path: '/settings', label: '设置', href: '/settings' },
   ];
 
@@ -815,7 +820,7 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
                 className="sidebar"
                 aria-label={t('主导航')}
               >
-                <a className="brand" href="/subscriptions" onClick={(event) => navigateClick(event, navigate, '/subscriptions')}>
+                <a className="brand" href={preferSubscriptionsHome ? '/subscriptions' : '/discover'} onClick={(event) => navigateClick(event, navigate, preferSubscriptionsHome ? '/subscriptions' : '/discover')}>
                   <span className="brand-mark">
                     <img src={appIcon} alt="" />
                   </span>
@@ -925,7 +930,12 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
                   ) : null}
                   <div id="page-content" tabIndex={-1}>
                     <DesktopBack location={location} navigate={navigate} />
-                    <RouterSwitch location={location} navigate={navigate} incognito={shared.incognito} />
+                    <RouterSwitch
+                      location={location}
+                      navigate={navigate}
+                      incognito={shared.incognito}
+                      preferSubscriptionsHome={preferSubscriptionsHome}
+                    />
                     <DesktopScrollTop location={location} />
                   </div>
                 </main>
@@ -947,6 +957,8 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
 }
 
 function LocationTrail({ location, navigate }: { location: string; navigate: (url: string) => void }) {
+  const prefs = usePreferences();
+  const preferSubscriptionsHome = prefs.settings.defaultHomeTab === 'subscriptions';
   const path = location.split('?')[0]!.split('#')[0]!;
   const parts = path.split('/');
   const nested = ['source', 'work', 'read', 'watch', 'channel', 'post', 'album'].includes(parts[1] ?? '');
@@ -989,9 +1001,14 @@ function LocationTrail({ location, navigate }: { location: string; navigate: (ur
   );
   return (
     <nav className="breadcrumbs" aria-label={t('当前位置')}>
-      {['sites', 'discover', 'sources', 'domain', 'source', 'work', 'read', 'watch', 'channel', 'post', 'album', 'rankings', 'search', 'reverse-search'].includes(parts[1] ?? '') ? (
+      {['sites', 'domain', 'source', 'work', 'read', 'watch', 'channel', 'post', 'album', 'rankings', 'search', 'reverse-search'].includes(parts[1] ?? '') ? (
         <span className="breadcrumb-parent">
-          {link('/browse', '来源')}
+          {link('/discover', '发现')}
+          <span aria-hidden="true">/</span>
+        </span>
+      ) : ['sources', 'logs', 'licenses'].includes(parts[1] ?? '') ? (
+        <span className="breadcrumb-parent">
+          {link('/settings', '设置')}
           <span aria-hidden="true">/</span>
         </span>
       ) : ['history', 'downloads', 'tavern', 'offline'].includes(parts[1] ?? '') ? (
@@ -1018,7 +1035,7 @@ function LocationTrail({ location, navigate }: { location: string; navigate: (ur
           <span aria-hidden="true">/</span>
         </span>
       ) : null}
-      <strong aria-current="page">{t(path === '/' ? '订阅' : label)}</strong>
+      <strong aria-current="page">{t(path === '/' ? (preferSubscriptionsHome ? '订阅' : '发现') : label)}</strong>
     </nav>
   );
 }
@@ -1135,40 +1152,47 @@ function RouterSwitch({
   location,
   navigate,
   incognito,
+  preferSubscriptionsHome = false,
 }: {
   location: string;
   navigate: (to: string, replace?: boolean) => void;
   incognito?: boolean;
+  preferSubscriptionsHome?: boolean;
 }) {
   const [path, search] = location.split('#')[0]!.split('?');
   const params = new URLSearchParams(search?.split('#')[0]);
   const query = params.get('q') ?? '';
 
-  const isSubscriptionsRoot = path === '/' || path === '/subscriptions';
+  const isDiscoverRoot = path === '/discover' || path === '/browse' || (path === '/' && !preferSubscriptionsHome);
+  const isSubscriptionsRoot = path === '/subscriptions' || (path === '/' && preferSubscriptionsHome);
   const isLibraryRoot = path === '/library';
-  const isBrowseRoot = path === '/browse';
   const isSettingsRoot = path === '/settings';
 
   const [mountedRoots, setMountedRoots] = useState(() => ({
+    discover: isDiscoverRoot,
     subscriptions: isSubscriptionsRoot,
     library: isLibraryRoot,
-    browse: isBrowseRoot,
     settings: isSettingsRoot,
   }));
 
   useEffect(() => {
     setMountedRoots((prev) => ({
+      discover: prev.discover || isDiscoverRoot,
       subscriptions: prev.subscriptions || isSubscriptionsRoot,
       library: prev.library || isLibraryRoot,
-      browse: prev.browse || isBrowseRoot,
       settings: prev.settings || isSettingsRoot,
     }));
-  }, [isSubscriptionsRoot, isLibraryRoot, isBrowseRoot, isSettingsRoot]);
+  }, [isDiscoverRoot, isSubscriptionsRoot, isLibraryRoot, isSettingsRoot]);
 
-  const isAnyRoot = isSubscriptionsRoot || isLibraryRoot || isBrowseRoot || isSettingsRoot;
+  const isAnyRoot = isDiscoverRoot || isSubscriptionsRoot || isLibraryRoot || isSettingsRoot;
 
   return (
     <>
+      {mountedRoots.discover ? (
+        <KeepAliveView active={isDiscoverRoot} storageKey="/discover" incognito={incognito}>
+          <DiscoverPage navigate={navigate} />
+        </KeepAliveView>
+      ) : null}
       {mountedRoots.subscriptions ? (
         <KeepAliveView active={isSubscriptionsRoot} storageKey="/subscriptions" incognito={incognito}>
           <SubscriptionsPage navigate={navigate} />
@@ -1183,11 +1207,6 @@ function RouterSwitch({
               category={params.get('category') ?? ''}
             />
           </Suspense>
-        </KeepAliveView>
-      ) : null}
-      {mountedRoots.browse ? (
-        <KeepAliveView active={isBrowseRoot} storageKey="/browse" incognito={incognito}>
-          <BrowseHubPage navigate={navigate} />
         </KeepAliveView>
       ) : null}
       {mountedRoots.settings ? (
@@ -1293,7 +1312,7 @@ function RouterSwitch({
           ) : (
             <>
               <PageHeader title={t('页面不存在')} description={t('请检查链接，或返回发现继续浏览。')} />
-              <a href="/browse" onClick={(event) => navigateClick(event, navigate, '/browse')}>
+              <a href="/discover" onClick={(event) => navigateClick(event, navigate, '/discover')}>
                 {t('返回发现')}
               </a>
             </>

@@ -14,6 +14,7 @@ import { exportDiagnosticsReport } from './pages/logs-and-licenses.js';
 import { PreferenceFields, comicKeys, novelKeys } from './preference-fields.js';
 import { RuntimeSettings } from './runtime-settings.js';
 import { StorageControls } from './storage-controls.js';
+import { AccountLoginSpotlight } from './subscription-condition.js';
 
 import { settingsSectionTitles } from './app/app-context.js';
 export { settingsSectionTitles };
@@ -22,6 +23,7 @@ const SEED_PRESETS = ['#165dff', '#722ed1', '#00b42a', '#c96442', '#0fc6c2', '#f
 
 function SettingsSectionIcon({ name }: { name: string }) {
   const paths: Record<string, string> = {
+    accounts: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z M4 20a8 8 0 0 1 16 0',
     appearance: 'M12 3a9 9 0 1 0 0 18c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.4 0-1.1.9-2 2-2h2.2A3.8 3.8 0 0 0 21 11.5C21 6.8 17 3 12 3Z',
     reading: 'M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 0 4 22z M4 5.5V20 M8 7h8 M8 11h6',
     shortVideo: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z M10 9l5 3-5 3Z',
@@ -298,6 +300,7 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
     { title: '隐私与安全', keys: ['tavernConnectionSecrets', 'accounts', 'cookies'] },
   ];
   const sections = [
+    'accounts',
     'appearance',
     'reading',
     'shortVideo',
@@ -313,7 +316,7 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
   ] as const;
   type Section = (typeof sections)[number];
   const section = sections.includes(requested as Section) ? (requested as Section) : undefined;
-  const active: Section = section ?? 'appearance';
+  const active: Section = section ?? 'accounts';
   const titles = settingsSectionTitles;
 
   const link = (event: MouseEvent<HTMLAnchorElement>) => {
@@ -347,6 +350,7 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
   };
 
   const summary: Record<string, string> = {
+    accounts: 'Pixiv · E-Hentai · X · Telegram',
     appearance:
       t(settings.theme === 'system' ? '跟随系统' : settings.theme === 'light' ? '浅色' : '深色') +
       ' · ' +
@@ -360,11 +364,20 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
     storage: t('缓存与本地数据'),
     subscriptions: t(settings.subscriptionsEnabled === false ? '已关闭' : '自动检查'),
     filter: t('屏蔽词'),
+    sites: t('插件安装与开关'),
     backup: '.parkbak · JSON',
     about: 'PulpPark · AGPL-3.0',
   };
 
   const groups: Array<{ title: string; items: Array<{ key: string; title: string; href: string }> }> = [
+    {
+      title: '账号与站点',
+      items: [
+        { key: 'accounts', title: titles.accounts, href: '/settings?section=accounts' },
+        { key: 'sites', title: '站点管理', href: '/sources' },
+        { key: 'network', title: titles.network, href: '/settings?section=network' },
+      ],
+    },
     {
       title: '使用',
       items: ['appearance', 'reading', 'shortVideo', 'shelf', 'search'].map((key) => ({
@@ -374,8 +387,8 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
       })),
     },
     {
-      title: '连接与隐私',
-      items: ['network', 'privacy', 'subscriptions', 'filter'].map((key) => ({
+      title: '隐私与订阅',
+      items: ['privacy', 'subscriptions', 'filter'].map((key) => ({
         key,
         title: titles[key as Section],
         href: '/settings?section=' + key,
@@ -383,14 +396,11 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
     },
     {
       title: '数据',
-      items: [
-        { key: 'sites', title: '站点', href: '/sources' },
-        ...['storage', 'backup', 'about'].map((key) => ({
-          key,
-          title: titles[key as Section],
-          href: '/settings?section=' + key,
-        })),
-      ],
+      items: ['storage', 'backup', 'about'].map((key) => ({
+        key,
+        title: titles[key as Section],
+        href: '/settings?section=' + key,
+      })),
     },
   ];
 
@@ -419,9 +429,40 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
 
   let content: ReactNode;
   switch (active) {
+    case 'accounts':
+      content = (
+        <section className="settings-panel">
+          <AccountLoginSpotlight navigate={navigate} />
+        </section>
+      );
+      break;
+
     case 'appearance':
       content = (
         <section className="settings-panel">
+          <fieldset className="theme-options">
+            <legend>{t('默认启动页')}</legend>
+            <div className="action-row">
+              {(
+                [
+                  ['discover', '发现（推荐缩略图）'],
+                  ['subscriptions', '订阅（关注更新）'],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  className="chip"
+                  aria-pressed={(settings.defaultHomeTab ?? 'discover') === value}
+                  disabled={busy || external}
+                  onClick={() => void immediateSetting('defaultHomeTab', value)}
+                >
+                  {t(label)}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+
           <fieldset className="theme-options">
             <legend>{t('主题')}</legend>
             <div className="action-row">

@@ -81,22 +81,34 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
+    flex: 0 0 auto;
     min-height: 32px;
     padding: 5px 14px;
-    border: 0;
+    border: 1px solid transparent;
     border-radius: 6px;
     background: transparent;
     color: var(--browse-muted);
     font-size: 13px;
     font-weight: 500;
     white-space: nowrap;
+    text-decoration: none;
   }
 
-  .segmented-tab.active {
+  .segmented-tab.active,
+  .segmented-tab[aria-current="page"] {
     background: var(--browse-surface);
     color: var(--control-accent);
+    border-color: var(--control-soft-border);
     font-weight: 600;
     box-shadow: 0 1px 3px rgb(29 33 41 / 8%);
+  }
+
+  @media (forced-colors: active) {
+    .segmented-tab.active,
+    .segmented-tab[aria-current="page"] {
+      border-color: Highlight;
+      color: LinkText;
+    }
   }
 
   .segmented-badge {
@@ -2115,13 +2127,21 @@
     font-weight: 600;
   }
 
-  /* Account Login Spotlight inside Browse Hub */
+  /* Account Login Spotlight inside Settings */
   .account-spotlight {
     margin: 20px 0 24px;
     padding: 16px 18px;
     border-radius: 16px;
     background: var(--browse-surface);
     border: 1px solid var(--browse-border);
+  }
+
+  .settings-panel > .account-spotlight {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
   }
 
   .account-spotlight .section-header {

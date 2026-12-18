@@ -2253,5 +2253,13 @@
   "已调起系统分享导出脱敏报告": "Opened system share sheet for sanitized report",
   "脱敏诊断报告已导出": "Sanitized diagnostic report exported",
   "导出诊断报告失败，请重试": "Failed to export diagnostic report. Please try again.",
-  "共 {count} 条诊断记录": "{count} diagnostic entries"
+  "共 {count} 条诊断记录": "{count} diagnostic entries",
+  "站点账号": "Site accounts",
+  "账号与站点": "Accounts & sites",
+  "隐私与订阅": "Privacy & subscriptions",
+  "插件安装与开关": "Install & toggle plugins",
+  "默认启动页": "Default start page",
+  "发现（推荐缩略图）": "Discover (recommended thumbnails)",
+  "订阅（关注更新）": "Subscriptions (following updates)",
+  "去发现页浏览推荐": "Browse Discover recommendations"
 }

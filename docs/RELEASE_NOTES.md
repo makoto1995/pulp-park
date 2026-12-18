@@ -2,40 +2,28 @@
 
 ### 新功能
 
-- 推出全新品牌 PulpPark，采用独立包名 io.pulppark.app 与独立自签名发布证书，支持与原版并行安装。
-- Windows、Linux AppImage 与 Android 全面统一至纯 Rust + Tauri v2 架构，三端共享一致的订阅、书架、来源与设置体验。
-- 新增全站通用条件订阅与可视化条件构建器，支持保存前实时匹配预览及带封面的卡片信息流与网格视图。
-- 新增 e621、H-Flash、2 Adult Flash Games 等站点支持，免下载游玩 HTML5 与 Flash 网页游戏。
+- 重构主导航为精简 4 格布局（发现、订阅、书架、设置），并将带缩略图货架的「发现」门户设为默认首页，打开即可按领域直接浏览作品，顶部一键切换推荐、站点目录、排行榜与全局搜索。
+- 在「设置 → 账号与站点」新增独立的「站点账号」集中登录专区，集中管理 Pixiv、E-Hentai、X、Telegram、FANBOX 等站点账号，配置账号时零内容抓取、不卡顿。
+- 在「设置 → 外观」新增「默认启动页」设置，支持在发现（推荐缩略图）与订阅（关注更新）之间自由切换。
+- 新增跨平台脱敏诊断日志落盘与导出功能，支持导出纯文本或 JSON 报告及严格脱敏模式；Android 端导出时直接调用系统分享面板，方便一键发送反馈。
 
 ### 改进
 
-- Android 原生网页登录页右上角按钮改为「完成并同步」，点击后就地校验账号并提示明确结果；网络或登录未完成时停留在页面内提示具体原因，不再静默闪退。
-- 优化站点设置页布局，将账号状态与原站一键网页登录置顶，支持网页登录的站点默认折叠手动粘贴 Cookie 面板。
-- 翻译服务接入多端点自动降级与限流恢复，优先命中当前语言词包。
-- 全面清理已废弃的旧原生客户端代码并接入三端自动构建与发布 CI/CD 工作流。
-
-### 修复
-
-- 修复 Android 登录采集同名 Cookie 时匿名会话可能覆盖认证态 PHPSESSID 的问题，并补全登录子域采集。
-- 修复 Pixiv 关注新作缺失小说、X 关注流与帖子详情异常、Telegram 登录态同步、Rule34Video 高画质线路、每日大赛、吃瓜网视频裁切、JavBus 与短剧站点加载失败等问题。
+- 优化「发现」页默认排序，优先展示免登录即可直出缩略图的站点，减少首次打开时的登录报错干扰，并提升下方货架预加载流畅度。
+- 运行诊断日志改为白名单自动记录全链路接口错误、耗时与登录同步状态，并滚动持久化至本地，重启或异常退出后仍可完整导出排查。
+- 全面同步项目文档与多语言说明，移除已退役的旧原生客户端遗留内容。
 
 ## English
 
 ### New
 
-- Introduced PulpPark with independent package ID io.pulppark.app and independent release signing certificate for side-by-side installation.
-- Unified Windows x64, Linux x86_64 AppImage, and Android onto a single Pure-Rust + Tauri v2 shell sharing Subscriptions, Library, Sources, and Settings.
-- Added universal conditional subscriptions with a visual builder, live match preview, and cover-backed feed/grid updates.
-- Added e621, H-Flash, and 2 Adult Flash Games with browser-based HTML5 and Flash playback.
+- Streamlined primary navigation into a clean 4-tab layout (Discover, Subscriptions, Library, Settings) and made the thumbnail-first Discover portal the default home page with quick switching across Recommended, Site Directory, Rankings, and global search.
+- Moved site sign-in management into a dedicated Settings → Site Accounts section for Pixiv, E-Hentai, X, Telegram, FANBOX, and more, avoiding feed-loading stalls when configuring logins.
+- Added a Default Start Page option under Settings → Appearance to choose between Discover (recommended thumbnails) and Subscriptions (following updates).
+- Added cross-platform rolling diagnostic log persistence and sanitized report export (TXT and JSON, with optional strict redaction), plus native Android system share sheet integration for one-tap sharing.
 
 ### Improvements
 
-- Android native site sign-in now verifies and persists sessions inside the auth view before closing, showing clear success toasts or inline error messages instead of silently backing out.
-- Reordered source settings to place account status and one-tap web sign-in first, collapsing manual cookie paste for web-login sources.
-- Added multi-endpoint translation fallback and cooldown handling while prioritizing local tag dictionaries.
-- Removed retired legacy native clients and added automated three-platform CI/CD workflows.
-
-### Fixes
-
-- Fixed Android cookie collection potentially overwriting authenticated session cookies (such as Pixiv PHPSESSID) with anonymous cookies.
-- Fixed Pixiv followed novels, X following feed and post details, Telegram session sync, Rule34Video playback, feed video sizing, JavBus, and short-drama sources.
+- Prioritized login-free sources by default on Discover shelves so new users immediately see thumbnails without hitting login walls, and smoothed shelf preloading while scrolling.
+- Expanded whitelist-only diagnostic logging to capture API error codes, status codes, durations, and auth sync outcomes across restarts while redacting credentials, cookies, titles, and local paths.
+- Updated repository documentation and multilingual guides to match the unified PulpPark Tauri v2 architecture.

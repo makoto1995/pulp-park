@@ -130,10 +130,10 @@ export function SubscriptionOnboarding({
           <div className="sub-onboarding-card-foot">
             <a
               className="primary-link"
-              href="/browse"
-              onClick={(event) => navigateClick(event, navigate, '/browse')}
+              href="/discover"
+              onClick={(event) => navigateClick(event, navigate, '/discover')}
             >
-              {t('去浏览全部来源')}
+              {t('去发现页浏览推荐')}
             </a>
           </div>
         </article>

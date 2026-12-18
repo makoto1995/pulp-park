@@ -11,7 +11,7 @@ export function DesktopBack({ location, navigate }: { location: string; navigate
   const section = kind === 'settings' && params.has('section');
   if (
     !section &&
-    !['domain', 'sites', 'source', 'work', 'read', 'watch', 'channel', 'post', 'album', 'rankings', 'reverse-search', 'history', 'offline', 'tavern', 'logs', 'licenses'].includes(
+    !['domain', 'sites', 'sources', 'source', 'work', 'read', 'watch', 'channel', 'post', 'album', 'rankings', 'reverse-search', 'history', 'offline', 'tavern', 'logs', 'licenses'].includes(
       kind ?? '',
     )
   ) {
@@ -20,19 +20,21 @@ export function DesktopBack({ location, navigate }: { location: string; navigate
   const source = '/source/' + (parts[2] ?? '');
   const fallback = section
     ? '/settings'
-    : kind === 'logs' || kind === 'licenses'
-      ? '/settings?section=about'
-      : kind === 'work' || kind === 'channel' || kind === 'album' || kind === 'post'
-        ? source
-        : kind === 'read' || kind === 'watch'
-          ? '/work/' + [parts[2], parts[3]].join('/')
-          : kind === 'source'
-            ? '/browse'
-            : kind === 'history' || kind === 'tavern'
-              ? '/library'
-              : kind === 'offline'
-                ? '/downloads'
-                : '/browse';
+    : kind === 'sources'
+      ? '/settings'
+      : kind === 'logs' || kind === 'licenses'
+        ? '/settings?section=about'
+        : kind === 'work' || kind === 'channel' || kind === 'album' || kind === 'post'
+          ? source
+          : kind === 'read' || kind === 'watch'
+            ? '/work/' + [parts[2], parts[3]].join('/')
+            : kind === 'source'
+              ? '/discover'
+              : kind === 'history' || kind === 'tavern'
+                ? '/library'
+                : kind === 'offline'
+                  ? '/downloads'
+                  : '/discover';
   const previous =
     typeof window.history.state?.hpFrom === 'string' && /^\/(?!\/)/.test(window.history.state.hpFrom)
       ? window.history.state.hpFrom

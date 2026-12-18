@@ -426,13 +426,22 @@ export function AccountLoginSpotlight({
           <h2>{t('账号登录快捷入口')}</h2>
           <p className="muted">{t('以下站点支持登录以解锁关注列表、高清原图或里站内容，点击即可直接配置。')}</p>
         </div>
-        <a
-          className="chip"
-          href="/settings?section=network"
-          onClick={(event) => navigateClick(event, navigate, '/settings?section=network')}
-        >
-          {t('网络与代理设置')}
-        </a>
+        <div className="action-row">
+          <a
+            className="chip"
+            href="/settings?section=network"
+            onClick={(event) => navigateClick(event, navigate, '/settings?section=network')}
+          >
+            {t('网络与代理设置')}
+          </a>
+          <a
+            className="chip"
+            href="/sources"
+            onClick={(event) => navigateClick(event, navigate, '/sources')}
+          >
+            {t('站点管理')}
+          </a>
+        </div>
       </div>
       <div className="account-spotlight-grid">
         {accountSources.map((item) => {

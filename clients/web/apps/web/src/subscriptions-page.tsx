@@ -335,7 +335,7 @@ function SubscriptionList({ navigate }: { navigate: (href: string) => void }) {
             <a className="chip" href="/settings?section=subscriptions" onClick={link}>
               {t('订阅与通知')}
             </a>
-            <a className="chip" href="/browse" onClick={link}>
+            <a className="chip" href="/discover" onClick={link}>
               {t('去逛站点一键订阅')}
             </a>
             <span className="muted">{t('无需登录即可保存订阅；媒体访问取决于原站权限。')}</span>

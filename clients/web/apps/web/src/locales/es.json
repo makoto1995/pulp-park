@@ -2253,5 +2253,13 @@
   "已调起系统分享导出脱敏报告": "Hoja de compartir del sistema abierta",
   "脱敏诊断报告已导出": "Informe de diagnóstico anonimizado exportado",
   "导出诊断报告失败，请重试": "No se pudo exportar el informe de diagnóstico. Inténtalo de nuevo",
-  "共 {count} 条诊断记录": "{count} registros de diagnóstico"
+  "共 {count} 条诊断记录": "{count} registros de diagnóstico",
+  "站点账号": "Cuentas de sitios",
+  "账号与站点": "Cuentas y sitios",
+  "隐私与订阅": "Privacidad y suscripciones",
+  "插件安装与开关": "Instalar y activar plugins",
+  "默认启动页": "Página de inicio predeterminada",
+  "发现（推荐缩略图）": "Descubrir (miniaturas recomendadas)",
+  "订阅（关注更新）": "Suscripciones (actualizaciones)",
+  "去发现页浏览推荐": "Explorar recomendaciones en Descubrir"
 }

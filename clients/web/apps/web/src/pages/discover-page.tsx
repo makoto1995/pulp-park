@@ -1,5 +1,5 @@
 import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { AdaptiveSheet, EmptyState, SegmentedTabs, StatusMessage, confirmAction, showToast } from '@hentai-park/design-system';
+import { AdaptiveSheet, EmptyState, StatusMessage, confirmAction, showToast } from '@hentai-park/design-system';
 import { api, historyScopeKey, type ApiWork, type Source } from '../api.js';
 import { SourceCatalog, SourceNames, navigateClick } from '../app/app-context.js';
 import { FeatureIcon, MediaPlaceholderIcon, categoryInScope, categoryLabels, domainHref, domainOrder, workCoverAspect } from '../browse-ui.js';
@@ -211,6 +211,11 @@ export function DiscoverPage({
     const baselinePositions = new Map(
       rawSources.map((source, index) => [source.source, source.defaultOrder ?? index]),
     );
+    const requiresLoginFirst = (item: Source) => {
+      const manifest = item.manifest ?? {};
+      const acc = manifest.account as { required?: boolean } | undefined;
+      return acc?.required === true || manifest.requiresLogin === true ? 1 : 0;
+    };
     return rawSources
       .filter((item) => item.installed !== false && item.enabled)
       .sort(
@@ -219,6 +224,7 @@ export function DiscoverPage({
             (responseTimes?.get(b.source) ?? Number.MAX_SAFE_INTEGER) ||
           (sourcePositions.get(a.source) ?? Number.MAX_SAFE_INTEGER) -
             (sourcePositions.get(b.source) ?? Number.MAX_SAFE_INTEGER) ||
+          requiresLoginFirst(a) - requiresLoginFirst(b) ||
           (baselinePositions.get(a.source) ?? Number.MAX_SAFE_INTEGER) -
             (baselinePositions.get(b.source) ?? Number.MAX_SAFE_INTEGER),
       );
@@ -331,8 +337,19 @@ export function DiscoverPage({
   return (
     <DiscoveryTranslation.Provider value={sitesOnly ? null : translation}>
       <PageHeader
-        title={category ? t(categoryLabels[category] ?? category) : sitesOnly ? t('站点目录') : t('推荐')}
+        title={category ? t(categoryLabels[category] ?? category) : sitesOnly ? t('站点目录') : t('发现')}
       >
+        <a
+          className="chip"
+          href="/search"
+          onClick={(event) => navigateClick(event, navigate, '/search')}
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" />
+          </svg>
+          <span>{t('搜索')}</span>
+        </a>
         <button
           type="button"
           className={`chip ${hasNarrowScope ? 'active' : ''}`}
@@ -435,20 +452,34 @@ export function DiscoverPage({
       </PageHeader>
 
       {!category ? (
-        <SegmentedTabs
-          ariaLabel={t('来源')}
-          value={sitesOnly ? 'sites' : 'feed'}
-          onChange={(next) => {
-            if (next === 'sites') navigate(destination(undefined, true));
-            else if (next === 'feed') navigate(destination(undefined, false));
-            else if (next === 'manage') navigate('/sources');
-          }}
-          items={[
-            { value: 'sites', label: t('站点目录'), badge: selectedSources.length || undefined },
-            { value: 'feed', label: t('推荐') },
-            { value: 'manage', label: t('管理') },
-          ]}
-        />
+        <nav className="segmented-tabs" aria-label={t('发现')}>
+          <a
+            className={`segmented-tab ${!sitesOnly ? 'active' : ''}`}
+            aria-current={!sitesOnly ? 'page' : undefined}
+            href={destination(undefined, false)}
+            onClick={(event) => navigateClick(event, navigate, destination(undefined, false))}
+          >
+            {t('推荐')}
+          </a>
+          <a
+            className={`segmented-tab ${sitesOnly ? 'active' : ''}`}
+            aria-current={sitesOnly ? 'page' : undefined}
+            href={destination(undefined, true)}
+            onClick={(event) => navigateClick(event, navigate, destination(undefined, true))}
+          >
+            <span>{t('站点目录')}</span>
+            {selectedSources.length ? <span className="segmented-badge">{selectedSources.length}</span> : null}
+          </a>
+          {rankSources.length ? (
+            <a
+              className="segmented-tab"
+              href="/rankings"
+              onClick={(event) => navigateClick(event, navigate, '/rankings')}
+            >
+              {t('排行榜')}
+            </a>
+          ) : null}
+        </nav>
       ) : null}
 
       {domainNav}

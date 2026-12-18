@@ -5,7 +5,7 @@ import {domainOrder, languages, sourceProtocol} from './public-contract.js';
 export const preferenceDefinitions = {
   rememberedFilters: {default: {}},
   seedColor:{default:0xFFC96442,min:0,max:0xffffffff},gridColumns:{default:0,choices:[0,2,3,4]},albumColumns:{default:3,choices:[1,2,3,4,5,6]},albumCollapsed:{default:false},
-  homeDimension:{default:'all',choices:['all','twoD','threeD','2d','3d']},homeMedia:{default:'all',choices:['all','image','video','voice','other']},
+  defaultHomeTab:{default:'discover',choices:['discover','subscriptions']},homeDimension:{default:'all',choices:['all','twoD','threeD','2d','3d']},homeMedia:{default:'all',choices:['all','image','video','voice','other']},
   domainOrder:{default:[] as string[]},homeCategories:{default:[] as string[]},homeExpandedDomains:{default:[] as string[]},
   searchHistory:{default:[] as string[]},searchHistories:{default:{} as Record<string,string[]>},onlineSearchSuggestions:{default:false},onboardingCompleted:{default:false},
   askCategoryOnFavorite:{default:false},libraryView:{default:'favorites',choices:['favorites','updates']},libraryFilterCategory:{default:''},librarySort:{default:'added',choices:['added','read','title','updated']},librarySortAsc:{default:false},libraryDisplay:{default:'grid',choices:['grid','list']},historyDisplay:{default:'list',choices:['grid','list']},downloadDisplay:{default:'list',choices:['grid','list']},libraryFilterKind:{default:'all',choices:['all',...sourceProtocol.mediaKinds]},libraryFilterSources:{default:[] as string[]},libraryFilterDownloaded:{default:false},libraryFilterUnread:{default:false},badgeUnread:{default:true},badgeDownloaded:{default:true},badgeSource:{default:true},

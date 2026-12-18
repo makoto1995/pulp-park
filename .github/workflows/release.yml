@@ -389,6 +389,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
       - uses: actions/download-artifact@v4
         with:
           pattern: 'pulppark-*'
@@ -408,7 +412,22 @@ jobs:
           ls -lh release-assets/
 
           CHECKSUMS="$(cat release-assets/*.sha256 | sort -k2)"
-          cat > "$RUNNER_TEMP/release-notes.md" <<EOF
+          if [[ -f docs/RELEASE_NOTES.md ]]; then
+            cat docs/RELEASE_NOTES.md > "$RUNNER_TEMP/release-notes.md"
+            cat >> "$RUNNER_TEMP/release-notes.md" <<EOF
+
+          ---
+
+          > **Inspired by [twobirdsfly/Hentai-Park](https://github.com/twobirdsfly/Hentai-Park)**
+
+          ### SHA-256 Checksums
+
+          \`\`\`text
+          ${CHECKSUMS}
+          \`\`\`
+          EOF
+          else
+            cat > "$RUNNER_TEMP/release-notes.md" <<EOF
           > **Inspired by [twobirdsfly/Hentai-Park](https://github.com/twobirdsfly/Hentai-Park)**
 
           ## PulpPark ${TAG}
@@ -421,6 +440,7 @@ jobs:
           ${CHECKSUMS}
           \`\`\`
           EOF
+          fi
 
           if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/* --repo "$REPO" --clobber

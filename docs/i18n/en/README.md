@@ -22,7 +22,7 @@
 
 ## Download and platforms
 
-- **Current release**: [v1.0.0-rc2](https://github.com/makoto1995/pulp-park/releases/tag/v1.0.0-rc2)
+- **Current release**: [v1.0.0-rc3](https://github.com/makoto1995/pulp-park/releases/tag/v1.0.0-rc3)
 
 This fork unifies **Windows, Linux, and Android** on a single Pure-Rust + Tauri v2 core and responsive UI, delivering the same Subscriptions / Library / Sources / Settings workflow everywhere:
 
@@ -35,10 +35,10 @@ This fork unifies **Windows, Linux, and Android** on a single Pure-Rust + Tauri 
 
 ## Get started
 
-1. **Subscriptions (default home)**: Follow the 3-step onboarding card to configure proxy/accounts, browse sites for one-click subscriptions, or batch-import followed creators; view updates as a cover-rich card stream or grid.
-2. **Sources**: Sign in to Pixiv, E-Hentai, X, Telegram, FANBOX and more from the quick account panel; use explicit Settings and Browse buttons on each site row, and click "Subscribe to view" on any feed, filter combination, or search page.
-3. **Library**: Keep favorites, downloads, reading history and Tavern characters organized in one shelf.
-4. **Settings**: Manage appearance, language, reader/player behavior, proxy, block filters and encrypted backups.
+1. **Discover (Default Home)**: Browse recommended thumbnail shelves by category right away, with one-tap switching across Recommended, Site Directory, Rankings, and global search.
+2. **Subscriptions**: Follow creators, channels, tags, or filter/search conditions from any site page (or import existing following lists) in a cover-card updates feed.
+3. **Library**: Keep favorites, downloads, reading history, and Tavern cards together for instant resume and offline access.
+4. **Settings**: Manage site logins (Pixiv, E-Hentai, X, Telegram, FANBOX, etc.), plugin installations, and network proxy under **Accounts & Sites**, pick your default start page under **Appearance**, and export sanitized diagnostic reports under **About**.
 
 <a id="features"></a>
 

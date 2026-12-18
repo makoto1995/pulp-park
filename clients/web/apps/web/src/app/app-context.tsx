@@ -18,6 +18,7 @@ export const CategoryCatalog = createContext<{
 }>({ names: {}, items: [], loading: true, retry: () => {} });
 
 export const settingsSectionTitles = {
+  accounts: '站点账号',
   appearance: '外观',
   reading: '阅读',
   shortVideo: '短视频',
@@ -34,11 +35,10 @@ export const settingsSectionTitles = {
 
 export type Route = { path: string; label: string; href?: string; badge?: number };
 export const routes: Route[] = [
+  { path: '/discover', label: '发现' },
   { path: '/subscriptions', label: '订阅' },
   { path: '/library', label: '书架' },
-  { path: '/browse', label: '来源' },
   { path: '/settings', label: '设置' },
-  { path: '/discover', label: '发现' },
   { path: '/search', label: '搜索' },
   { path: '/downloads', label: '下载' },
   { path: '/history', label: '历史' },

@@ -22,7 +22,7 @@
 
 ## Descarga y plataformas
 
-- **Versión actual**: [v1.0.0-rc2](https://github.com/makoto1995/pulp-park/releases/tag/v1.0.0-rc2)
+- **Versión actual**: [v1.0.0-rc3](https://github.com/makoto1995/pulp-park/releases/tag/v1.0.0-rc3)
 
 Esta bifurcación unifica **Windows, Linux y Android** sobre un único núcleo en Rust puro + Tauri v2 y una interfaz adaptable, ofreciendo el mismo flujo de Suscripciones / Biblioteca / Fuentes / Ajustes en las tres plataformas:
 
@@ -35,10 +35,10 @@ Esta bifurcación unifica **Windows, Linux y Android** sobre un único núcleo e
 
 ## Primeros pasos
 
-1. **Suscripciones (inicio predeterminado)**: Usa la guía de 3 pasos para configurar proxy/cuentas, suscribirte con un clic desde sitios populares o importar en lote tus autores seguidos; explora las novedades en formato de tarjetas con portada o cuadrícula.
-2. **Fuentes**: Inicia sesión en Pixiv, E-Hentai, X, Telegram, FANBOX y más desde el acceso rápido de cuentas; en el directorio de sitios usa los botones separados de «Ajustes» y «Explorar», y pulsa «Suscribirse a esta vista» en cualquier sección, combinación de filtros o búsqueda.
-3. **Biblioteca**: Centraliza favoritos, descargas, historial de lectura y personajes de la taberna en una sola estantería.
-4. **Ajustes**: Configura tema, idioma, lector/reproductor, proxy, reglas de bloqueo y copias de seguridad cifradas.
+1. **Descubrir (inicio predeterminado)**: Explora directamente estantes con miniaturas recomendadas por categoría y cambia en un toque entre Recomendado, Directorio de sitios, Rankings y búsqueda global.
+2. **Suscripciones**: Sigue autores, canales, etiquetas o filtros desde cualquier sitio (o importa tu lista de seguidos) en un feed visual de novedades.
+3. **Biblioteca**: Reúne favoritos, descargas, historial y tarjetas de Taberna para retomar o ver sin conexión.
+4. **Ajustes**: Configura inicios de sesión (Pixiv, E-Hentai, X, Telegram, FANBOX, etc.), plugins y proxy en **Cuentas y sitios**, elige tu página de inicio predeterminada en **Apariencia** y exporta informes de diagnóstico anonimizados en **Acerca de**.
 
 <a id="features"></a>
 

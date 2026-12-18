@@ -898,20 +898,29 @@ export function SourcesPage({ navigate }: { navigate: (to: string) => void }) {
   return (
     <div className="sources-manage-page">
       <PageHeader title={t('来源')} description={t('安装包、权限与版本由服务端索引校验。')} />
-      <SegmentedTabs
-        ariaLabel={t('来源')}
-        value="manage"
-        onChange={(next) => {
-          if (next === 'sites') navigate('/sites');
-          else if (next === 'feed') navigate('/discover');
-          else if (next === 'manage') navigate('/sources');
-        }}
-        items={[
-          { value: 'sites', label: t('站点目录') },
-          { value: 'feed', label: t('推荐') },
-          { value: 'manage', label: t('管理') },
-        ]}
-      />
+      <div className="action-row" style={{ marginBottom: 14 }}>
+        <a
+          className="chip"
+          href="/settings?section=accounts"
+          onClick={(event) => navigateClick(event, navigate, '/settings?section=accounts')}
+        >
+          {t('站点账号')}
+        </a>
+        <a
+          className="chip"
+          href="/sites"
+          onClick={(event) => navigateClick(event, navigate, '/sites')}
+        >
+          {t('站点目录')}
+        </a>
+        <a
+          className="chip"
+          href="/settings"
+          onClick={(event) => navigateClick(event, navigate, '/settings')}
+        >
+          {t('设置')}
+        </a>
+      </div>
 
       <div className="sources-manage-toolbar">
         <input

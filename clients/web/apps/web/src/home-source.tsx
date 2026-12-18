@@ -233,9 +233,12 @@ export function HomeSource({ source, visible, directory, hiddenWorks = false, sa
   useEffect(() => {
     const element = root.current;
     if (!element || !visible || !canLoad || !foreground) { setActivated(false); return; }
-    const observer = new IntersectionObserver(entries => {
-      setActivated(entries.some(entry => entry.isIntersecting));
-    });
+    const observer = new IntersectionObserver(
+      (entries) => {
+        setActivated(entries.some((entry) => entry.isIntersecting));
+      },
+      { rootMargin: '240px 0px' },
+    );
     observer.observe(element);
     return () => observer.disconnect();
   }, [visible, canLoad, foreground]);
