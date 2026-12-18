@@ -1,4 +1,5 @@
 // 启动 Web 应用并订阅实例事件。验证完成由发起页面重读，避免全局刷新取消重试。
+import './polyfills.js';
 import { Component, StrictMode, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ConfirmProvider, StatusMessage, ToastHost, applySeedTheme } from '@hentai-park/design-system';

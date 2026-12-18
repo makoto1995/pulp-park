@@ -407,8 +407,8 @@ html[data-theme='dark'] .collection-tag { background: #193a66; color: #b9d4fa; }
 .text-reader .chapter-text { color: inherit; line-height: 1.8; overflow-wrap: anywhere; }
 
 .source-shelves[hidden] { display: none; }
-.source-feed-status { min-height: 140px; padding-block: 24px; margin: 0; }
-.source-feed-status p { margin-block: 0 12px; }
+.source-feed-status { min-height: 0; padding: 9px 12px; margin: 0; }
+.source-feed-status p { margin: 0; }
 .home-skeleton-carousel { --shelf-control-center: 50%; }
 .home-skeleton-card { min-width:0; }
 .home-skeleton-carousel .shelf-track { overflow:hidden; }

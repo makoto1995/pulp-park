@@ -1,4 +1,5 @@
 import { api, type Source } from './api.js';
+import { createTimeoutSignal } from './polyfills.js';
 
 let elapsed: ReadonlyMap<string, number> | undefined;
 
@@ -22,14 +23,16 @@ export async function measureSiteResponseTimes(sources: Source[], signal: AbortS
     for (const site of queue) {
       signal.throwIfAborted();
       const started = performance.now();
+      const timeout = createTimeoutSignal(signal, 8000);
       try {
-        const response = await api.discovery({source: site.source, refresh: true, limit: 1},
-          AbortSignal.any([signal, AbortSignal.timeout(8000)]));
+        const response = await api.discovery({source: site.source, refresh: true, limit: 1}, timeout.signal);
         if (response.sources.some((source) => source.source === site.source && source.status === 'ready')) {
           result.set(site.source, Math.round(performance.now() - started));
         }
       } catch {
         signal.throwIfAborted();
+      } finally {
+        timeout.cleanup();
       }
       progress(++done, sites.length);
     }

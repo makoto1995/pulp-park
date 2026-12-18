@@ -33,6 +33,17 @@ pub struct MediaAuthRecord {
     pub local_url: Option<String>,
     pub comic_page: Option<(String, i32)>,
     pub chunk_resource: Option<Value>,
+    pub inline_bytes: Option<(String, Vec<u8>)>,
+}
+
+#[derive(Clone, Debug)]
+pub struct VoiceNodeMeta {
+    pub chapter_id: String,
+    pub title: String,
+    pub node_type: String,
+    pub directory_id: String,
+    pub subtitle_ids: Vec<String>,
+    pub subtitle_language: Option<String>,
 }
 
 const MAX_LOG_MEMORY: usize = 2000;
@@ -270,6 +281,8 @@ pub struct AppState {
     pub playback_sessions: Mutex<HashMap<String, Arc<park_ffi::PlaybackSession>>>,
     pub video_lines_cache: Mutex<HashMap<(String, String, String), Arc<park_ffi::VideoLines>>>,
     pub comic_chapters: Mutex<HashMap<String, Arc<park_ffi::ChapterImages>>>,
+    pub voice_nodes: Mutex<HashMap<(String, String, String), VoiceNodeMeta>>,
+    pub voice_dir_children: Mutex<HashMap<(String, String, String), Vec<String>>>,
     pub icon_neg_cache: Mutex<HashMap<String, u64>>,
     pub login_sessions: Mutex<HashMap<String, LoginWindowSession>>,
     pub web_players: Mutex<HashMap<String, NativeWebPlayerSession>>,
@@ -339,6 +352,8 @@ impl AppState {
             playback_sessions: Mutex::new(HashMap::new()),
             video_lines_cache: Mutex::new(HashMap::new()),
             comic_chapters: Mutex::new(HashMap::new()),
+            voice_nodes: Mutex::new(HashMap::new()),
+            voice_dir_children: Mutex::new(HashMap::new()),
             icon_neg_cache: Mutex::new(HashMap::new()),
             login_sessions: Mutex::new(HashMap::new()),
             web_players: Mutex::new(HashMap::new()),
@@ -465,6 +480,7 @@ impl AppState {
             local_url: None,
             comic_page: None,
             chunk_resource: None,
+            inline_bytes: None,
         };
         if let Ok(mut map) = self.media_auths.lock() {
             if map.len() > 8192 {
@@ -495,6 +511,7 @@ impl AppState {
             local_url: Some(local_url.to_string()),
             comic_page: None,
             chunk_resource: None,
+            inline_bytes: None,
         };
         if let Ok(mut map) = self.media_auths.lock() {
             map.insert(auth_id.clone(), rec.clone());
@@ -528,6 +545,7 @@ impl AppState {
             local_url: None,
             comic_page: Some((chapter_handle.to_string(), page_index)),
             chunk_resource: None,
+            inline_bytes: None,
         };
         if let Ok(mut map) = self.media_auths.lock() {
             map.insert(auth_id.clone(), rec.clone());
@@ -560,6 +578,7 @@ impl AppState {
             local_url: None,
             comic_page: None,
             chunk_resource: Some(resource),
+            inline_bytes: None,
         };
         if let Ok(mut map) = self.media_auths.lock() {
             if map.len() > 8192 {
@@ -580,6 +599,137 @@ impl AppState {
             "authorizationId": auth_id,
             "directUrl": format!("/api/v1/media/direct/{}", auth_id),
         })
+    }
+
+    pub fn authorize_inline_media(
+        &self,
+        source: &str,
+        resource_key: &str,
+        mime: &str,
+        bytes: Vec<u8>,
+    ) -> Value {
+        let auth_id = format!("inl_{}", random_hex(12));
+        let expires_at = now_ms() + 3600_000;
+        let rec = MediaAuthRecord {
+            source: source.to_string(),
+            url: String::new(),
+            resource_key: resource_key.to_string(),
+            expires_at,
+            headers: None,
+            local_url: None,
+            comic_page: None,
+            chunk_resource: None,
+            inline_bytes: Some((mime.to_string(), bytes)),
+        };
+        if let Ok(mut map) = self.media_auths.lock() {
+            if map.len() > 8192 {
+                let now = now_ms();
+                map.retain(|_, v| v.expires_at > now);
+                if map.len() > 8192 {
+                    map.clear();
+                }
+            }
+            map.insert(auth_id.clone(), rec.clone());
+        }
+        if let Ok(mut tmap) = self.media_tokens.lock() {
+            tmap.insert(auth_id.clone(), rec);
+        }
+        json!({
+            "source": source,
+            "resourceKey": resource_key,
+            "authorizationId": auth_id,
+            "directUrl": format!("/api/v1/media/direct/{}", auth_id),
+        })
+    }
+
+    pub fn cache_voice_directory_nodes(
+        &self,
+        source: &str,
+        work_id: &str,
+        directory_id: &str,
+        nodes: &[VoiceNodeMeta],
+        append: bool,
+    ) {
+        if let Ok(mut map) = self.voice_nodes.lock() {
+            if map.len() > 16384 {
+                map.clear();
+            }
+            for node in nodes {
+                map.insert(
+                    (
+                        source.to_string(),
+                        work_id.to_string(),
+                        node.chapter_id.clone(),
+                    ),
+                    node.clone(),
+                );
+            }
+        }
+        if let Ok(mut dirs) = self.voice_dir_children.lock() {
+            if dirs.len() > 2048 {
+                dirs.clear();
+            }
+            let key = (
+                source.to_string(),
+                work_id.to_string(),
+                directory_id.to_string(),
+            );
+            let entry = dirs.entry(key).or_default();
+            if !append {
+                entry.clear();
+            }
+            for node in nodes {
+                if !entry.contains(&node.chapter_id) {
+                    entry.push(node.chapter_id.clone());
+                }
+            }
+        }
+    }
+
+    pub fn get_voice_node(
+        &self,
+        source: &str,
+        work_id: &str,
+        chapter_id: &str,
+    ) -> Option<VoiceNodeMeta> {
+        self.voice_nodes
+            .lock()
+            .ok()?
+            .get(&(
+                source.to_string(),
+                work_id.to_string(),
+                chapter_id.to_string(),
+            ))
+            .cloned()
+    }
+
+    pub fn list_voice_dir_nodes(
+        &self,
+        source: &str,
+        work_id: &str,
+        directory_id: &str,
+    ) -> Vec<VoiceNodeMeta> {
+        let ids = match self.voice_dir_children.lock() {
+            Ok(dirs) => dirs
+                .get(&(
+                    source.to_string(),
+                    work_id.to_string(),
+                    directory_id.to_string(),
+                ))
+                .cloned()
+                .unwrap_or_default(),
+            Err(_) => return Vec::new(),
+        };
+        let Ok(nodes) = self.voice_nodes.lock() else {
+            return Vec::new();
+        };
+        ids.into_iter()
+            .filter_map(|cid| {
+                nodes
+                    .get(&(source.to_string(), work_id.to_string(), cid))
+                    .cloned()
+            })
+            .collect()
     }
 
     pub fn cache_work(&self, work: &Value) {
@@ -953,6 +1103,8 @@ pub fn normalize_work(state: &AppState, source: &str, manifest: &Value, raw: &Va
             "voiceSubtitles",
             "voiceMediaForm",
             "voiceLanguageStatus",
+            "voiceNodeType",
+            "singleChapterId",
         ] {
             if let Some(val) = raw.get(field) {
                 if !val.is_null() {

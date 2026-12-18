@@ -17,16 +17,17 @@
     --font-mono: 'Cascadia Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
     font-family: var(--font-sans);
 
-    /* Precision Hairline Surface Ladder (Light — Linear / Apple / Vercel Craft) */
-    --color-bg-1: #f6f7f9;
+    /* Editorial Canvas & Hairline Surface Ladder (Light — Apple / Linear / Notion Craft) */
+    --color-bg-1: #ffffff;
+    --sidebar-bg: #f7f8fa;
     --color-bg-2: #ffffff;
-    --color-bg-3: #f8f9fb;
-    --color-bg-4: #eff1f5;
+    --color-bg-3: #f6f7f9;
+    --color-bg-4: #eceef2;
     --color-bg-5: #ffffff;
 
-    --color-fill-1: #f7f8fa;
-    --color-fill-2: #eff1f5;
-    --color-fill-3: #e5e8ef;
+    --color-fill-1: #f5f6f8;
+    --color-fill-2: #eceef2;
+    --color-fill-3: #e3e6ed;
     --color-fill-4: #c9cdd4;
 
     --color-text-1: #14171f;
@@ -38,16 +39,16 @@
     --color-border-2: rgb(15 23 42 / 14%);
     --color-border-3: rgb(15 23 42 / 24%);
 
-    /* Dedicated Elevated Card, Input & Secondary Control Surfaces */
-    --surface-card-shadow: 0 1px 2px rgb(15 23 42 / 4%), 0 0 0 1px rgb(15 23 42 / 3%);
-    --input-bg: #ffffff;
-    --input-bg-hover: #fcfcfd;
-    --input-border: rgb(15 23 42 / 16%);
+    /* Restraint Elevation: zero heavy card drop-shadows on flat canvas */
+    --surface-card-shadow: none;
+    --input-bg: #f8f9fb;
+    --input-bg-hover: #f3f5f8;
+    --input-border: rgb(15 23 42 / 15%);
     --input-border-hover: rgb(15 23 42 / 28%);
     --btn-secondary-bg: #ffffff;
-    --btn-secondary-hover: #f3f4f6;
+    --btn-secondary-hover: #f4f5f7;
     --btn-secondary-border: rgb(15 23 42 / 14%);
-    --btn-secondary-shadow: 0 1px 1px rgb(15 23 42 / 4%);
+    --btn-secondary-shadow: none;
 
     /* Semantic Application Tokens */
     color: var(--color-text-1);
@@ -118,16 +119,17 @@
   :root[data-theme='dark'] {
     color-scheme: dark;
 
-    /* Precision Hairline Surface Ladder (Dark — Linear / Raycast Craft) */
-    --color-bg-1: #111215;
-    --color-bg-2: #191b20;
-    --color-bg-3: #21242b;
-    --color-bg-4: #292d36;
-    --color-bg-5: #323742;
+    /* Editorial Canvas & Hairline Surface Ladder (Dark — Linear / Raycast Craft) */
+    --color-bg-1: #0e1014;
+    --sidebar-bg: #13161c;
+    --color-bg-2: #171a22;
+    --color-bg-3: #1e222b;
+    --color-bg-4: #272b36;
+    --color-bg-5: #303542;
 
-    --color-fill-1: rgb(255 255 255 / 4%);
-    --color-fill-2: rgb(255 255 255 / 7%);
-    --color-fill-3: rgb(255 255 255 / 12%);
+    --color-fill-1: rgb(255 255 255 / 4.5%);
+    --color-fill-2: rgb(255 255 255 / 8%);
+    --color-fill-3: rgb(255 255 255 / 13%);
     --color-fill-4: rgb(255 255 255 / 18%);
 
     --color-text-1: rgb(255 255 255 / 93%);
@@ -139,16 +141,16 @@
     --color-border-2: rgb(255 255 255 / 13%);
     --color-border-3: rgb(255 255 255 / 22%);
 
-    /* Dedicated Elevated Card, Input & Secondary Control Surfaces */
-    --surface-card-shadow: inset 0 1px 0 rgb(255 255 255 / 4%), 0 2px 8px rgb(0 0 0 / 20%);
-    --input-bg: #13151a;
-    --input-bg-hover: #171920;
+    /* Restraint Elevation (Dark) */
+    --surface-card-shadow: none;
+    --input-bg: rgb(255 255 255 / 4.5%);
+    --input-bg-hover: rgb(255 255 255 / 7%);
     --input-border: rgb(255 255 255 / 14%);
     --input-border-hover: rgb(255 255 255 / 24%);
-    --btn-secondary-bg: rgb(255 255 255 / 6%);
-    --btn-secondary-hover: rgb(255 255 255 / 11%);
+    --btn-secondary-bg: rgb(255 255 255 / 5.5%);
+    --btn-secondary-hover: rgb(255 255 255 / 10%);
     --btn-secondary-border: rgb(255 255 255 / 12%);
-    --btn-secondary-shadow: inset 0 1px 0 rgb(255 255 255 / 5%);
+    --btn-secondary-shadow: none;
 
     color: var(--color-text-1);
     background: var(--color-bg-1);

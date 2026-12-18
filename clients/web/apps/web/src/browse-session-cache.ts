@@ -1,5 +1,6 @@
 import { api, ApiError, type DomainEvent, type Source } from './api.js';
 import { t } from './i18n.js';
+import { createTimeoutSignal } from './polyfills.js';
 
 type FeedPage = Awaited<ReturnType<typeof api.works>>;
 type Snapshot = { pages: FeedPage[]; loading: boolean; loadingMore: boolean; error?: unknown; paused?: boolean; preview?: boolean };
@@ -180,9 +181,17 @@ export class BrowseSession {
       }
       this.hydrated = true;
       this.update({...this.snapshot,loading:!more,loadingMore:more,error:undefined,paused:false});
-      const page = await scheduled(request.signal, () => api.works(
-        {source:this.source,feed:this.feed,filters:this.filters,limit:20,cursor:cursor ?? undefined},
-        AbortSignal.any([request.signal,AbortSignal.timeout(50000)])));
+      const page = await scheduled(request.signal, async () => {
+        const timeout = createTimeoutSignal(request.signal, 50000);
+        try {
+          return await api.works(
+            {source:this.source,feed:this.feed,filters:this.filters,limit:20,cursor:cursor ?? undefined},
+            timeout.signal,
+          );
+        } finally {
+          timeout.cleanup();
+        }
+      });
       if (!current()) return;
       if (!more) {
         this.cursors.clear();

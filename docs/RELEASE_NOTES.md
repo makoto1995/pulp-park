@@ -1,25 +1,21 @@
 ## 中文
 
-### 改进
-
-- 全面重构站点配置页面（账号与站点设置）：移除正常状态下的冗余技术提示横幅，顶部整合为紧凑状态卡片（语义状态胶囊、站点标识与版本标签、一键启停开关及带图标快捷工具栏）。
-- 统一站点账号状态与手动凭据登录区域：状态胶囊直显登录态与账号名，按主操作、辅助操作与危险操作（退出并清理会话）分层呈现，并将剪贴板/Cookie 手动登录面板无缝收纳至账号卡片底部折叠区。
-- 升级全局控件与设置中心设计体系：统一浅色与深色模式的 1px 发丝边框、清晰输入与下拉框描边及柔和聚焦光环，取消次按钮粉底色块改用克制中性描边样式，全面升级开关、折叠面板、站点账号快捷入口与移动端来源管理卡片排版。
-
 ### 修复
 
-- 修复站点设置及移动端表单中字段标签与提示说明异常居中对齐的问题，改为严格左对齐、带清晰描边及技术字段等宽字体的表单排版。
-- 修复移动端设置首页底部露出子页面内容、设置子页顶部出现重复返回按钮，以及移动端站点账号快捷入口头部按钮换行挤压和长站点名被过度截断的问题。
+- 修复音声（ASMR）类站点无法打开与播放的问题：补齐 Tauri 后端对目录型音声源（`voiceRoot` / `VoiceDirectory`）的根目录与子目录解析、节点元数据缓存，以及 `audio` / `video` / `image` / `script` / `subtitle` 节点类型和 `videoOnly` 形态的正确分发，接入 WebVTT 音声字幕轨、目录曲目上下首导航与直传流媒体格式提示，全部 7 个官方音声源实测可用。
+- 修复老旧 Android System WebView（Chrome 116 以下）打开「发现」页全部站点报错 `AbortSignal.any is not a function` 的运行时兼容问题：新增前端启动兜底补丁（覆盖 `AbortSignal.any`、`AbortSignal.timeout`、`throwIfAborted`、`Array.prototype.at`、`findLastIndex` 等）并将请求超时封装为可控释放的信号组合。
+
+### 改进
+
+- 全站视觉“去过度卡片化”升级：浅色与深色主画布改为纯净统一底色并搭配轻微分层侧栏，移除泛滥的圆角白盒与投影堆叠；将发现页站点异常占位瘦身为紧凑单行提示条，将站点目录、来源管理、订阅上手向导、设置中心、站点配置分区、作品章节与历史列表重构为克制的编辑级排版与 1px 发丝线结构，仅在封面、继续看、下载任务、站点状态锚点与浮层弹窗处保留精准面层。
 
 ## English
 
-### Improvements
-
-- Redesigned the Site Configuration screen (Account & Site Settings): removed the noisy manifest banner on healthy sources and introduced a compact hero card with a semantic status pill, source key/version metadata, one-tap enable toggle, and icon-aligned quick action toolbar.
-- Unified Site Account status and manual credential sign-in into a single cohesive card with clear action hierarchy (primary web login, neutral secondary utilities, danger-tinted logout) and an integrated collapsible clipboard/Cookie login disclosure.
-- Elevated the app-wide settings and form design language across both Light and Dark themes with crisp 1px hairline borders, clearly framed inputs/selects with refined focus rings, neutral outlined secondary buttons, modern smooth switches/accordions, and polished Site Accounts and Sources list cards.
-
 ### Fixes
 
-- Fixed site settings and mobile form labels and helper captions being erroneously centered; fields now use left-aligned stacked typography, clear input framing, and monospace styling for technical inputs.
-- Fixed mobile Settings leaking the detail section beneath the index list, duplicate back buttons on Settings sub-pages, cramped header actions in Site Accounts, and narrow mobile source names getting truncated in Sources management.
+- Fixed ASMR / Voice sources failing to open or play in the Tauri Rust backend: implemented root and nested `voiceRoot` / `VoiceDirectory` resolution, voice node metadata caching, full node-type dispatch (`audio`, `video`, `image`, `script`, `subtitle`, and `voiceMediaForm: "videoOnly"`), WebVTT subtitle track delivery, in-directory track navigation, and stream format hints; verified across all 7 official ASMR sources.
+- Fixed `AbortSignal.any is not a function` breaking all Discover shelves on older Android System WebView (< Chrome 116) by adding startup runtime polyfills (`AbortSignal.any`, `AbortSignal.timeout`, `throwIfAborted`, `Array.prototype.at`, `findLastIndex`, `Object.hasOwn`, `structuredClone`) and replacing direct `AbortSignal.any` calls with leak-free timeout signal combinators.
+
+### Improvements
+
+- De-carded the app-wide visual language to eliminate excessive boxed-card clutter: adopted a clean unified main canvas paired with a softly tinted sidebar in both Light and Dark themes, compacted Discover source error blocks into sleek single-line inline banners, and transformed Site Directory, Sources management, Subscription onboarding, Settings, Site Configuration sections, chapters, and history into crisp editorial layouts separated by 1px hairlines while reserving intentional surfaces for covers, Continue strips, download tasks, the site status anchor, and floating dialogs.

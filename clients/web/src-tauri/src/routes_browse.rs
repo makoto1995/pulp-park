@@ -1,4 +1,4 @@
-use crate::state::{iso_now, normalize_work, ApiError, AppState};
+use crate::state::{iso_now, normalize_work, ApiError, AppState, VoiceNodeMeta};
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
@@ -1117,34 +1117,151 @@ async fn get_work_chapters(
     Path((source, work_id)): Path<(String, String)>,
     Query(q): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, ApiError> {
-    let directory_id = q.get("directoryId").cloned();
+    let directory_id = q
+        .get("directoryId")
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let req_cursor = q
+        .get("cursor")
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
     let st = state.clone();
     let out = tokio::task::spawn_blocking(move || -> Result<Value, ApiError> {
         let manifest = st.manifest_value(&source)?;
-        let raw_chapters: Vec<Value> = if let Some(dir_id) = directory_id {
+
+        let cached_entry = st.get_cached_work(&source, &work_id);
+        let detail_opt = cached_entry
+            .as_ref()
+            .and_then(|w| w.get("_rawDetail").cloned());
+        let detail = match detail_opt {
+            Some(d) => d,
+            None if manifest["metadataOnly"] == true => json!({ "chapters": [] }),
+            None => {
+                let args = if let Some(ref cached) = cached_entry {
+                    let mut preview = json!({
+                        "id": work_id,
+                        "title": cached["title"].as_str().unwrap_or(""),
+                        "cover": cached["cover"].as_str().unwrap_or(""),
+                        "url": cached["sourceUrl"].as_str().unwrap_or(""),
+                    });
+                    if let Some(vt) = cached.get("voiceNodeType").and_then(Value::as_str) {
+                        preview["voiceNodeType"] = json!(vt);
+                    }
+                    json!([work_id, preview])
+                } else {
+                    json!([work_id])
+                };
+                let d = st.browse_value(&source, BrowseMethod::Detail, args)?;
+                let mut w = normalize_work(&st, &source, &manifest, &d);
+                if let Some(obj) = w.as_object_mut() {
+                    obj.insert("_rawDetail".into(), d.clone());
+                }
+                st.cache_work(&w);
+                d
+            }
+        };
+
+        let root_voice_dir = if detail["voiceRoot"]["type"].as_str() == Some("directory") {
+            detail["voiceRoot"]["id"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .or_else(|| Some(work_id.clone()))
+        } else {
+            None
+        };
+        let effective_dir = directory_id.or(root_voice_dir);
+
+        let mut next_cursor: Value = Value::Null;
+        let resolved_dir_id: Option<String>;
+        let raw_chapters: Vec<Value> = if let Some(dir_id) = effective_dir {
+            let (page_num, upstream_cursor): (u32, Option<String>) = match req_cursor.as_deref() {
+                Some(raw) => {
+                    if let Some(rest) = raw.strip_prefix("vd:") {
+                        if let Some((p_str, c_str)) = rest.split_once('|') {
+                            let p = p_str.parse::<u32>().unwrap_or(1).max(1);
+                            let c = (!c_str.is_empty()).then(|| c_str.to_string());
+                            (p, c)
+                        } else {
+                            (rest.parse::<u32>().unwrap_or(1).max(1), None)
+                        }
+                    } else if let Ok(p) = raw.parse::<u32>() {
+                        (p.max(1), None)
+                    } else {
+                        (1, Some(raw.to_string()))
+                    }
+                }
+                None => (1, None),
+            };
+            let mut opts = json!({ "page": page_num });
+            if let Some(ref uc) = upstream_cursor {
+                opts["cursor"] = json!(uc);
+            }
             let v = st.browse_value(
                 &source,
                 BrowseMethod::VoiceDirectory,
-                json!([work_id, dir_id, {}]),
+                json!([work_id, dir_id, opts]),
             )?;
-            extract_items(&v)
-        } else {
-            let cached = st
-                .get_cached_work(&source, &work_id)
-                .and_then(|w| w.get("_rawDetail").cloned());
-            let detail = match cached {
-                Some(d) => d,
-                None if manifest["metadataOnly"] == true => json!({ "chapters": [] }),
-                None => {
-                    let d = st.browse_value(&source, BrowseMethod::Detail, json!([work_id]))?;
-                    let mut w = normalize_work(&st, &source, &manifest, &d);
-                    if let Some(obj) = w.as_object_mut() {
-                        obj.insert("_rawDetail".into(), d.clone());
+            let items = extract_items(&v);
+            let has_next = v["hasNext"].as_bool().unwrap_or(false);
+            let up_next = v["cursor"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            if has_next {
+                let encoded = match up_next {
+                    Some(c) => format!("vd:{}|{}", page_num + 1, c),
+                    None => format!("vd:{}|", page_num + 1),
+                };
+                next_cursor = json!(encoded);
+            }
+            let metas: Vec<VoiceNodeMeta> = items
+                .iter()
+                .enumerate()
+                .map(|(idx, ch)| {
+                    let cid = ch["id"]
+                        .as_str()
+                        .or_else(|| ch["chapterId"].as_str())
+                        .map(str::to_string)
+                        .or_else(|| ch["id"].as_i64().map(|n| n.to_string()))
+                        .unwrap_or_else(|| format!("{}", idx + 1));
+                    let title = ch["name"]
+                        .as_str()
+                        .or_else(|| ch["title"].as_str())
+                        .unwrap_or(&cid)
+                        .to_string();
+                    let node_type = ch["type"]
+                        .as_str()
+                        .or_else(|| ch["nodeType"].as_str())
+                        .unwrap_or("other")
+                        .to_string();
+                    let subtitle_ids = ch["subtitleIds"]
+                        .as_array()
+                        .map(|arr| {
+                            arr.iter()
+                                .filter_map(|x| x.as_str().map(str::to_string))
+                                .collect::<Vec<_>>()
+                        })
+                        .unwrap_or_default();
+                    let subtitle_language = ch["subtitleLanguage"]
+                        .as_str()
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string);
+                    VoiceNodeMeta {
+                        chapter_id: cid,
+                        title,
+                        node_type,
+                        directory_id: dir_id.clone(),
+                        subtitle_ids,
+                        subtitle_language,
                     }
-                    st.cache_work(&w);
-                    d
-                }
-            };
+                })
+                .collect();
+            st.cache_voice_directory_nodes(&source, &work_id, &dir_id, &metas, page_num > 1);
+            resolved_dir_id = Some(dir_id);
+            items
+        } else {
+            resolved_dir_id = None;
             if let Some(arr) = detail.get("chapters").and_then(Value::as_array) {
                 arr.clone()
             } else if let Some(arr) = detail.get("episodes").and_then(Value::as_array) {
@@ -1152,9 +1269,13 @@ async fn get_work_chapters(
             } else if let Some(arr) = detail.get("tracks").and_then(Value::as_array) {
                 arr.clone()
             } else {
-                // Single-chapter work (typical for doujinshi / single video / novel)
+                // Single-chapter work (typical for doujinshi / single video / voice / novel)
+                let single_id = detail["singleChapterId"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("_");
                 vec![json!({
-                    "id": "_",
+                    "id": single_id,
                     "title": detail["title"].as_str().unwrap_or(&work_id),
                 })]
             }
@@ -1227,11 +1348,15 @@ async fn get_work_chapters(
             })
             .collect();
 
-        Ok(json!({
+        let mut resp = json!({
             "items": chapters,
-            "page": { "limit": chapters.len().max(1), "nextCursor": Value::Null },
+            "page": { "limit": chapters.len().max(1), "nextCursor": next_cursor },
             "requestId": st.req_id(),
-        }))
+        });
+        if let Some(dir) = resolved_dir_id {
+            resp["directoryId"] = json!(dir);
+        }
+        Ok(resp)
     })
     .await
     .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
@@ -1604,35 +1729,44 @@ async fn get_media_choices(
         }
         let opts = lines.options();
         let mut choices = Vec::with_capacity(opts.len());
+        let mut last_err: Option<park_ffi::SourceFailure> = None;
         for (i, opt) in opts.into_iter().enumerate() {
-            let auth = if let Ok(sess) = lines.play(i as i32, Request::new()) {
-                let local = sess.local_url();
-                let a = st.authorize_direct_media(
-                    &source,
-                    &format!("vid:{source}:{work_id}:{chapter_id}:{i}"),
-                    &local,
-                );
-                if let Ok(mut ps) = st.playback_sessions.lock() {
-                    if let Some(id) = a["authorizationId"].as_str() {
-                        ps.insert(id.to_string(), sess);
+            match lines.play(i as i32, Request::new()) {
+                Ok(sess) => {
+                    let local = sess.local_url();
+                    let fmt = if local.to_ascii_lowercase().contains(".m3u8") {
+                        "hls"
+                    } else {
+                        "mp4"
+                    };
+                    let auth = st.authorize_direct_media(
+                        &source,
+                        &format!("vid:{source}:{work_id}:{chapter_id}:{i}"),
+                        &local,
+                    );
+                    if let Ok(mut ps) = st.playback_sessions.lock() {
+                        if let Some(id) = auth["authorizationId"].as_str() {
+                            ps.insert(id.to_string(), sess);
+                        }
                     }
+                    choices.push(json!({
+                        "id": i.to_string(),
+                        "label": opt.label,
+                        "preferred": opt.preferred,
+                        "mirrors": 1,
+                        "format": fmt,
+                        "mediaAuthorization": auth,
+                    }));
                 }
-                a
-            } else {
-                st.authorize_media(
-                    &source,
-                    &format!("vid:{source}:{work_id}:{chapter_id}:{i}"),
-                    "",
-                    None,
-                )
-            };
-            choices.push(json!({
-                "id": i.to_string(),
-                "label": opt.label,
-                "preferred": opt.preferred,
-                "mirrors": 1,
-                "mediaAuthorization": auth,
-            }));
+                Err(err) => {
+                    last_err = Some(err);
+                }
+            }
+        }
+        if choices.is_empty() {
+            if let Some(err) = last_err {
+                return Err(ApiError::from(err));
+            }
         }
         Ok(json!({
             "items": choices,
@@ -1654,7 +1788,7 @@ async fn get_navigation(
         .get("cursor")
         .and_then(|s| s.parse::<usize>().ok())
         .unwrap_or(0);
-    let chapters = state
+    let mut chapters = state
         .get_cached_work(&source, &work_id)
         .and_then(|w| {
             w.get("_rawDetail")
@@ -1664,6 +1798,29 @@ async fn get_navigation(
                 .cloned()
         })
         .unwrap_or_default();
+    if chapters.is_empty() {
+        if let Some(vn) = state.get_voice_node(&source, &work_id, &chapter_id) {
+            let is_media = matches!(vn.node_type.as_str(), "audio" | "video");
+            let siblings = state.list_voice_dir_nodes(&source, &work_id, &vn.directory_id);
+            chapters = siblings
+                .into_iter()
+                .filter(|n| {
+                    if is_media {
+                        matches!(n.node_type.as_str(), "audio" | "video")
+                    } else {
+                        matches!(n.node_type.as_str(), "image" | "script" | "subtitle")
+                    }
+                })
+                .map(|n| {
+                    json!({
+                        "chapterId": n.chapter_id,
+                        "title": n.title,
+                        "nodeType": n.node_type,
+                    })
+                })
+                .collect();
+        }
+    }
     let idx = chapters.iter().position(|c| {
         c["id"].as_str() == Some(&chapter_id)
             || c["chapterId"].as_str() == Some(&chapter_id)
