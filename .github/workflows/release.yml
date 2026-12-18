@@ -107,7 +107,7 @@ jobs:
         shell: pwsh
         run: |
           pnpm --dir clients/web install --frozen-lockfile
-          pnpm --dir clients/web --filter @hentai-park/web... build
+          pnpm --dir clients/web build:frontend
 
       - name: Build PulpPark.exe (Tauri v2 desktop profile)
         shell: pwsh
@@ -209,7 +209,7 @@ jobs:
       - name: Build Web frontend
         run: |
           pnpm --dir clients/web install --frozen-lockfile
-          pnpm --dir clients/web --filter @hentai-park/web... build
+          pnpm --dir clients/web build:frontend
 
       - name: Build and package AppImage
         env:
@@ -304,7 +304,7 @@ jobs:
       - name: Build Web frontend
         run: |
           pnpm --dir clients/web install --frozen-lockfile
-          pnpm --dir clients/web --filter @hentai-park/web... build
+          pnpm --dir clients/web build:frontend
 
       - name: Build universal and arm64-v8a Android APKs
         shell: bash

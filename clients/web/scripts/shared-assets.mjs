@@ -20,7 +20,7 @@ export async function applicationVersion() {
 export async function pluginAppVersion() {
   try {
     const pubspec = await readFile(join(repositoryRoot, 'pubspec.yaml'), 'utf8');
-    const match = /^version:\s*(\d+\.\d+\.\d+)(?:[-+][0-9A-Za-z.-]+)?\s*$/m.exec(pubspec);
+    const match = /^version:\s*(\d+\.\d+\.\d+)(?:[-+][0-9A-Za-z.+-]+)?\s*$/m.exec(pubspec);
     if (match?.[1]) return match[1];
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;

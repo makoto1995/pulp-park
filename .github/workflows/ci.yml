@@ -42,7 +42,7 @@ jobs:
         run: |
           pnpm --dir clients/web verify:structure
           pnpm --dir clients/web typecheck
-          pnpm --dir clients/web build
+          pnpm --dir clients/web build:frontend
 
   rust-tauri:
     name: Rust Core & Tauri Check
@@ -81,7 +81,7 @@ jobs:
       - name: Build embedded Web frontend dist
         run: |
           pnpm --dir clients/web install --frozen-lockfile
-          pnpm --dir clients/web --filter @hentai-park/web... build
+          pnpm --dir clients/web build:frontend
 
       - name: Check pulp-park-tauri
         run: cargo check --locked --manifest-path clients/web/src-tauri/Cargo.toml -p pulp-park-tauri

@@ -6,7 +6,7 @@
   "build": {
     "beforeDevCommand": "pnpm --filter @hentai-park/web dev",
     "devUrl": "http://localhost:5173",
-    "beforeBuildCommand": "pnpm --filter @hentai-park/web... build",
+    "beforeBuildCommand": "pnpm build:frontend",
     "frontendDist": "../apps/web/dist"
   },
   "app": {
