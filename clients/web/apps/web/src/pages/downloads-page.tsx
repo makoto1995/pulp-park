@@ -1,6 +1,6 @@
 import { uuid } from '../uuid.js';
 import { useEffect, useState, type CSSProperties } from 'react';
-import { AdaptiveSheet, StatusMessage, confirmAction } from '@hentai-park/design-system';
+import { AdaptiveSheet, SegmentedTabs, StatusMessage, confirmAction } from '@hentai-park/design-system';
 import { allPages, api, ApiError, request, requestErrorMessage, type DownloadTask } from '../api.js';
 import { navigateClick } from '../app/app-context.js';
 import { mediaLabels } from '../browse-ui.js';
@@ -276,13 +276,29 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string) =>
     <>
       {pdfExport ? <PdfExportOptions href={pdfExport} close={() => setPdfExport(undefined)} /> : null}
       {lineTask && <DownloadLineOptions task={lineTask} close={() => setLineTask(undefined)} saved={() => {setLineTask(undefined);retry();}} />}
-      <PageHeader title={t('下载')} description={t('按作品聚合管理离线任务，支持边下边读与服务端无损导出。')}>
+      <PageHeader title={t('书架')} description={t('按作品聚合管理离线任务，支持边下边读与服务端无损导出。')}>
         {state.loading || state.error ? (
           <span className="muted" aria-label={t('下载列表同步状态')}>
             {state.error ? t('更新失败') : t('正在同步')}
           </span>
         ) : null}
       </PageHeader>
+      <SegmentedTabs
+        ariaLabel={t('书架视图')}
+        value="downloads"
+        onChange={(next) => {
+          if (next === 'favorites') navigate('/library');
+          else if (next === 'history') navigate('/history');
+          else if (next === 'downloads') navigate('/downloads');
+          else if (next === 'tavern') navigate('/tavern');
+        }}
+        items={[
+          { value: 'favorites', label: t('收藏') },
+          { value: 'history', label: t('历史') },
+          { value: 'downloads', label: t('下载') },
+          { value: 'tavern', label: t('酒馆') },
+        ]}
+      />
       <GameDownloadList active={active} />
 
       <div className="action-row">

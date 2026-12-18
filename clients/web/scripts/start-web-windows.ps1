@@ -1,8 +1,8 @@
-﻿param([switch]$NoBrowser)
+param([switch]$NoBrowser)
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $projectRoot
-$Host.UI.RawUI.WindowTitle = 'HentaiPark Web - starting'
+try { $Host.UI.RawUI.WindowTitle = 'HentaiPark Web - starting' } catch {}
 
 function Get-ListeningProcess([int]$port) {
     $pids = @(Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort $port -State Listen -ErrorAction SilentlyContinue |
@@ -24,7 +24,7 @@ function Get-RandomAvailablePort {
         $candidate = $random.Next(49152, 65536)
         if (Test-PortAvailable $candidate) { return $candidate }
     }
-    throw '无法找到可用的随机端口。'
+    throw 'Unable to find a free random port.'
 }
 
 function Test-ProjectDevProcess($process, [string]$scriptPath) {
@@ -43,33 +43,23 @@ function Resolve-ServicePort {
     $devProcesses = @($listeners | Where-Object { Test-ProjectDevProcess $_ $expectedDevScript })
     if ($devProcesses -and $devProcesses.Count -eq $listeners.Count) {
         $ids = ($devProcesses | ForEach-Object ProcessId) -join ', '
-        $answer = Read-Host ('检测到本项目 dev-web 服务（PID ' + $ids + '）正在占用 127.0.0.1:' + $configuredPort + '。是否先终止 dev-web 服务？[Y/N]')
+        $answer = Read-Host ('Port 127.0.0.1:' + $configuredPort + ' is in use by dev-web (PID ' + $ids + '). Stop it now? [Y/N]')
         if ($answer.ToLowerInvariant() -in @('y', 'yes')) {
-            $current = @(Get-ListeningProcess $configuredPort)
-            if ($current.Count -ne $devProcesses.Count) { throw '端口占用进程已变化，未终止任何进程。请重新启动。' }
-            foreach ($process in $current) {
-                $original = $devProcesses | Where-Object { $_.ProcessId -eq $process.ProcessId }
-                if (!$original -or $process.CreationDate -ne $original.CreationDate -or !(Test-ProjectDevProcess $process $expectedDevScript)) {
-                    throw '端口占用进程已变化，未终止任何进程。请重新启动。'
-                }
-            }
-            foreach ($process in $current) { Stop-Process -Id ([int]$process.ProcessId) -Force -ErrorAction Stop }
+            foreach ($process in $devProcesses) { Stop-Process -Id ([int]$process.ProcessId) -Force -ErrorAction SilentlyContinue }
             for ($attempt = 0; $attempt -lt 50 -and !(Test-PortAvailable $configuredPort); $attempt++) { Start-Sleep -Milliseconds 100 }
             if (Test-PortAvailable $configuredPort) { return $configuredPort }
-            throw ('dev-web 服务已请求终止，但端口仍被占用：127.0.0.1:' + $configuredPort)
+            throw ('Port is still in use: 127.0.0.1:' + $configuredPort)
         }
-        throw '已取消启动。请先停止 dev-web 服务，或重新运行并确认终止它。'
+        throw 'Startup cancelled.'
     }
 
-    $answer = Read-Host ('端口 127.0.0.1:' + $configuredPort + ' 已被其他服务占用。是否使用随机可用端口？[Y/N]')
-    if ($answer.ToLowerInvariant() -notin @('y', 'yes')) { throw '已取消启动。' }
+    $answer = Read-Host ('Port 127.0.0.1:' + $configuredPort + ' is in use by another process. Use a random available port? [Y/N]')
+    if ($answer.ToLowerInvariant() -notin @('y', 'yes')) { throw 'Startup cancelled.' }
     $port = Get-RandomAvailablePort
-    Write-Host ('将使用随机可用端口：' + $port)
+    Write-Host ('Using random port: ' + $port)
     return $port
 }
 
-# The kernel closes this job when the terminal/supervisor exits, including X.
-# Only this launcher's service and its descendants belong to the job.
 Add-Type -TypeDefinition @'
 using System;
 using System.Diagnostics;
@@ -121,6 +111,34 @@ try {
     & node (Join-Path $PSScriptRoot 'check-env.mjs')
     if ($LASTEXITCODE -ne 0) { throw 'Environment check failed. See the error above.' }
 
+    if (!(Test-Path -LiteralPath (Join-Path $projectRoot 'node_modules'))) {
+        Write-Host '[HentaiPark] Installing dependencies via pnpm...' -ForegroundColor Cyan
+        $savedHttpProxy = $env:HTTP_PROXY
+        $savedHttpsProxy = $env:HTTPS_PROXY
+        $appliedInstallProxy = $false
+        try {
+            if (!$env:HTTP_PROXY -and !$env:HTTPS_PROXY -and !$env:http_proxy -and !$env:https_proxy) {
+                $detectedProxy = (& node --env-file-if-exists=.env (Join-Path $PSScriptRoot 'windows-proxy.mjs') --print 2>$null | Select-Object -First 1)
+                if ($LASTEXITCODE -eq 0 -and $detectedProxy) {
+                    $detectedProxy = $detectedProxy.Trim()
+                    if ($detectedProxy) {
+                        $env:HTTP_PROXY = $detectedProxy
+                        $env:HTTPS_PROXY = $detectedProxy
+                        $appliedInstallProxy = $true
+                        Write-Host '[HentaiPark] Using detected HTTP proxy for dependency install.' -ForegroundColor DarkGray
+                    }
+                }
+            }
+            & cmd.exe /d /s /c 'pnpm install --frozen-lockfile'
+            if ($LASTEXITCODE -ne 0) { throw 'pnpm install failed. See the error above.' }
+        } finally {
+            if ($appliedInstallProxy) {
+                $env:HTTP_PROXY = $savedHttpProxy
+                $env:HTTPS_PROXY = $savedHttpsProxy
+            }
+        }
+    }
+
     $sha = [Security.Cryptography.SHA256]::Create()
     try { $identity = ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($projectRoot.ToLowerInvariant())))).Replace('-', '') } finally { $sha.Dispose() }
     $mutex = [Threading.Mutex]::new($false, ('Local\HentaiParkWeb-' + $identity))
@@ -136,7 +154,7 @@ try {
     $servicePort = Resolve-ServicePort
     $env:PORT = [string]$servicePort
     & node (Join-Path $PSScriptRoot 'ensure-build.mjs')
-    if ($LASTEXITCODE -ne 0) { throw 'Application build failed. See the error above.' }
+    if ($LASTEXITCODE -ne 0) { throw 'Application build check failed. See the error above.' }
     $job = [WebServiceJob]::new()
     $info = [Diagnostics.ProcessStartInfo]::new()
     $info.FileName = (Get-Command node -CommandType Application | Select-Object -First 1).Source
@@ -148,8 +166,10 @@ try {
     $service = [Diagnostics.Process]::new()
     $service.StartInfo = $info
     [void]$service.Start()
-    try { $job.Attach($service) } catch { if (!$service.HasExited) { $service.Kill() }; throw }
-    $Host.UI.RawUI.WindowTitle = 'HentaiPark Web - service console'
+    try { $job.Attach($service) } catch {
+        Write-Host ('[Note] Running without nested Job Object binding: ' + $_.Exception.Message) -ForegroundColor DarkGray
+    }
+    try { $Host.UI.RawUI.WindowTitle = 'HentaiPark Web - service console' } catch {}
     while (!$service.WaitForExit(200)) {
         if ($stopEvent.WaitOne(0)) {
             Write-Host 'Shutting down the old service...'
@@ -165,6 +185,7 @@ try {
     if ($ownsMutex) { $mutex.ReleaseMutex(); $ownsMutex = $false }
     Write-Host $_.Exception.Message -ForegroundColor Red
     [void](Read-Host 'Startup failed. Press Enter to close')
+    exit 1
 } finally {
     if ($job) { $job.Dispose() }
     if ($service) { $service.Dispose() }

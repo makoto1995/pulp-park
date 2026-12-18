@@ -300,24 +300,7 @@ impl Host {
             && input["credentials"] != "omit"
             && response["url"].as_str() == Some(address.as_str())
         {
-            let active = cookie_headers(&jar, &address).await?;
-            if response["hiddenGate"] == true {
-                if let Some(required) = input["confirmation"]["requiredCookies"].as_array() {
-                    if !required.iter().all(|name| {
-                        active.iter().any(|line| {
-                            line.split(';')
-                                .next()
-                                .and_then(|pair| pair.split_once('='))
-                                .is_some_and(|(key, value)| {
-                                    Some(key) == name.as_str() && !value.is_empty()
-                                })
-                        })
-                    }) {
-                        response["confirmationRequired"] = json!(true);
-                    }
-                }
-            }
-            response["cookies"] = json!(active);
+            response["cookies"] = json!(cookie_headers(&jar, &address).await?);
         }
         Ok(response)
     }

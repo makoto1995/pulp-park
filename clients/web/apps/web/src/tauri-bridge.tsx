@@ -1,0 +1,185 @@
+import { useEffect, useState } from 'react';
+import { t } from './i18n.js';
+
+export type AndroidSiteAuthPayload = {
+  loginId: string;
+  source: string;
+  url: string;
+  cookieUrl?: string;
+  title?: string;
+  domains?: string[];
+  localStorageKeys?: string[];
+  userAgent?: string | null;
+  syncUrl: string;
+  isLogin?: boolean;
+};
+
+type AndroidNativeBridge = {
+  isAndroid?: () => boolean;
+  openSiteAuth?: (payloadJson: string) => void;
+};
+
+function getAndroidBridge(): AndroidNativeBridge | undefined {
+  if (typeof window === 'undefined') return undefined;
+  return (window as unknown as { HentaiParkAndroid?: AndroidNativeBridge }).HentaiParkAndroid;
+}
+
+/** Detects whether the frontend is running inside Android native WebView / mobile shell. */
+export function isAndroidTauri(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (getAndroidBridge()?.isAndroid?.() === true || Boolean(getAndroidBridge()?.openSiteAuth)) return true;
+  return /Android/i.test(navigator.userAgent || '');
+}
+
+/** Opens the Android native SiteAuthActivity WebView for site login or verification. */
+export function openAndroidSiteAuth(payload: AndroidSiteAuthPayload): boolean {
+  const bridge = getAndroidBridge();
+  if (!bridge?.openSiteAuth) return false;
+  try {
+    bridge.openSiteAuth(JSON.stringify(payload));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Detects whether the frontend is running inside a Tauri v2 desktop/mobile webview. */
+export function isTauriEnvironment(): boolean {
+  if (typeof window === 'undefined') return false;
+  const w = window as unknown as Record<string, unknown>;
+  return Boolean(w.__TAURI_INTERNALS__ || w.__TAURI__ || isAndroidTauri());
+}
+
+/** Detects whether desktop frameless window controls (- / □ / ×) should be shown. */
+export function isTauriDesktopWindow(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (isAndroidTauri()) return false;
+  if (/iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '')) return false;
+  const w = window as unknown as Record<string, unknown>;
+  return Boolean(w.__TAURI_INTERNALS__ || w.__TAURI__);
+}
+
+type TauriWindowApi = {
+  minimize: () => Promise<void>;
+  toggleMaximize: () => Promise<void>;
+  close: () => Promise<void>;
+  startDragging: () => Promise<void>;
+  isMaximized: () => Promise<boolean>;
+};
+
+async function resolveCurrentWindow(): Promise<TauriWindowApi | undefined> {
+  if (!isTauriDesktopWindow()) return undefined;
+  const w = window as unknown as {
+    __TAURI__?: { window?: { getCurrentWindow?: () => TauriWindowApi } };
+  };
+  const globalWin = w.__TAURI__?.window?.getCurrentWindow?.();
+  if (globalWin) return globalWin;
+  try {
+    const mod = await import('@tauri-apps/api/window');
+    return mod.getCurrentWindow();
+  } catch {
+    return undefined;
+  }
+}
+
+/** Lazy-loaded Tauri Window operations with safe fallback in standard browsers. */
+export async function tauriWindowAction(action: 'minimize' | 'toggleMaximize' | 'close' | 'startDragging'): Promise<void> {
+  try {
+    const win = await resolveCurrentWindow();
+    if (!win) return;
+    if (action === 'minimize') await win.minimize();
+    else if (action === 'toggleMaximize') await win.toggleMaximize();
+    else if (action === 'close') await win.close();
+    else if (action === 'startDragging') await win.startDragging();
+  } catch {
+    /* Graceful no-op when window permissions are not granted */
+  }
+}
+
+export async function tauriIsMaximized(): Promise<boolean> {
+  try {
+    const win = await resolveCurrentWindow();
+    if (!win) return false;
+    return await win.isMaximized();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Arco Design + Tauri v2 Frameless Window Controls.
+ * Renders only on desktop Tauri shells (automatically suppressed on Android/iOS mobile).
+ */
+export function TauriWindowControls({ alwaysShow = false }: { alwaysShow?: boolean }) {
+  const [isDesktopTauri, setIsDesktopTauri] = useState(() => isTauriDesktopWindow());
+  const [maximized, setMaximized] = useState(false);
+
+  useEffect(() => {
+    const detected = isTauriDesktopWindow();
+    setIsDesktopTauri(detected);
+    if (!detected) return;
+    let active = true;
+    void tauriIsMaximized().then((val) => {
+      if (active) setMaximized(val);
+    });
+    const onResize = () => {
+      void tauriIsMaximized().then((val) => {
+        if (active) setMaximized(val);
+      });
+    };
+    window.addEventListener('resize', onResize);
+    return () => {
+      active = false;
+      window.removeEventListener('resize', onResize);
+    };
+  }, []);
+
+  if ((!isDesktopTauri && !alwaysShow) || isAndroidTauri()) return null;
+
+  return (
+    <div className="tauri-window-controls" role="group" aria-label="Window controls">
+      <button
+        type="button"
+        className="tauri-win-btn tauri-win-minimize"
+        title={t('最小化')}
+        aria-label={t('最小化')}
+        onClick={() => void tauriWindowAction('minimize')}
+      >
+        <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.25" aria-hidden="true">
+          <path d="M1.5 6h9" />
+        </svg>
+      </button>
+      <button
+        type="button"
+        className="tauri-win-btn tauri-win-maximize"
+        title={t(maximized ? '还原' : '最大化')}
+        aria-label={t(maximized ? '还原' : '最大化')}
+        onClick={() => {
+          void tauriWindowAction('toggleMaximize').then(() => tauriIsMaximized()).then(setMaximized);
+        }}
+      >
+        {maximized ? (
+          <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.25" aria-hidden="true">
+            <rect x="2" y="3.8" width="6.2" height="6.2" rx="1" />
+            <path d="M4 3.8V2.5a.8.8 0 0 1 .8-.8h4.7a.8.8 0 0 1 .8.8v4.7a.8.8 0 0 1-.8.8H8.2" />
+          </svg>
+        ) : (
+          <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.25" aria-hidden="true">
+            <rect x="2" y="2" width="8" height="8" rx="1.2" />
+          </svg>
+        )}
+      </button>
+      <button
+        type="button"
+        className="tauri-win-btn tauri-win-close"
+        title={t('关闭')}
+        aria-label={t('关闭')}
+        onClick={() => void tauriWindowAction('close')}
+      >
+        <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.35" aria-hidden="true">
+          <path d="M2.2 2.2l7.6 7.6M9.8 2.2l-7.6 7.6" />
+        </svg>
+      </button>
+    </div>
+  );
+}

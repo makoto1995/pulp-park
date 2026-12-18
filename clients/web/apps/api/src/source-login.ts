@@ -26,9 +26,9 @@ export const verificationDurationMs = 15 * 60_000;
 interface Login {
   verification: boolean;
   verificationId?: string;
+  interactiveWindow: boolean;
   initial: SourceBrowserCookie[];
-  document?: { url: string; status: number; headers: Record<string, string>; navigation: number };
-  navigation: number;
+  document?: { url: string; status: number; headers: Record<string, string> };
   id: string;
   source: string;
   owner: string;
@@ -76,6 +76,7 @@ export class SourceLogins {
     readonly host: SourceHost,
     private readonly factory: typeof createGuardedContext = createGuardedContext,
     private readonly contextOptions: Pick<GuardedContextOptions, 'executablePath' | 'lookup' | 'transport'> & {
+      interactiveWindow?: boolean;
       adultConfirmed?: () => boolean;
       onChanged?: (source: string, phase: 'before' | 'after', verification: boolean) => Promise<void>;
     } = {},
@@ -105,23 +106,43 @@ export class SourceLogins {
     try {
       const initial = await this.host.browserCookies(source);
       const navDomains = [...manifest.domains, ...(!verification ? (account?.loginDomains ?? []) : [])];
-      const context = await this.factory({
-        ...this.contextOptions,
-        browserNetwork: !this.contextOptions.transport,
-        relaxStaticSubresources: true,
-        allowPopups: !verification && Boolean(account?.loginDomains?.length || account?.loginUrl),
-        allowDeclaredWebSockets: !verification,
-        domains: manifest.domains,
-        navigationDomains: navDomains,
-        frameDomains: [...(manifest.frameDomains ?? []), ...CAPTCHA_FRAME_DOMAINS, ...(!verification ? (account?.loginDomains ?? []) : [])],
-        cookies: initial,
-        signal: controller.signal,
-      });
-      if (controller.signal.aborted) {
+      const interactiveWindow = this.contextOptions.interactiveWindow === true && !this.contextOptions.transport;
+      let sessionId: string | undefined;
+      let context: GuardedPageContext;
+      try {
+        context = await this.factory({
+          ...this.contextOptions,
+          headless: !interactiveWindow,
+          onWindowClosed: interactiveWindow
+            ? () => {
+                if (sessionId) void this.close(sessionId);
+              }
+            : undefined,
+          browserNetwork: !this.contextOptions.transport,
+          relaxStaticSubresources: true,
+          allowPopups: !verification && Boolean(account?.loginDomains?.length || account?.loginUrl),
+          allowDeclaredWebSockets: !verification,
+          domains: manifest.domains,
+          navigationDomains: navDomains,
+          frameDomains: [...(manifest.frameDomains ?? []), ...CAPTCHA_FRAME_DOMAINS, ...(!verification ? (account?.loginDomains ?? []) : [])],
+          cookies: initial,
+          signal: controller.signal,
+        });
+      } catch (error) {
+        if (controller.signal.aborted) throw fail('CANCELLED', 499);
+        const code = error && typeof error === 'object' && 'code' in error ? String((error as { code?: unknown }).code) : '';
+        const message = error instanceof Error ? error.message : '';
+        if (code === 'ENVIRONMENT' || /Executable doesn't exist|browser executable is missing/i.test(message)) {
+          throw fail('BROWSER_UNAVAILABLE', 503);
+        }
+        throw error;
+      }
+      if (controller.signal.aborted || context.isClosed) {
         await context.close();
         throw fail('CANCELLED', 499);
       }
       const id = randomBytes(24).toString('base64url');
+      sessionId = id;
       const timer = setTimeout(() => {
         void this.close(id);
       }, verificationDurationMs);
@@ -129,6 +150,7 @@ export class SourceLogins {
       const session: Login = {
         verification,
         verificationId,
+        interactiveWindow,
         initial,
         id,
         source,
@@ -140,26 +162,19 @@ export class SourceLogins {
         expires: Date.now() + verificationDurationMs,
         timer,
         busy: false,
-        navigation: 0,
       };
       this.sessions.set(id, session);
-      context.page.on('request', (request) => {
-        if (request.isNavigationRequest() && request.frame() === context.page.mainFrame()) {
-          session.navigation++;
-          session.document = undefined;
-        }
-      });
+      let navigation = 0;
       context.page.on('response', (response) => {
         if (response.request().isNavigationRequest() && response.frame() === context.page.mainFrame()) {
-          // 每次导航由 request 事件编号。旧响应的异步头不能覆盖更新的文档。
-          const current = session.navigation;
-          const document = { url: response.url(), status: response.status(), headers: {} as Record<string, string>, navigation: current };
-          session.document = document;
+          // 重定向时旧文档的异步响应头可能迟到，开始下一次导航即撤销前一个判据。
+          const current = ++navigation;
+          session.document = undefined;
           void response
             .allHeaders()
             .then((headers) => {
-              if (!controller.signal.aborted && current === session.navigation && session.document === document) {
-                document.headers = headers;
+              if (!controller.signal.aborted && current === navigation) {
+                session.document = { url: response.url(), status: response.status(), headers };
               }
             })
             .catch(() => {});
@@ -170,21 +185,26 @@ export class SourceLogins {
           verification ? (target?.url ?? manifest.homepage) : account!.loginUrl!,
           { waitUntil: 'domcontentloaded', timeout: 35000 },
         );
-        if (controller.signal.aborted) throw fail('CANCELLED', 499);
+        if (controller.signal.aborted || context.isClosed) throw fail('CANCELLED', 499);
+        if (interactiveWindow) {
+          await context.page.bringToFront().catch(() => {});
+        }
         return {
           loginId: id,
           state: 'active',
+          windowMode: interactiveWindow ? 'native' : 'remote',
           expiresAt: session.expires,
           frameUrl: '/api/v1/source-logins/' + id + '/frame',
         };
       } catch (error) {
-        const cancelled = controller.signal.aborted;
+        const cancelled = controller.signal.aborted || context.isClosed;
         const blocked = context.lastError?.code === 'BLOCKED';
         await this.close(id);
         // Playwright 的导航错误消息含原始网址，只向前端报告可识别的失败类别。
-        if (verification && error instanceof Error) {
-          if (cancelled) throw fail('CANCELLED', 499);
+        if (cancelled) throw fail('CANCELLED', 499);
+        if (error instanceof Error) {
           if (blocked && error.message.includes('net::ERR_BLOCKED_BY_CLIENT')) throw fail('BLOCKED', 403);
+          if (error.name === 'TimeoutError' || /Timeout \d+ms exceeded/i.test(error.message)) throw fail('TIMEOUT', 504);
           if (error.message.includes('net::ERR_')) throw fail('NETWORK', 502);
         }
         throw error;
@@ -198,6 +218,10 @@ export class SourceLogins {
     const session = this.sessions.get(id);
     const record = session ? this.host.registry.get(session.source) : undefined;
     if (!session || session.owner !== owner) throw fail('NOT_FOUND', 404);
+    if (session.context.isClosed) {
+      void this.close(id);
+      throw fail('NOT_FOUND', 404);
+    }
     if (!record?.enabled || (record.sha256 ?? record.packagePath) !== session.artifact || Date.now() >= session.expires) {
       void this.close(id);
       throw fail('CONFIG', 409);
@@ -230,12 +254,26 @@ export class SourceLogins {
         readyToComplete = hasRequiredCookies;
       } catch {}
     }
+    const rawUrl = activePage.url();
+    let displayUrl = rawUrl;
+    if (session.verification) {
+      try {
+        displayUrl = new URL(rawUrl).origin;
+      } catch {
+        displayUrl = session.manifest.homepage;
+      }
+    }
+    const title = session.verification ? undefined : await activePage.title().catch(() => '');
+    const popupCount = Math.max(0, (session.context.context.pages?.().length ?? 1) - 1);
     return {
       loginId: session.id,
       state: 'active',
+      windowMode: session.interactiveWindow ? 'native' : 'remote',
       // 验证页地址可能包含关键词和私有参数，界面只需显示站点来源。
-      url: session.verification ? new URL(activePage.url()).origin : activePage.url(),
+      url: displayUrl,
+      ...(title ? { title } : {}),
       popupOpen: activePage !== session.context.page,
+      popupCount,
       readyToComplete,
       expiresAt: session.expires,
     };
@@ -306,6 +344,8 @@ export class SourceLogins {
       } else if (body.action === 'scroll') {
         if (!Number.isFinite(body.deltaY) || Math.abs(Number(body.deltaY)) > 2160) throw fail('BAD_REQUEST');
         await page.mouse.wheel(Number.isFinite(body.deltaX) ? Number(body.deltaX) : 0, Number(body.deltaY));
+      } else if (body.action === 'focus') {
+        await page.bringToFront();
       } else {
         throw fail('BAD_REQUEST');
       }
@@ -324,54 +364,42 @@ export class SourceLogins {
         if (session.manifest.network?.confirmation && !this.contextOptions.adultConfirmed?.()) {
           throw fail('CONFIRM_REQUIRED', 409);
         }
+        const page = await session.context.page.evaluate(() => ({
+          url: location.href,
+          html: document.documentElement.outerHTML,
+          ready: document.readyState,
+        }));
         const doc = session.document;
-        if (!doc || doc.status < 200 || doc.status >= 300) throw fail('VERIFICATION_REQUIRED', 409);
+        if (
+          !doc ||
+          doc.url !== page.url ||
+          page.ready !== 'complete' ||
+          !hostAllowed(new URL(page.url).hostname, session.manifest.domains)
+        ) {
+          throw fail('VERIFICATION_REQUIRED', 409);
+        }
+        const code = responseChallenge({ ...doc, body: page.html });
+        if (code) throw fail(code, 409);
+        if (doc.status < 200 || doc.status >= 400 || page.html.length < 200) throw fail('VERIFICATION_REQUIRED', 409);
         const declaration = session.manifest.network?.confirmation;
-        const checkCurrent = () => {
-          this.get(id, owner);
-          if (session.controller.signal.aborted) throw fail('CANCELLED', 499);
-          if (doc !== session.document || doc.navigation !== session.navigation) throw fail('VERIFICATION_REQUIRED', 409);
-          if (declaration && !this.contextOptions.adultConfirmed?.()) throw fail('CONFIRM_REQUIRED', 409);
-        };
-        const inspect = async () => {
-          checkCurrent();
-          const page = await session.context.page.evaluate(() => ({
-            url: location.href,
-            html: document.documentElement.outerHTML,
-            ready: document.readyState,
-            documentId: performance.timeOrigin,
-          }));
-          const currentUrl = new URL(page.url);
-          if (page.ready !== 'complete' || currentUrl.protocol !== 'https:' ||
-              !hostAllowed(currentUrl.hostname, session.manifest.domains)) {
-            throw fail('VERIFICATION_REQUIRED', 409);
-          }
-          const code = responseChallenge({ ...doc, body: page.html });
-          if (code) throw fail(code, 409);
-          if (page.html.length < 200) throw fail('VERIFICATION_REQUIRED', 409);
-          if (declaration && (await session.context.page.locator(declaration.selector).filter({ visible: true }).count() ||
-              (declaration.readySelector && !await session.context.page.locator(declaration.readySelector).count()))) {
-            throw fail('CONFIRM_REQUIRED', 409);
-          }
-          // 其他子域或路径的同名 Cookie 无法证明当前文档已通过原站确认。
-          if (declaration?.requiredCookies?.length) {
-            const active = await session.context.context.cookies(page.url);
-            if (declaration.requiredCookies.some(name => !active.some(c => c.name === name && c.value))) {
-              throw fail('CONFIRM_REQUIRED', 409);
-            }
-          }
-          checkCurrent();
-          return page.documentId;
-        };
-        const first = await inspect();
-        await new Promise((resolve) => setTimeout(resolve, 500));
-        if (first !== await inspect()) throw fail('VERIFICATION_REQUIRED', 409);
+        if (declaration && (await session.context.page.locator(declaration.selector).filter({ visible: true }).count() ||
+            (declaration.readySelector && !await session.context.page.locator(declaration.readySelector).count()))) {
+          throw fail('CONFIRM_REQUIRED', 409);
+        }
         const cookies = (await session.context.context.cookies()).filter((c) =>
           hostAllowed(c.domain.replace(/^\./, ''), session.manifest.domains),
         );
-        checkCurrent();
+        // 其他子域或路径的同名 Cookie 无法证明当前文档已通过原站确认。
+        if (declaration?.requiredCookies?.length) {
+          const active = await session.context.context.cookies(page.url);
+          if (declaration.requiredCookies.some(name => !active.some(c => c.name === name && c.value))) {
+            throw fail('CONFIRM_REQUIRED', 409);
+          }
+        }
+        this.get(id, owner);
+        if (doc !== session.document || page.url !== session.context.page.url()) throw fail('VERIFICATION_REQUIRED', 409);
         await this.contextOptions.onChanged?.(session.source, 'before', true);
-        checkCurrent();
+        if (session.controller.signal.aborted) throw fail('CANCELLED', 499);
         await this.host.completeVerification(session.source, cookies, session.initial, session.controller.signal);
         if (session.verificationId) this.targets.delete(session.verificationId);
         await this.close(id);

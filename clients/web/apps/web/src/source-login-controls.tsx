@@ -13,9 +13,22 @@ import {
 import { t } from './i18n.js';
 // 使用浏览器后退关闭验证弹窗，保留原列表。
 import { useBackDismissable } from './native.js';
+import { openAndroidSiteAuth, type AndroidSiteAuthPayload } from './tauri-bridge.js';
 
-type Login = { loginId: string; frameUrl: string; expiresAt: number };
-type LoginStatus = { url?: string; title?: string; popupCount?: number };
+type Login = {
+  loginId: string;
+  frameUrl: string;
+  expiresAt: number;
+  windowMode?: 'native' | 'remote';
+  androidAuth?: AndroidSiteAuthPayload;
+};
+type LoginStatus = {
+  url?: string;
+  title?: string;
+  popupCount?: number;
+  readyToComplete?: boolean;
+  windowMode?: 'native' | 'remote';
+};
 
 /** 只接受 API 结构化错误中明确返回的凭证，普通访问失败不推断为人机验证。 */
 export function verificationIdOf(error: unknown) {
@@ -77,7 +90,11 @@ export function SourceLoginControls({
       objectUrl.current = '';
     }
     if (current) {
-      await request(path(current.loginId), { method: 'DELETE', keepalive: true, body: JSON.stringify({ requestKey: uuid() }) });
+      await request(path(current.loginId), {
+        method: 'DELETE',
+        keepalive: true,
+        body: JSON.stringify({ requestKey: uuid() }),
+      }).catch(() => {});
     }
   };
 
@@ -115,10 +132,16 @@ export function SourceLoginControls({
     if (!login || busy) return;
     const abort = new AbortController();
     let reading = false;
+    const nativeMode = login.windowMode === 'native';
     const update = async () => {
       if (reading || abort.signal.aborted) return;
       reading = true;
       try {
+        if (nativeMode) {
+          const stat = await request<LoginStatus>(path(login.loginId) + '/status', { signal: abort.signal });
+          if (!abort.signal.aborted && login === active.current) setStatus(stat);
+          return;
+        }
         const [response, stat] = await Promise.all([
           fetch(login.frameUrl, { credentials: 'include', cache: 'no-store', signal: abort.signal }),
           request<LoginStatus>(path(login.loginId) + '/status', { signal: abort.signal }).catch(() => undefined),
@@ -137,7 +160,11 @@ export function SourceLoginControls({
         if (previous) URL.revokeObjectURL(previous);
       } catch (error) {
         if (!abort.signal.aborted && login === active.current) {
-          setNotice(error instanceof Error ? error.message : t('无法读取登录页面。'));
+          if (nativeMode) {
+            setNotice(t('登录窗口已关闭。'));
+          } else {
+            setNotice(error instanceof Error ? error.message : t('无法读取登录页面。'));
+          }
           void cancel().catch(() => {});
         }
       } finally {
@@ -145,7 +172,7 @@ export function SourceLoginControls({
       }
     };
     void update();
-    const timer = setInterval(() => void update(), 400);
+    const timer = setInterval(() => void update(), nativeMode ? 900 : 400);
     return () => {
       clearInterval(timer);
       abort.abort();
@@ -186,11 +213,18 @@ export function SourceLoginControls({
       }
       active.current = result;
       setLogin(result);
+      if (result.androidAuth) {
+        openAndroidSiteAuth(result.androidAuth);
+      }
     });
 
   const control = (body: Record<string, unknown>) =>
     run(async () => {
       if (!active.current) return;
+      if (body.action === 'focus' && active.current.androidAuth) {
+        openAndroidSiteAuth(active.current.androidAuth);
+        return;
+      }
       await request(path(active.current.loginId) + '/control', { method: 'POST', body: JSON.stringify(body) });
     });
 
@@ -226,6 +260,24 @@ export function SourceLoginControls({
       onCompleted();
     });
 
+  const autoCompletedRef = useRef('');
+  useEffect(() => {
+    if (!login?.androidAuth || busy) return;
+    const onSynced = (event: Event) => {
+      const detail = (event as CustomEvent<{ loginId?: string }>).detail;
+      if (detail?.loginId && detail.loginId !== login.loginId) return;
+      if (autoCompletedRef.current === login.loginId) return;
+      autoCompletedRef.current = login.loginId;
+      void complete();
+    };
+    window.addEventListener('hp:android-auth-synced', onSynced);
+    if (status?.readyToComplete && autoCompletedRef.current !== login.loginId) {
+      autoCompletedRef.current = login.loginId;
+      void complete();
+    }
+    return () => window.removeEventListener('hp:android-auth-synced', onSynced);
+  }, [login, status?.readyToComplete, busy]);
+
   const toCoords = (event: React.PointerEvent<HTMLImageElement>) => {
     const bounds = event.currentTarget.getBoundingClientRect();
     return {
@@ -234,10 +286,16 @@ export function SourceLoginControls({
     };
   };
 
+  const isNativeWindow = login?.windowMode === 'native';
   const actions = login && <div className="action-row">
-    <button className="primary-link" disabled={busy || !frame} onClick={() => void complete()}>
+    <button className="primary-link" disabled={busy || (!isNativeWindow && !frame)} onClick={() => void complete()}>
       {t(verificationId ? '完成并重试' : verification ? '完成验证' : '完成登录并验证账号')}
     </button>
+    {isNativeWindow ? (
+      <button className="chip" disabled={busy} onClick={() => void control({ action: 'focus' })}>
+        {t('切换到浏览器窗口')}
+      </button>
+    ) : null}
     <button className="chip" onClick={close}>
       {t(verification ? '取消验证' : '取消网页登录')}
     </button>
@@ -258,6 +316,27 @@ export function SourceLoginControls({
             {t(verificationId ? '重试' : verification ? '打开站点人工验证' : '打开原站登录页面')}
           </button>
         )
+      ) : isNativeWindow ? (
+        <div className="source-native-login-panel" style={{ display: 'grid', gap: 10 }}>
+          {!verificationId && <h3>{t(verification ? '站点人工验证' : '原站网页登录')}</h3>}
+          <p role="status" style={status?.readyToComplete ? { color: 'var(--success)', fontWeight: 600 } : undefined}>
+            {status?.readyToComplete
+              ? t('已检测到原站登录状态，点击下方按钮即可保存并关闭窗口。')
+              : t(
+                  verification
+                    ? '已在独立浏览器窗口打开原站验证页面，请在新弹出的窗口中直接完成验证，完成后点击下方按钮。'
+                    : '已在独立浏览器窗口打开原站登录页面，请在新弹出的窗口中直接登录，完成后点击下方按钮同步登录状态。',
+                )}
+          </p>
+          {status?.url && !verificationId ? (
+            <p className="muted" style={{ fontSize: 12, overflowWrap: 'anywhere', margin: 0 }}>
+              {status.title ? `${status.title} · ` : ''}
+              {status.url}
+              {status.popupCount && status.popupCount > 0 ? ` · OAuth (${status.popupCount})` : ''}
+            </p>
+          ) : null}
+          {!verificationId && actions}
+        </div>
       ) : (
         <div>
           {!verificationId && <h3>{t(verification ? '站点人工验证' : '原站网页登录')}</h3>}

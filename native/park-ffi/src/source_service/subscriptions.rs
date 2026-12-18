@@ -80,27 +80,31 @@ impl SourceService {
             .map(str::to_owned)
             .collect::<Vec<_>>();
         let defaults = json!({});
-        self.routes
+        let stable_schema = json!("v2");
+        let raw = self
+            .routes
             .sessions
             .partition(key, Purpose::Source)
             .map_err(storage)?
             .subscription_context(
                 &names,
-                &manifest["version"],
+                &stable_schema,
                 data.get("settings")
                     .filter(|v| v.is_object())
                     .unwrap_or(&defaults),
                 &json!(account),
-                settings(store)?["proxy"].as_str().unwrap_or(""),
+                "",
             )
-            .map_err(storage)
+            .map_err(storage)?;
+        Ok(format!("v2:{raw}"))
     }
     fn check_target(
         &self,
         store: &ProgressStore,
         t: &sub::Target,
         lease: &str,
-        hours: i64,
+        interval_ms: i64,
+        reset_stale_progress: bool,
         r: &Request,
         deadline: Instant,
     ) -> std::result::Result<bool, &'static str> {
@@ -129,7 +133,8 @@ impl SourceService {
             store,
             t,
             lease,
-            hours,
+            interval_ms,
+            reset_stale_progress,
             &hash,
             |cursor| {
                 let args = [
@@ -162,12 +167,218 @@ impl SourceService {
             },
         )
     }
+
+    pub fn check_subscription_by_id(
+        &self,
+        store: Arc<ProgressStore>,
+        id: String,
+        force: bool,
+        request: Arc<Request>,
+    ) -> Result<Value> {
+        let (_, interval_ms) = resolve_subscription_schedule(&store)?;
+        let (target, enabled) = {
+            let mut db = store.lock().map_err(storage)?;
+            sub::migrate(&mut db, &store.root).map_err(storage)?;
+            let row = db
+                .query_row(
+                    "SELECT source,dimension,target,enabled FROM subscriptions WHERE identity=?",
+                    [&id],
+                    |r| {
+                        Ok((
+                            sub::Target {
+                                id: id.clone(),
+                                source: r.get(0)?,
+                                dimension: r.get(1)?,
+                                target: r.get(2)?,
+                            },
+                            r.get::<_, bool>(3)?,
+                        ))
+                    },
+                )
+                .ok();
+            match row {
+                Some(v) => v,
+                None => return Err(SourceFailure::NotFound),
+            }
+        };
+        if !enabled {
+            return Err(SourceFailure::Configuration);
+        }
+        let before_events: i64 = {
+            let db = store.lock().map_err(storage)?;
+            db.query_row(
+                "SELECT count(*) FROM subscription_event_targets WHERE identity=?",
+                [&id],
+                |r| r.get(0),
+            )
+            .unwrap_or(0)
+        };
+        let lease = {
+            let db = store.lock().map_err(storage)?;
+            sub::acquire(&db, &id, now_ms()?, force).map_err(storage)?
+        };
+        let Some(lease) = lease else {
+            return Ok(json!({
+                "subscriptionId": id,
+                "checked": false,
+                "skipped": true,
+            }));
+        };
+        let deadline = Instant::now() + Duration::from_secs(90);
+        match self.check_target(&store, &target, &lease, interval_ms, true, &request, deadline) {
+            Ok(committed) => {
+                let (baseline, seen_count, after_events): (bool, i64, i64) = {
+                    let db = store.lock().map_err(storage)?;
+                    let (b, sc) = db
+                        .query_row(
+                            "SELECT baseline,seen_count FROM subscription_checks WHERE identity=?",
+                            [&id],
+                            |r| Ok((r.get::<_, bool>(0)?, r.get::<_, i64>(1)?)),
+                        )
+                        .unwrap_or((false, 0));
+                    let ev = db
+                        .query_row(
+                            "SELECT count(*) FROM subscription_event_targets WHERE identity=?",
+                            [&id],
+                            |r| r.get(0),
+                        )
+                        .unwrap_or(before_events);
+                    (b, sc, ev)
+                };
+                Ok(json!({
+                    "subscriptionId": id,
+                    "checked": committed,
+                    "baseline": baseline,
+                    "seenCount": seen_count,
+                    "newEvents": (after_events - before_events).max(0),
+                }))
+            }
+            Err(code) => {
+                let db = store.lock().map_err(storage)?;
+                sub::fail(&db, &id, &lease, now_ms()?, code).map_err(storage)?;
+                Err(match code {
+                    "CANCELLED" => SourceFailure::Cancelled,
+                    "LOGIN_REQUIRED" => SourceFailure::LoginRequired,
+                    "CLOUDFLARE" => SourceFailure::FirewallBlocked,
+                    "BLOCKED" => SourceFailure::AccessDenied,
+                    "NOT_FOUND" => SourceFailure::NotFound,
+                    "UNSUPPORTED" => SourceFailure::Unsupported,
+                    "CONFIG" => SourceFailure::Configuration,
+                    "PARSE" => SourceFailure::Parse,
+                    _ => SourceFailure::Network,
+                })
+            }
+        }
+    }
+
+    /// Pure metadata backfill for legacy subscription events that were recorded before cover/summary capture.
+    /// Does not touch baseline, seen_count, next_due, unread state, or create new events.
+    pub fn backfill_subscription_covers(
+        &self,
+        store: Arc<ProgressStore>,
+        id: String,
+        request: Arc<Request>,
+    ) -> Result<usize> {
+        let target = {
+            let db = store.lock().map_err(storage)?;
+            db.query_row(
+                "SELECT source,dimension,target FROM subscriptions WHERE identity=? AND enabled=1",
+                [&id],
+                |r| {
+                    Ok(sub::Target {
+                        id: id.clone(),
+                        source: r.get(0)?,
+                        dimension: r.get(1)?,
+                        target: r.get(2)?,
+                    })
+                },
+            )
+            .ok()
+        };
+        let Some(target) = target else {
+            return Ok(0);
+        };
+        let deadline = Instant::now() + Duration::from_secs(45);
+        let mut cursor: Option<String> = None;
+        let mut collected: Vec<(String, String, String, String, String)> = Vec::new();
+        for _ in 0..3 {
+            if request.cancelled.is_cancelled() || Instant::now() >= deadline {
+                break;
+            }
+            let budget = Invocation::child(
+                deadline
+                    .saturating_duration_since(Instant::now())
+                    .min(Duration::from_secs(20)),
+                &request.cancelled,
+            );
+            let args = [
+                json!({"dimension": target.dimension, "target": target.target}),
+                json!({"cursor": cursor}),
+            ];
+            let Ok((_, response)) =
+                self.catalog
+                    .invoke(&target.source, "updateSubscriptions.check", &args, budget)
+            else {
+                break;
+            };
+            if response["ok"] != true {
+                break;
+            }
+            let value = &response["value"];
+            if let Some(list) = value["items"].as_array() {
+                for raw in list {
+                    let cid = raw["id"].as_str().unwrap_or("").to_string();
+                    if cid.is_empty() {
+                        continue;
+                    }
+                    let title = raw["title"].as_str().unwrap_or("").to_string();
+                    let cover = raw["cover"].as_str().unwrap_or("").to_string();
+                    let summary = raw["summary"].as_str().unwrap_or("").to_string();
+                    let author = raw["author"].as_str().unwrap_or("").to_string();
+                    if !cover.is_empty() || !summary.is_empty() || !author.is_empty() || !title.is_empty() {
+                        collected.push((cid, title, cover, summary, author));
+                    }
+                }
+            }
+            if value["hasNext"].as_bool() != Some(true) {
+                break;
+            }
+            let Some(next) = value["cursor"].as_str().filter(|s| !s.is_empty()) else {
+                break;
+            };
+            cursor = Some(next.to_string());
+        }
+        if collected.is_empty() {
+            return Ok(0);
+        }
+        store.backfill_subscription_event_metadata(&target.source, &collected)
+    }
 }
+
+fn resolve_subscription_schedule(store: &ProgressStore) -> Result<(bool, i64)> {
+    let s = settings(store)?;
+    let explicit_enabled = s.get("subscriptionsEnabled").and_then(Value::as_bool);
+    let legacy_hours = s.get("subscriptionUpdateHours").and_then(Value::as_i64);
+    let enabled = match explicit_enabled {
+        Some(v) => v,
+        None => legacy_hours.map(|h| h > 0).unwrap_or(true),
+    };
+    let interval_ms = s
+        .get("subscriptionIntervalMs")
+        .and_then(Value::as_i64)
+        .filter(|&ms| ms > 0)
+        .or_else(|| legacy_hours.filter(|&h| h > 0).map(|h| h * 3_600_000))
+        .unwrap_or(6 * 3_600_000)
+        .clamp(60_000, 86_400_000);
+    Ok((enabled, interval_ms))
+}
+
 fn scan_subscription(
     store: &ProgressStore,
     t: &sub::Target,
     lease: &str,
-    hours: i64,
+    interval_ms: i64,
+    reset_stale_progress: bool,
     hash: &str,
     fetch: impl Fn(Option<&str>) -> std::result::Result<Value, &'static str>,
     verify_context: impl Fn() -> std::result::Result<(), &'static str>,
@@ -176,6 +387,14 @@ fn scan_subscription(
         let mut db = store.lock().map_err(|_| "CONFIG")?;
         sub::begin(&mut db, &t.id, lease, hash).map_err(|_| "CONFIG")?
     };
+    // Avoid staying trapped in an old deep-page cursor on windowed feeds after a prior incomplete scan.
+    if state.baseline
+        && state.progress.cursor.is_some()
+        && (reset_stale_progress || state.progress.items.len() >= 50)
+    {
+        state.progress.cursor = None;
+        state.progress.items.clear();
+    }
     let mut cursors: HashSet<String> = state.progress.cursor.iter().cloned().collect();
     let mut complete = false;
     for page in 0..3 {
@@ -200,18 +419,34 @@ fn scan_subscription(
             .filter(|a| a.len() <= 20000)
             .ok_or("PARSE")?;
         let has_next = value["hasNext"].as_bool().ok_or("PARSE")?;
-        let mut all_seen = !list.is_empty();
+        let mut page_seen_flags = Vec::with_capacity(list.len());
+        let mut seen_in_page = 0usize;
         for val in list {
             let item: sub::Item = serde_json::from_value(val.clone()).map_err(|_| "PARSE")?;
             if !item.valid() {
                 return Err("PARSE");
             }
-            all_seen &= state.seen.contains(&item.id);
+            let is_seen = state.seen.contains(&item.id);
+            if is_seen {
+                seen_in_page += 1;
+            }
+            page_seen_flags.push(is_seen);
             state.progress.items.push(item);
         }
+        let all_seen = !list.is_empty() && seen_in_page == list.len();
+        let tail_len = page_seen_flags.len().min(3);
+        let tail_all_seen = tail_len >= 3
+            && page_seen_flags[page_seen_flags.len() - tail_len..]
+                .iter()
+                .all(|&s| s);
+        let reached_baseline_boundary = all_seen
+            || (!list.is_empty()
+                && ((seen_in_page >= 2 && seen_in_page * 2 >= list.len()) || tail_all_seen));
+        let windowed = value["windowed"] == true;
         complete = !has_next
-            || value["windowed"] == true
-                && ((!state.baseline && page == 2) || state.baseline && all_seen);
+            || (windowed
+                && ((!state.baseline && page == 2)
+                    || (state.baseline && (reached_baseline_boundary || page == 2))));
         if complete {
             break;
         }
@@ -229,14 +464,14 @@ fn scan_subscription(
     }
     verify_context()?;
     let mut db = store.lock().map_err(|_| "CONFIG")?;
-    sub::commit(
+    sub::commit_with_interval_ms(
         &mut db,
         t,
         lease,
         state,
         complete,
         now_ms().map_err(|_| "CONFIG")?,
-        hours,
+        interval_ms,
     )
     .map_err(|e| match e {
         park_storage::backup::Error::Invalid => "PARSE",
@@ -325,23 +560,10 @@ impl SourceService {
             if manifest["capabilities"]["subscriptionUpdates"] != true {
                 return Err(SourceFailure::Unsupported);
             }
-            if dimension == "filter" && input.starts_with('{') {
-                let tag: serde_json::Value =
-                    serde_json::from_str(input).map_err(|_| SourceFailure::Configuration)?;
-                let keyword = tag["keyword"]
-                    .as_str()
-                    .ok_or(SourceFailure::Configuration)?;
-                if !tag["filters"].is_object() {
-                    return Err(SourceFailure::Configuration);
-                }
-                (input.to_owned(), keyword.to_owned())
-            } else {
-                if !manifest["updateSubscriptions"]["dimensions"]
-                    .as_array()
-                    .is_some_and(|rows| rows.iter().any(|row| row["key"] == dimension))
-                {
-                    return Err(SourceFailure::Unsupported);
-                }
+            let dim_supported = manifest["updateSubscriptions"]["dimensions"]
+                .as_array()
+                .is_some_and(|rows| rows.iter().any(|row| row["key"] == dimension));
+            if dim_supported {
                 let (_, result) = self.catalog.invoke(
                     &source,
                     "updateSubscriptions.normalize",
@@ -362,6 +584,18 @@ impl SourceService {
                         .unwrap_or(target)
                         .to_owned(),
                 )
+            } else if dimension == "filter" && input.starts_with('{') {
+                let tag: serde_json::Value =
+                    serde_json::from_str(input).map_err(|_| SourceFailure::Configuration)?;
+                let keyword = tag["keyword"]
+                    .as_str()
+                    .ok_or(SourceFailure::Configuration)?;
+                if !tag["filters"].is_object() {
+                    return Err(SourceFailure::Configuration);
+                }
+                (input.to_owned(), keyword.to_owned())
+            } else {
+                return Err(SourceFailure::Unsupported);
             }
         };
         let mut db = store.lock().map_err(storage)?;
@@ -388,10 +622,8 @@ impl SourceService {
         force: bool,
         request: Arc<Request>,
     ) -> Result<String> {
-        let hours = settings(&store)?["subscriptionUpdateHours"]
-            .as_i64()
-            .unwrap_or(6);
-        if hours <= 0 && !force {
+        let (enabled, interval_ms) = resolve_subscription_schedule(&store)?;
+        if !enabled && !force {
             return Ok(json!({"checked":0,"failed":0}).to_string());
         }
         let rows = {
@@ -429,7 +661,8 @@ impl SourceService {
                                         &store,
                                         &t,
                                         &lease,
-                                        if hours > 0 { hours } else { 6 },
+                                        interval_ms,
+                                        force,
                                         &request,
                                         deadline,
                                     ) {
@@ -572,7 +805,8 @@ impl ProgressStore {
                 self,
                 &target,
                 &lease,
-                if hours == 0 { 6 } else { hours },
+                (if hours == 0 { 6 } else { hours }) * 3_600_000,
+                force,
                 &hash,
                 |cursor| {
                     current()?;
@@ -682,8 +916,8 @@ impl ProgressStore {
         self.lock().map_err(storage)?.query_row(
             "SELECT s.target FROM subscription_event_targets t JOIN subscriptions s USING(identity)
              JOIN subscription_events e USING(event_key)
-             WHERE t.event_key=?1 AND s.source=?2 AND e.source=s.source
-             ORDER BY s.created_at,s.identity LIMIT 1",
+             WHERE (t.event_key=?1 OR e.content_id=?1) AND s.source=?2 AND e.source=s.source
+             ORDER BY e.created_at DESC, s.created_at, s.identity LIMIT 1",
             rusqlite::params![key, source], |row| row.get(0)
         ).optional().map_err(storage)
     }
@@ -721,5 +955,82 @@ impl ProgressStore {
     ) -> Result<()> {
         self.lock().map_err(storage)?.execute("UPDATE subscription_events SET delivered=?3,attempts=attempts+1 WHERE event_key=?1 AND next_attempt=?2 AND delivered=0",rusqlite::params![key,claim,delivered]).map_err(storage)?;
         Ok(())
+    }
+}
+
+impl ProgressStore {
+    pub fn subscription_events_query(
+        &self,
+        after_time: Option<i64>,
+        after_key: &str,
+        unread_only: bool,
+        event_id: Option<&str>,
+        limit: u32,
+    ) -> Result<(Vec<Value>, bool)> {
+        let mut db = self.lock().map_err(storage)?;
+        sub::migrate(&mut db, &self.root).map_err(storage)?;
+        sub::event_page_filtered(&db, after_time, after_key, unread_only, event_id, limit)
+            .map_err(storage)
+    }
+
+    pub fn backfill_subscription_event_metadata(
+        &self,
+        source: &str,
+        items: &[(String, String, String, String, String)], // (content_id, title, cover, summary, author)
+    ) -> Result<usize> {
+        let db = self.lock().map_err(storage)?;
+        let mut updated = 0usize;
+        for (content_id, title, cover, summary, author) in items {
+            if cover.is_empty() && summary.is_empty() && author.is_empty() && title.is_empty() {
+                continue;
+            }
+            let existing: Option<(String, String, String)> = db
+                .query_row(
+                    "SELECT event_key, title, route FROM subscription_events WHERE source=?1 AND content_id=?2 LIMIT 1",
+                    rusqlite::params![source, content_id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .ok();
+            let Some((key, cur_title, cur_route)) = existing else {
+                continue;
+            };
+            let Ok(mut item) = serde_json::from_str::<sub::Item>(&cur_route) else {
+                continue;
+            };
+            let mut changed = false;
+            if item.cover.is_empty() && !cover.is_empty() {
+                item.cover = cover.clone();
+                changed = true;
+            }
+            if item.summary.is_empty() && !summary.is_empty() {
+                item.summary = summary.clone();
+                changed = true;
+            }
+            if item.author.is_empty() && !author.is_empty() {
+                item.author = author.clone();
+                changed = true;
+            }
+            let next_title = if !title.is_empty() && (cur_title.is_empty() || cur_title.starts_with('@')) {
+                item.title = title.clone();
+                changed = true;
+                title.clone()
+            } else {
+                cur_title
+            };
+            if changed {
+                if let Ok(route_json) = serde_json::to_string(&item) {
+                    if db
+                        .execute(
+                            "UPDATE subscription_events SET route=?1, title=?2 WHERE event_key=?3",
+                            rusqlite::params![route_json, next_title, key],
+                        )
+                        .is_ok()
+                    {
+                        updated += 1;
+                    }
+                }
+            }
+        }
+        Ok(updated)
     }
 }

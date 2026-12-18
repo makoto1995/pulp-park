@@ -32,7 +32,10 @@ internal class ManualSiteReader {
         private set
 
     private fun originKey(url: String): String? = runCatching {
-        verificationHost(url)?.let { "https://$it" }
+        val uri = URI(url)
+        val scheme = uri.scheme?.lowercase() ?: return null
+        val host = uri.host?.lowercase() ?: return null
+        "$scheme://$host"
     }.getOrNull()
 
     suspend fun read(context: Context, proxy: String, load: (SourceService, Request) -> BrowseResult): String {
@@ -69,7 +72,7 @@ internal class ManualSiteReader {
             result?.content?.let { return it }
             val page = checkNotNull(result?.confirmation)
             if (!interactive) throw SourceFailure.ConfirmationRequired()
-            val origin = originKey(page.url())?.let { "${page.confirmationPartition()}:$it" }
+            val origin = originKey(page.url())
             val decision = queue.withLock {
                 if (origin != null) {
                     val verifiedAt = verifiedAtByOrigin[origin]
@@ -198,8 +201,6 @@ internal fun ManualSitePage(address: String, prefs: ReaderPreferences, action: S
     var web by remember { mutableStateOf<WebView?>(null) }
     var session by remember { mutableStateOf<SiteDocumentSession?>(null) }
     var committing by remember { mutableStateOf(false) }
-    var generation by remember { mutableLongStateOf(0L) }
-    var pending by remember { mutableStateOf(false) }
     fun allowed(raw: String): Boolean = try {
         val uri = URI(raw)
         uri.scheme.equals("https", true) && uri.host.equals(host, true) &&
@@ -246,47 +247,17 @@ internal fun ManualSitePage(address: String, prefs: ReaderPreferences, action: S
         val grant = session ?: return
         val sameSite = view.url?.takeIf(::allowed) ?: return
         if (!loaded || failure || committing || confirmation?.canReadAgain() == false || !grant.active()) return
-        val document = generation
-        fun current() = web === view && session === grant && generation == document && loaded && !failure &&
-            view.url == sameSite && grant.active()
         committing = true
-        pending = false
         scope.launch {
             try {
-                val script = grant.verificationReadyScript()
-                val deadline = android.os.SystemClock.elapsedRealtime() + 4000
-                var stable = false
-                var cookieInfo: List<String>
-                while (true) {
-                    if (stable) delay(500)
-                    if (!current()) return@launch
-                    val ready = withTimeoutOrNull(3000) {
-                        suspendCancellableCoroutine<Boolean> { result ->
-                            view.evaluateJavascript(script) { if (result.isActive) result.resume(it == "true") }
-                        }
-                    }
-                    if (ready != true || !current()) {
-                        pending = current()
-                        return@launch
-                    }
-                    cookieInfo = view.siteSessionCookies(sameSite)
-                    val available = grant.verificationCookiesReady(sameSite, cookieInfo)
-                    if (!current()) return@launch
-                    if (android.os.SystemClock.elapsedRealtime() >= deadline) {
-                        pending = true
-                        return@launch
-                    }
-                    if (available && stable) break
-                    stable = available
-                    if (!stable) delay(200)
-                }
+                val cookieInfo = view.siteSessionCookies(sameSite)
                 val userAgent = view.settings.userAgentString
-                if (current()) {
+                if (loaded && view.url == sameSite) {
                     withContext(Dispatchers.IO) { grant.finishVerification(sameSite, cookieInfo, userAgent) }
-                    if (current()) finish()
+                    finish()
                 }
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { pending = current() }
+            catch (_: Exception) { failure = true }
             finally { committing = false }
         }
     }
@@ -329,8 +300,6 @@ internal fun ManualSitePage(address: String, prefs: ReaderPreferences, action: S
                                     else WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(byteArrayOf()))
                                 }
                                 override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
-                                    generation++
-                                    pending = false
                                     loaded = false
                                     if (!allowed(url)) { view.stopLoading(); failure = true }
                                 }
@@ -360,7 +329,6 @@ internal fun ManualSitePage(address: String, prefs: ReaderPreferences, action: S
                     view.destroy()
                     profile?.let { PlayerProfiles.release(it, context.applicationContext) }
                 }, modifier = Modifier.fillMaxWidth().weight(1f))
-                if (pending) Text(prefs.tr("站点验证暂未完成"))
                 Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     TextButton(enabled = !committing, onClick = cancel) { Text(prefs.tr("取消")) }
                     Button(enabled = loaded && !failure && !committing, onClick = ::confirm) { Text(prefs.tr(action)) }

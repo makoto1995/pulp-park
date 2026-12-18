@@ -31,10 +31,7 @@ import kotlinx.coroutines.sync.withPermit
 import org.json.JSONArray
 import org.json.JSONObject
 import uniffi.park_ffi.BrowseMethod
-import uniffi.park_ffi.BrowseResult
-import uniffi.park_ffi.Request
 import uniffi.park_ffi.SearchDictionary
-import uniffi.park_ffi.SourceService
 import java.io.File
 
 internal data class SuggestionSite(val key: String, val name: String)
@@ -139,7 +136,6 @@ internal object Dictionaries {
 internal fun SearchField(
     value: TextFieldValue, change: (TextFieldValue) -> Unit, sites: List<SuggestionSite>,
     prefs: ReaderPreferences, showSource: Boolean, focusOnEntry: FocusRequester?=null,
-    reader: ManualSiteReader? = null,
     label: String = "搜索", translatedHint: String? = null,
     multilingualSearch: ((List<String>) -> Unit)? = null,
     submit: (String, String?) -> Unit,
@@ -160,21 +156,18 @@ internal fun SearchField(
         for (site in sites) launch {
             try {
                 val found = concurrent.withPermit {
-                    suspend fun readSuggestions(load: (SourceService, Request) -> BrowseResult): String {
-                        return if (reader != null) reader.read(context, prefs.proxy, load)
-                        else sourceCall(context, prefs.proxy) { service, request -> load(service, request) }.content.orEmpty()
-                    }
-                    val raw = readSuggestions { service, request ->
+                    sourceCall(context, prefs.proxy) { service, request ->
                         val dictionary = Dictionaries.suggestions(context, site.key, prefs.copy.locale(), keyword)
                         val args = JSONArray().put(keyword).put(JSONObject().put("dictionary", dictionary))
-                        service.browse(site.key, BrowseMethod.SEARCH_SUGGESTIONS, args.toString(), request)
+                        val response = service.browse(site.key, BrowseMethod.SEARCH_SUGGESTIONS, args.toString(), request)
+                        response.confirmation?.close()
+                        response.content?.let { JSONArray(it).objects() }.orEmpty().mapNotNull { row ->
+                            val word = (row.opt("keyword") as? String)?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+                            val subtitle = listOf(if (showSource) site.name else "", row.optString("subtitle"))
+                                .filter(String::isNotBlank).joinToString(" · ")
+                            Suggestion(site.key, word, row.optString("label", word), subtitle)
+                        }.distinctBy { it.keyword }.take(20)
                     }
-                    JSONArray(raw).objects().mapNotNull { row ->
-                        val word = (row.opt("keyword") as? String)?.takeIf(String::isNotBlank) ?: return@mapNotNull null
-                        val subtitle = listOf(if (showSource) site.name else "", row.optString("subtitle"))
-                            .filter(String::isNotBlank).joinToString(" · ")
-                        Suggestion(site.key, word, row.optString("label", word), subtitle)
-                    }.distinctBy { it.keyword }.take(20)
                 }
                 ensureActive()
                 results[site.key] = found

@@ -164,7 +164,7 @@ export class BrowseSession {
     this.touched = Date.now();
     if (this.request || !this.visibleShelves || (!manual && (this.snapshot.error || this.snapshot.paused))) return;
     if (!more && !manual && this.snapshot.pages.length && Date.now() - this.written < lifetime) return;
-    const cursor = more ? this.snapshot.pages.at(-1)?.page.nextCursor : undefined;
+    const cursor = more ? this.snapshot.pages.at(-1)?.page?.nextCursor : undefined;
     if (more && (!cursor || this.snapshot.preview)) return;
     if (manual) this.empty = 0;
     const generation = ++this.generation, request = this.request = new AbortController();
@@ -190,7 +190,7 @@ export class BrowseSession {
         this.empty = 0;
       }
       if (cursor) this.cursors.add(cursor);
-      const repeated = page.page.nextCursor && this.cursors.has(page.page.nextCursor);
+      const repeated = page.page?.nextCursor && this.cursors.has(page.page.nextCursor);
       if (repeated) {
         this.failedMore = false;
         this.update({...this.snapshot,loading:false,loadingMore:false,error:new Error(t('分页链接重复，请重试重新加载。'))});
@@ -206,7 +206,7 @@ export class BrowseSession {
         if (preview.items.length) writePersisted({key:this.key,source:this.source,identity:this.key,written:this.written,pages:[preview]},current);
         else removePersisted(this.source);
       }
-      this.update({pages,loading:false,loadingMore:false,paused:!!page.page.nextCursor && this.empty >= 3});
+      this.update({pages,loading:false,loadingMore:false,paused:!!page.page?.nextCursor && this.empty >= 3});
     } catch (error) {
       if (!current()) return;
       const denied = error instanceof ApiError && ([401,403,404,423].includes(error.status) || ['AUTH','LOGIN_REQUIRED','NOT_FOUND'].includes(error.code ?? ''));

@@ -58,7 +58,10 @@ export class ApiError extends Error {
     super(message);
     this.name = 'ApiError';
     this.status = status;
-    Object.assign(this, shape);
+    if (shape) {
+      const { message: _ignoredMessage, ...rest } = shape as ApiErrorShape & { message?: unknown };
+      Object.assign(this, rest);
+    }
   }
 }
 
@@ -159,6 +162,8 @@ export type WebPlayer = {
   controlUrl: string;
   statusUrl: string;
   expiresAt: number;
+  windowMode?: 'native' | 'remote';
+  url?: string;
 };
 export type WebPlayerStatus = {
   paused: boolean;
@@ -169,9 +174,12 @@ export type WebPlayerStatus = {
   hasAudio: boolean;
   state: 'ready' | 'loading' | 'verification_required' | 'failed' | 'closed';
   viewport: { width: number; height: number };
+  windowMode?: 'native' | 'remote';
+  url?: string;
+  title?: string;
 };
 export type WebPlayerControl = {
-  action: 'play' | 'pause' | 'seek' | 'rate' | 'click' | 'move' | 'key' | 'close';
+  action: 'play' | 'pause' | 'seek' | 'rate' | 'click' | 'move' | 'key' | 'close' | 'focus';
   position?: number;
   rate?: number;
   x?: number;
@@ -443,6 +451,8 @@ export function requestErrorMessage(code?: string) {
       return t('无法解析服务器响应。');
     case 'INTERNAL_ERROR':
       return t('服务器内部错误。');
+    case 'BROWSER_UNAVAILABLE':
+      return t('未找到可用的 Chrome、Edge 或 Chromium 浏览器，请安装浏览器或在 .env 中设置 PLAYWRIGHT_EXECUTABLE_PATH。');
     case 'TIMEOUT':
       return t('请求超时，请重试。');
     case 'CANCELLED':
@@ -461,11 +471,6 @@ export function requestErrorMessage(code?: string) {
     case 'VERIFICATION_EXPIRED':
       return t('验证请求已过期，请重新加载内容。');
     case 'BLOCKED':
-      return t('请求被拦截，请检查实例的网络设置和站点访问限制。');
-    case 'ORIGIN_FORBIDDEN':
-      return t('访问地址与实例配置不符，请检查访问地址和反向代理设置。');
-    case 'CSRF_INVALID':
-      return t('会话验证失败，请刷新页面后重试。');
     case 'FORBIDDEN':
     case 'PERMISSION_DENIED':
       return t('当前没有访问此内容的权限。');

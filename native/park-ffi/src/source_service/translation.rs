@@ -43,17 +43,69 @@ impl TranslationState {
     }
 }
 
-// Preserve the original 12-second budget across both Google endpoints.
-// Never replay a denied, rate-limited, cancelled or TLS-failed request.
+const TRANSLATION_UA: &str =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct TranslationEndpoint {
+    host: &'static str,
+    path: &'static str,
+    client: &'static str,
+    include_dt: bool,
+}
+
+const TRANSLATION_ENDPOINTS: &[TranslationEndpoint] = &[
+    TranslationEndpoint {
+        host: "translate.googleapis.com",
+        path: "/translate_a/single",
+        client: "dict-chrome-ex",
+        include_dt: true,
+    },
+    TranslationEndpoint {
+        host: "clients5.google.com",
+        path: "/translate_a/t",
+        client: "dict-chrome-ex",
+        include_dt: false,
+    },
+    TranslationEndpoint {
+        host: "translate.google.com",
+        path: "/translate_a/single",
+        client: "dict-chrome-ex",
+        include_dt: true,
+    },
+    TranslationEndpoint {
+        host: "translate.googleapis.com",
+        path: "/translate_a/single",
+        client: "gtx",
+        include_dt: true,
+    },
+];
+
+fn normalize_translation_target(raw: &str) -> String {
+    match raw.trim() {
+        "zh-Hans" | "zh_CN" | "zh-cn" => "zh-CN".to_owned(),
+        "zh-Hant" | "zh_TW" | "zh-tw" => "zh-TW".to_owned(),
+        other => other.to_owned(),
+    }
+}
+
+// Preserve the original 12-second budget across translation endpoints.
+// If an endpoint hits 429 or transient 5xx/network errors, fall back to the next endpoint.
+// Never replay a cancelled, blocked, or TLS-failed request.
 fn translation_response(
-    mut send: impl FnMut(&str, Duration) -> std::result::Result<park_net::Response, park_net::Error>,
+    mut send: impl FnMut(TranslationEndpoint, Duration) -> std::result::Result<park_net::Response, park_net::Error>,
 ) -> Result<park_net::Response> {
     let deadline = Instant::now() + Duration::from_secs(12);
-    for host in ["translate.googleapis.com", "translate.google.com"] {
+    let mut last_rate_limited: Option<park_net::Response> = None;
+    for &endpoint in TRANSLATION_ENDPOINTS {
         let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
-            return Err(SourceFailure::Timeout);
+            return last_rate_limited.map(Ok).unwrap_or(Err(SourceFailure::Timeout));
         };
-        match send(host, remaining) {
+        match send(endpoint, remaining) {
+            Ok(reply) if reply.status.as_u16() == 429 => {
+                last_rate_limited = Some(reply);
+                continue;
+            }
             Ok(reply) if matches!(reply.status.as_u16(), 500 | 502 | 503 | 504) => continue,
             Ok(reply) => return Ok(reply),
             Err(park_net::Error::Dns | park_net::Error::Connection | park_net::Error::Timeout) => {
@@ -62,6 +114,9 @@ fn translation_response(
             Err(park_net::Error::Cancelled) => return Err(SourceFailure::Cancelled),
             Err(_) => return Err(SourceFailure::Unavailable),
         }
+    }
+    if let Some(reply) = last_rate_limited {
+        return Ok(reply);
     }
     Err(SourceFailure::Unavailable)
 }
@@ -72,8 +127,19 @@ fn translation_text(bytes: &[u8]) -> Result<String> {
     let body: Value = serde_json::from_slice(bytes).map_err(|_| SourceFailure::Unavailable)?;
     let mut text = String::new();
     if let Some(rows) = body[0].as_array() {
-        for row in rows {
-            if let Some(part) = row[0].as_str() {
+        // Handle both translate_a/single ([[["trans","orig",...]]]) and translate_a/t ([["trans","en"]])
+        if rows.iter().all(|row| row.is_array()) {
+            for row in rows {
+                if let Some(part) = row[0].as_str() {
+                    text.push_str(part);
+                }
+            }
+        } else if let Some(part) = rows.first().and_then(Value::as_str) {
+            text.push_str(part);
+        }
+    } else if let Some(arr) = body.as_array() {
+        for item in arr {
+            if let Some(part) = item.as_str() {
                 text.push_str(part);
             }
         }
@@ -99,6 +165,7 @@ impl SourceService {
         target: String,
         request: Arc<Request>,
     ) -> Result<String> {
+        let target = normalize_translation_target(&target);
         if text.trim().is_empty()
             || text.encode_utf16().count() > 1000
             || !park_domain::settings::valid("translateTargets", &json!([target]))
@@ -138,24 +205,30 @@ impl SourceService {
             .sessions
             .partition("_translation", Purpose::Translation)
             .map_err(|_| SourceFailure::Storage)?;
-        let response = translation_response(|host, remaining| {
-            let mut url = Url::parse(&format!("https://{host}/translate_a/single")).unwrap();
-            url.query_pairs_mut().extend_pairs([
-                ("client", "gtx"),
-                ("sl", "auto"),
-                ("tl", target),
-                ("dt", "t"),
-                ("q", text),
-            ]);
+        let response = translation_response(|endpoint, remaining| {
+            let mut url =
+                Url::parse(&format!("https://{}{}", endpoint.host, endpoint.path)).unwrap();
+            {
+                let mut pairs = url.query_pairs_mut();
+                pairs.extend_pairs([
+                    ("client", endpoint.client),
+                    ("sl", "auto"),
+                    ("tl", target.as_str()),
+                ]);
+                if endpoint.include_dt {
+                    pairs.append_pair("dt", "t");
+                }
+                pairs.append_pair("q", text.as_str());
+            }
             self.routes.runtime.block_on(self.routes.transport.execute(
                 &session,
-                &[host.to_owned()],
+                &[endpoint.host.to_owned()],
                 park_net::Request {
                     url,
                     method: "GET".parse().unwrap(),
                     headers: {
                         let mut headers = http::HeaderMap::new();
-                        headers.insert(USER_AGENT, HeaderValue::from_static("HentaiPark"));
+                        headers.insert(USER_AGENT, HeaderValue::from_static(TRANSLATION_UA));
                         headers.insert(
                             ACCEPT,
                             HeaderValue::from_static("application/json,text/plain,*/*"),
@@ -180,8 +253,8 @@ impl SourceService {
                 .get("retry-after")
                 .and_then(|header| header.to_str().ok())
                 .and_then(|text| text.trim().parse::<u64>().ok())
-                .unwrap_or(30)
-                .clamp(30, 86_400);
+                .unwrap_or(15)
+                .clamp(15, 120);
             let mut cache = state()?;
             let deadline = Instant::now() + Duration::from_secs(wait);
             cache.limited_until = Some(
@@ -223,6 +296,8 @@ mod tests {
     fn translation_parses_google_sentences_and_rejects_error_pages() {
         let array = br#"[[["Good ","a"],[null,null],["morning","b"]]]"#;
         assert_eq!(translation_text(array).unwrap(), "Good morning");
+        let clients5 = br#"[["\u5d29\u574f:\u661f\u8f68","en"]]"#;
+        assert_eq!(translation_text(clients5).unwrap(), "崩坏:星轨");
         let object = b"\xef\xbb\xbf)]}'\n{\"sentences\":[{\"trans\":\"Hi\"},{\"trans\":\"!\"}]}";
         assert_eq!(translation_text(object).unwrap(), "Hi!");
         for invalid in ["", "[]", "{}", "<html>error</html>", "[[[null]]]"] {
@@ -231,8 +306,8 @@ mod tests {
     }
 
     #[test]
-    fn translation_retries_transient_errors_only() {
-        for status in [403, 429, 400, 301] {
+    fn translation_retries_transient_errors_and_rate_limit_fallback() {
+        for status in [403, 400, 301] {
             let mut calls = 0;
             let result = translation_response(|_, _| {
                 calls += 1;
@@ -242,6 +317,19 @@ mod tests {
             assert_eq!(result.status.as_u16(), status);
             assert_eq!(calls, 1);
         }
+        // 429 falls back across alternate endpoints before reporting 429.
+        let mut calls = 0;
+        let result = translation_response(|_, _| {
+            calls += 1;
+            if calls == 1 {
+                Ok(reply(429))
+            } else {
+                Ok(reply(200))
+            }
+        })
+        .unwrap();
+        assert_eq!(result.status.as_u16(), 200);
+        assert_eq!(calls, 2);
         for error in [
             park_net::Error::Tls,
             park_net::Error::Blocked,

@@ -3,7 +3,7 @@ import { AdaptiveSheet } from '@hentai-park/design-system';
 import { workIdentityKey } from '@hentai-park/domain-model';
 import type { ApiWork } from '../api.js';
 import { CategoryCatalog, SourceNames, hrefFor, navigateClick } from '../app/app-context.js';
-import { MediaPlaceholderIcon, computeBatchAspect, mediaLabels, workCoverAspect } from '../browse-ui.js';
+import { MediaPlaceholderIcon, computeBatchAspect, workCoverAspect } from '../browse-ui.js';
 import { FavoriteButton } from './favorite-button.js';
 import { CategoryEditor } from '../collection-controls.js';
 import { CoverImage } from '../cover-image.js';
@@ -14,13 +14,12 @@ import { PreferenceSettingsContext } from '../preferences.js';
 import { DiscoveryTitle } from '../discovery-translation.js';
 import { HistoryCardActions } from './history-card-actions.js';
 
-function formatCompactMeta(work: ApiWork): string {
-  const parts: string[] = [];
-  if (typeof work.pages === 'number' && work.pages > 0) parts.push(`${work.pages}P`);
-  if (work.duration !== undefined && String(work.duration).trim()) parts.push(String(work.duration));
-  if (work.rating !== undefined && work.rating !== null) parts.push(`★ ${work.rating}`);
-  if (work.badge) parts.push(work.badge);
-  return parts.slice(0, 2).join(' · ');
+function formatCornerMetric(work: ApiWork): string {
+  if (work.duration !== undefined && String(work.duration).trim()) return String(work.duration).trim();
+  if (typeof work.pages === 'number' && work.pages > 0) return `${work.pages}P`;
+  if (work.badge) return work.badge;
+  if (work.rating !== undefined && work.rating !== null) return `★ ${work.rating}`;
+  return '';
 }
 
 export const WorkCard = memo(function WorkCard({
@@ -81,18 +80,21 @@ export const WorkCard = memo(function WorkCard({
     authorText || work.subtitle || work.workCode || '',
   ]
     .filter(Boolean)
+    .slice(0, 2)
     .join(' · ');
-  const scrimMeta = progressLabel ?? formatCompactMeta(work);
+  const cornerBadge = progressLabel ?? formatCornerMetric(work) ?? (work.capabilities.metadataOnly ? t('资料') : '');
 
   const isFavorite = collection?.favorite === true && prefs.showFavoriteBadge !== false && !isLive;
   const hasUnread = !isLive && prefs.badgeUnread !== false && Number(work.unreadCount) > 0;
   const hasDownloaded = !isLive && prefs.badgeDownloaded !== false && work.downloaded === true;
   const hasTopBadges = isLive || isFavorite || hasUnread || hasDownloaded;
 
+  // Keep normal browse gallery covers free of overlaid progress bars (matching Android ParkKit);
+  // render progress bars only when explicitly requested (e.g., Continue Reading / History).
   const computedProgress = (() => {
     if (isLive || incognito === true) return undefined;
     if (typeof progressRatio === 'number' && Number.isFinite(progressRatio)) return Math.max(0, Math.min(1, progressRatio));
-    if (!progressState) return undefined;
+    if (!compact || !progressState) return undefined;
     if (typeof progressState.page === 'number' && typeof progressState.pageCount === 'number' && progressState.pageCount > 0) {
       return Math.max(0, Math.min(1, (progressState.page + 1) / progressState.pageCount));
     }
@@ -169,10 +171,9 @@ export const WorkCard = memo(function WorkCard({
               {hasDownloaded && !hasUnread ? <span className="browse-badge">{t('已下载')}</span> : null}
             </div>
           ) : null}
-          {!isLive ? (
-            <div className="browse-cover-bottom-scrim">
-              <span>{t(work.capabilities.metadataOnly ? '资料' : mediaLabels[work.mediaKind] ?? work.mediaKind)}</span>
-              {scrimMeta ? <span>{scrimMeta}</span> : null}
+          {!isLive && cornerBadge ? (
+            <div className="browse-cover-bottom-corner">
+              <span className="browse-badge browse-badge-corner">{cornerBadge}</span>
             </div>
           ) : null}
         </a>

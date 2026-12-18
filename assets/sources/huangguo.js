@@ -15,7 +15,7 @@ Park.register({
   },
   key: 'huangguo',
   name: '黄果短剧',
-  version: '0.0.16', minAppVersion: '0.13.6',
+  version: '0.0.17', minAppVersion: '0.13.6',
   type: 'video',
   category: 'aiDrama',
   color: '#F2AD24',
@@ -28,6 +28,11 @@ Park.register({
   imageHeaders: { Referer: 'https://huangguoai.com/' },
   imageDecrypt: {
     type: 'aes-cbc', key: 'f5d965df75336270', iv: '97b60394abc2fbe1'
+  },
+  imageFallbackHosts: {
+    'new.hfdqcn.cn': ['image.hfdqcn.cn', 'new2.hfdqcn.cn', 'pic.hfdqcn.cn'],
+    'pic.hfdqcn.cn': ['new.hfdqcn.cn', 'image.hfdqcn.cn'],
+    'new2.hfdqcn.cn': ['new.hfdqcn.cn', 'image.hfdqcn.cn'],
   },
   network: { mode: 'native' },
   media: {mode: 'native', scope: 'session', origin: 'https://huangguoai.com',
@@ -75,6 +80,25 @@ Park.register({
     } catch (_) {
       return '';
     }
+  },
+
+  coverUrl(value) {
+    const href = this.absolute(value);
+    if (!href) return '';
+    try {
+      const url = new URL(href);
+      const host = url.hostname.toLowerCase();
+      if (url.protocol === 'https:' && !url.port && !url.username && !url.password &&
+          (host === 'pic.hfdqcn.cn' || host === 'new2.hfdqcn.cn' || host === 'new.hfdqcn.cn' || host === 'image.hfdqcn.cn')) {
+        if (/\.(jpe?g|png|bmp)$/i.test(url.pathname)) {
+          return 'https://new.hfdqcn.cn' + url.pathname + '.webp';
+        }
+        if (host === 'pic.hfdqcn.cn' || host === 'new2.hfdqcn.cn') {
+          return 'https://new.hfdqcn.cn' + url.pathname + url.search;
+        }
+      }
+    } catch (_) {}
+    return href;
   },
 
   cleanText(node) {
@@ -127,7 +151,7 @@ Park.register({
       const height = Number(img.getAttribute('height'));
       const item = {
         id: match[1], title,
-        cover: this.absolute(img.getAttribute('data-src') || img.getAttribute('src')),
+        cover: this.coverUrl(img.getAttribute('data-src') || img.getAttribute('src')),
         coverAspect: width > 0 && height > 0 ? width / height : this.COVER_ASPECT,
         subtitle: this.cleanText(card.querySelector('.hg-drama-card__episode')),
       };
@@ -180,7 +204,7 @@ Park.register({
       throw Park.error('PARSE', '黄果短剧列表解析失败');
     }
     const items = data.items.filter(it => it && /^\d+$/.test(String(it.id)) && it.title).map(it => ({
-      id: String(it.id), title: String(it.title), cover: this.absolute(it.cover),
+      id: String(it.id), title: String(it.title), cover: this.coverUrl(it.cover),
       coverAspect: this.COVER_ASPECT,
       duration: typeof it.duration === 'string' ? it.duration : '',
       rating: Number(it.score) || null,
@@ -270,7 +294,8 @@ Park.register({
       const id = String(row?.id || ''), body = Park.comments.text(String(row?.content || row?.text || ''));
       if (!/^[1-9]\d*$/.test(id) || !body.length) return null;
       const replies = (Array.isArray(row.reply_list) ? row.reply_list : []).map(child => map(child, id)).filter(Boolean);
-      return {id, parentId: parentId || undefined, author: {name: String(row.nickname || ''), avatar: Park.comments.url(row.avatar, this.BASE)},
+      const avatar = Park.comments.url(row.avatar, this.BASE);
+      return {id, parentId: parentId || undefined, author: {name: String(row.nickname || ''), avatar: avatar ? this.coverUrl(avatar) : avatar},
         body, date: row.created_at || row.time || undefined, likes: Number(row.like_count) || 0, replyCount: Number(row.reply_count) || replies.length, replies, repliesAvailable: !parentId};
     };
     const seen = new Set(previous), items = [];
@@ -289,7 +314,7 @@ Park.register({
     const tags = [...new Set(names.filter(name => typeof name === 'string' && name.trim()))].map(name => ({ name, keyword: name }));
     return {
       id, title: data.title, url,
-      cover: this.absolute(data.coverSrc || data.posterSrc), coverAspect: this.COVER_ASPECT,
+      cover: this.coverUrl(data.coverSrc || data.posterSrc), coverAspect: this.COVER_ASPECT,
       authors: data.author ? [String(data.author)] : [],
       description: typeof data.description === 'string' ? data.description : '',
       views: Park.utils.parseCount(data.views || ''),
@@ -323,7 +348,12 @@ Park.register({
       headers['x-cdn-auth'] = data.cdn.authValue;
       headers['x-cdn-app'] = String(data.cdn.app);
     }
-    return [{quality: 0, label: '原画', url: target.href, headers, preferred: true, format: 'hls', fallbackHosts: {'mts.hhjd.mobi': ['ts.zhixunkeji.xyz', 'tx.doudou520.online']}}];
+    return [{quality: 0, label: '原画', url: target.href, headers, preferred: true, format: 'hls', fallbackHosts: {
+      'mts.hhjd.mobi': ['ts.zhixunkeji.xyz', 'tx.doudou520.online'],
+      'tp1.hfdqcn.cn': ['tp5.hfdqcn.cn', 'tp4.hfdqcn.cn', 'tp3.hfdqcn.cn'],
+      'tp2.hfdqcn.cn': ['tp5.hfdqcn.cn', 'tp4.hfdqcn.cn', 'tp3.hfdqcn.cn'],
+      'tp3.hfdqcn.cn': ['tp5.hfdqcn.cn', 'tp4.hfdqcn.cn', 'tp1.hfdqcn.cn', 'tp2.hfdqcn.cn'],
+    }}];
   },
 });
 

@@ -27,7 +27,7 @@ export default function ShortVideoPage({ source, manifest, navigate, renderReade
   };
   const previous = index > 0 ? href(items[index-1]!.workId) : undefined;
   const next = index >= 0 && index + 1 < items.length ? href(items[index+1]!.workId) : undefined;
-  const nextCursor = page?.page.nextCursor;
+  const nextCursor = page?.page?.nextCursor;
   const nextPage = () => { if (nextCursor) { trail.current.push({cursor,work:items.at(-1)?.workId}); navigate(href(undefined,nextCursor)); } };
   const previousPage = () => { const previous = trail.current.pop(); if (previous) navigate(href(previous.work,previous.cursor ?? null)); };
   const step = (direction: number) => { if (listLoading || list.error) return; if (direction < 0) { if (previous) navigate(previous); else previousPage(); } else if (next) navigate(next); else nextPage(); };

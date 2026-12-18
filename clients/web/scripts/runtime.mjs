@@ -1,6 +1,7 @@
 import { isApplicationRoute } from './web-routes.mjs';
 import { loadWebAssets } from './web-assets.mjs';
 import { pluginAppVersion } from './shared-assets.mjs';
+import { detectWindowsSystemProxy, redactProxyForDisplay, resolveLocalProxy } from './windows-proxy.mjs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve, join, relative, isAbsolute, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -40,14 +41,27 @@ export async function createRuntime(config = {}) {
 
   configureFakeIpAllowed(mode === 'local' || process.env.WEB_ALLOW_FAKE_IP === 'true');
 
-  const envProxy =
-    process.env.WEB_HTTP_PROXY ??
-    (mode === 'local'
-      ? (process.env.HTTPS_PROXY ?? process.env.HTTP_PROXY ?? process.env.https_proxy ?? process.env.http_proxy)
-      : undefined);
-  configureHttpProxy(envProxy, {
-    allowLocal: mode === 'local' || process.env.WEB_HTTP_PROXY_ALLOW_LOCAL === 'true',
-  });
+  const allowLocalProxy = mode === 'local' || process.env.WEB_HTTP_PROXY_ALLOW_LOCAL === 'true';
+  let autoDetectSystemProxy = false;
+  let activeProxy;
+  if (mode === 'local') {
+    const resolvedProxy = await resolveLocalProxy(process.env, config.detectSystemProxy);
+    activeProxy = resolvedProxy.proxy;
+    autoDetectSystemProxy = resolvedProxy.autoDetect;
+    configureHttpProxy(activeProxy, { allowLocal: allowLocalProxy });
+    if (config.quietProxyLog !== true) {
+      if (resolvedProxy.source === 'windows-system' && activeProxy) {
+        console.log(`Using Windows system HTTP proxy: ${redactProxyForDisplay(activeProxy)}`);
+      } else if (resolvedProxy.source === 'env' && activeProxy) {
+        console.log(`Using configured HTTP proxy: ${redactProxyForDisplay(activeProxy)}`);
+      } else if (resolvedProxy.pacOnly) {
+        console.log('Windows PAC auto-proxy detected (not applied automatically); set WEB_HTTP_PROXY in .env if needed.');
+      }
+    }
+  } else {
+    activeProxy = process.env.WEB_HTTP_PROXY;
+    configureHttpProxy(activeProxy, { allowLocal: allowLocalProxy });
+  }
 
   const hostAddress = config.host ?? process.env.HOST ?? (mode === 'local' ? '127.0.0.1' : '');
   if (!hostAddress || (mode === 'local' && !['127.0.0.1', 'localhost', '::1'].includes(hostAddress))) {
@@ -265,6 +279,47 @@ export async function createRuntime(config = {}) {
         unsupportedSources,
       }),
     });
+
+    if (autoDetectSystemProxy) {
+      const refreshIntervalMs = Math.max(0, Number(config.systemProxyRefreshMs ?? 5000));
+      let lastProxyCheckAt = Date.now();
+      let pendingProxyRefresh;
+      const refreshWindowsProxy = async () => {
+        if (disposed) return;
+        const now = Date.now();
+        if (now - lastProxyCheckAt < refreshIntervalMs) return;
+        pendingProxyRefresh ??= (config.detectSystemProxy ?? detectWindowsSystemProxy)()
+          .then((detected) => {
+            if (disposed) return;
+            const nextProxy = detected?.proxy;
+            if (nextProxy === activeProxy) return;
+            try {
+              configureHttpProxy(nextProxy, { allowLocal: allowLocalProxy });
+              activeProxy = nextProxy;
+              if (config.quietProxyLog !== true) {
+                console.log(
+                  nextProxy
+                    ? `Windows system HTTP proxy updated: ${redactProxyForDisplay(nextProxy)}`
+                    : 'Windows system HTTP proxy disabled; switched to direct connection.',
+                );
+              }
+            } catch {
+              // Preserve the previous proxy configuration if the system value cannot be parsed.
+            }
+          })
+          .catch(() => {})
+          .finally(() => {
+            lastProxyCheckAt = Date.now();
+            pendingProxyRefresh = undefined;
+          });
+        await pendingProxyRefresh;
+      };
+      app.addHook('onRequest', async (request) => {
+        if (request.url.startsWith('/api/')) {
+          await refreshWindowsProxy();
+        }
+      });
+    }
 
     const webRoot = join(root, 'apps/web/dist');
     const webAssets = await loadWebAssets(webRoot);

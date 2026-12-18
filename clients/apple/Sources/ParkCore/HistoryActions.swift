@@ -156,11 +156,10 @@ extension ProgressSession {
         public let name: String
     }
 
-    public func siteFavoriteFolders(_ library: SourceLibrary, site: InstalledSite,
-                                    confirmation: ManualRead? = nil) async throws -> [SiteFolder] {
+    public func siteFavoriteFolders(_ library: SourceLibrary, site: InstalledSite) async throws -> [SiteFolder] {
         guard site.favoriteFolders else { return [] }
         let raw = try await siteRead(library, site: site.key, method: .favoriteFolders,
-                                     arguments: "[]", confirmation: confirmation)
+                                     arguments: "[]", confirmation: nil)
         let folders = try JSONDecoder().decode([SiteFolder].self, from: Data(raw.utf8))
         var seen = Set<String>()
         guard folders.allSatisfy({
@@ -171,15 +170,14 @@ extension ProgressSession {
     }
 
     public func siteFavorites(_ library: SourceLibrary, site: InstalledSite,
-                              folder: String?, page: Int, cursor: String?,
-                              confirmation: ManualRead? = nil) async throws -> SiteWorkPage {
+                              folder: String?, page: Int, cursor: String?) async throws -> SiteWorkPage {
         guard site.favorites else { throw SourceFailure.Unsupported }
         var options: [String: Any] = ["page": page]
         options["folder"] = folder
         options["cursor"] = cursor
         let arguments = try JSONSerialization.data(withJSONObject: [options])
         let raw = try await siteRead(library, site: site.key, method: .favorites,
-                                     arguments: String(decoding: arguments, as: UTF8.self), confirmation: confirmation)
+                                     arguments: String(decoding: arguments, as: UTF8.self), confirmation: nil)
         return try await decodeSitePage(raw, source: site.key, cursor: cursor, strictCursor: true)
     }
 

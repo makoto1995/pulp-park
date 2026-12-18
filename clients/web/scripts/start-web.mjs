@@ -8,7 +8,10 @@ function fatal() {
 process.once('uncaughtException', fatal);
 process.once('unhandledRejection', fatal);
 
-function startFailed(code) {
+function startFailed(code, error) {
+  if (error) {
+    try { writeSync(2, `${error.stack ?? error.message ?? error}\n`); } catch {}
+  }
   writeSync(2, `event=runtime.startFailed code=${code}\n`);
   process.exitCode = 1;
 }
@@ -44,7 +47,7 @@ async function start() {
   process.on('SIGINT',close);process.on('SIGTERM',close);
   if(process.platform==='win32'&&process.argv.includes('--open-browser')){
     const {spawn}=await import('node:child_process');
-    const opener=spawn('explorer.exe',[address],{stdio:'ignore',windowsHide:true});
+    const opener=spawn(process.env.ComSpec ?? 'cmd.exe',['/d','/s','/c',`start "" "${address}"`],{stdio:'ignore',windowsHide:true});
     opener.on('error',()=>console.error(`Could not open the browser automatically. Open ${address} manually.`));
     opener.unref();
   }
@@ -59,5 +62,5 @@ async function start() {
 try { await start(); }
 catch (error) {
   const code = /^WEB_DATA_KEY_[A-Z_]+$/.test(error?.message) ? error.message : 'INITIALIZATION_FAILURE';
-  startFailed(code);
+  startFailed(code, error);
 }

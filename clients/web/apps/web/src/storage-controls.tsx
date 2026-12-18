@@ -21,7 +21,7 @@ export function StorageControls(){
    do {
     const page=await api.sources({limit:100,cursor:cursor??undefined});
     installed.push(...page.items.filter(site=>site.installed!==false));
-    cursor=page.page.nextCursor;
+    cursor=page.page?.nextCursor ?? null;
    } while(cursor);
    setSites(installed);setChosen('');cookieDialog.current?.showModal();
   } catch {setNotice(t('操作未完成，请重试。'));}

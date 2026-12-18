@@ -17,7 +17,32 @@ import { StorageControls } from './storage-controls.js';
 import { settingsSectionTitles } from './app/app-context.js';
 export { settingsSectionTitles };
 
-const SEED_PRESETS = ['#2f6fae', '#6366f1', '#ec4899', '#10b981', '#f59e0b', '#8b5cf6'];
+const SEED_PRESETS = ['#165dff', '#722ed1', '#00b42a', '#c96442', '#0fc6c2', '#f5319d'];
+
+function SettingsSectionIcon({ name }: { name: string }) {
+  const paths: Record<string, string> = {
+    appearance: 'M12 3a9 9 0 1 0 0 18c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.4 0-1.1.9-2 2-2h2.2A3.8 3.8 0 0 0 21 11.5C21 6.8 17 3 12 3Z',
+    reading: 'M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 0 4 22z M4 5.5V20 M8 7h8 M8 11h6',
+    shortVideo: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z M10 9l5 3-5 3Z',
+    shelf: 'M4 4v16 M9 4v16 M14 4v16 M18 4l3 16',
+    search: 'M10 4a6 6 0 1 0 0 12 6 6 0 0 0 0-12Z M14.5 14.5L20 20',
+    network: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z M3 12h18 M12 3a13 13 0 0 1 0 18 M12 3a13 13 0 0 0 0 18',
+    privacy: 'M12 3l7 3v6c0 4.5-3 7.7-7 9-4-1.3-7-4.5-7-9V6l7-3Z',
+    subscriptions: 'M6 8a6 6 0 1 1 12 0c0 5 2 6.5 2 6.5H4s2-1.5 2-6.5 M10 19a2 2 0 0 0 4 0',
+    filter: 'M4 5h16l-6 7.5V19l-4-2v-4.5L4 5Z',
+    sites: 'M3 4h18v16H3Z M3 9h18 M8 9v11',
+    storage: 'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3v12c0 1.7-3.6 3-8 3s-8-1.3-8-3V6Z M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
+    backup: 'M12 3v11 m-4-4 4 4 4-4 M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2',
+    about: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z M12 11v5 M12 8h.01',
+  };
+  return (
+    <span className="settings-nav-icon" aria-hidden="true">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+        <path d={paths[name] ?? paths.about} />
+      </svg>
+    </span>
+  );
+}
 
 export function SettingsPage({ navigate }: { navigate: (url: string) => void }) {
   const [protectExport, setProtectExport] = useState(true);
@@ -149,7 +174,7 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = 'hentai-park-' + new Date().toISOString().slice(0,10) + '.' + format + (encrypt && format === 'json' ? '.hpenc' : '');
+      link.download = 'pulp-park-' + new Date().toISOString().slice(0,10) + '.' + format + (encrypt && format === 'json' ? '.hpenc' : '');
       setBackupPassword('');
       setRepeatPassword('');
       link.click();
@@ -335,7 +360,7 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
     subscriptions: t(settings.subscriptionsEnabled === false ? '已关闭' : '自动检查'),
     filter: t('屏蔽词'),
     backup: '.parkbak · JSON',
-    about: 'HentaiPark · AGPL-3.0',
+    about: 'PulpPark · AGPL-3.0',
   };
 
   const groups: Array<{ title: string; items: Array<{ key: string; title: string; href: string }> }> = [
@@ -421,33 +446,29 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
 
           <label>
             {t('主题强调色')}
-            <div className="action-row" style={{ margin: 0 }}>
-              {SEED_PRESETS.map((hex) => (
-                <button
-                  key={hex}
-                  type="button"
-                  aria-label={hex}
-                  disabled={busy || external}
-                  onClick={() => void immediateSetting('seedColor', hexToSeedColor(hex))}
-                  style={{
-                    width: 30,
-                    height: 30,
-                    minWidth: 30,
-                    minHeight: 30,
-                    padding: 0,
-                    borderRadius: '50%',
-                    background: hex,
-                    border: seedColorToHex(settings.seedColor as number | string | undefined) === hex.toLowerCase() ? '3px solid var(--browse-text)' : '2px solid transparent',
-                  }}
-                />
-              ))}
+            <div className="seed-swatch-row">
+              {SEED_PRESETS.map((hex) => {
+                const selected = (seedColorToHex(settings.seedColor as number | string | undefined) ?? '#165dff') === hex.toLowerCase();
+                return (
+                  <button
+                    key={hex}
+                    type="button"
+                    className={`seed-swatch ${selected ? 'active' : ''}`}
+                    aria-label={hex}
+                    aria-pressed={selected}
+                    disabled={busy || external}
+                    onClick={() => void immediateSetting('seedColor', hexToSeedColor(hex))}
+                    style={{ background: hex }}
+                  />
+                );
+              })}
               <input
                 type="color"
+                className="seed-swatch-picker"
                 aria-label={t('自定义强调色')}
-                value={seedColorToHex(settings.seedColor as number | string | undefined) ?? '#2f6fae'}
+                value={seedColorToHex(settings.seedColor as number | string | undefined) ?? '#165dff'}
                 disabled={busy || external}
                 onChange={(e) => void immediateSetting('seedColor', hexToSeedColor(e.target.value))}
-                style={{ width: 38, height: 34, padding: 2 }}
               />
             </div>
           </label>
@@ -907,8 +928,14 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
     case 'about':
       content = (
         <section className="settings-panel">
-          <h2>HentaiPark</h2>
-          <p>{t('HentaiPark · 浏览、阅读与管理来自不同站点的内容。')}</p>
+          <h2>PulpPark</h2>
+          <p>{t('PulpPark · 浏览、阅读与管理来自不同站点的内容。')}</p>
+          <p style={{ fontSize: 13, opacity: 0.78, marginTop: -4 }}>
+            Inspired by{' '}
+            <a href="https://github.com/twobirdsfly/Hentai-Park" target="_blank" rel="noreferrer">
+              twobirdsfly/Hentai-Park
+            </a>
+          </p>
           <div className="action-row" style={{ marginBottom: 16 }}>
             <a className="chip" href="/logs" onClick={link}>
               {t('运行与诊断日志')}
@@ -969,23 +996,26 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
               {groups.map((group) => (
                 <section className="settings-index-group" key={group.title}>
                   <h2>{t(group.title)}</h2>
-                  {group.items.map((item) => (
-                    <a
-                      className={'settings-index-link ' + (item.key === active ? 'active' : '')}
-                      aria-current={section && item.key === active ? 'page' : undefined}
-                      key={item.key}
-                      href={item.href}
-                      onClick={link}
-                    >
-                      <span>
-                        <strong>{t(item.title)}</strong>
-                        {summary[item.key] ? <small>{summary[item.key]}</small> : null}
-                      </span>
-                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
-                        <path d="m9 5 7 7-7 7" />
-                      </svg>
-                    </a>
-                  ))}
+                  <div className="settings-index-card">
+                    {group.items.map((item) => (
+                      <a
+                        className={'settings-index-link ' + (item.key === active ? 'active' : '')}
+                        aria-current={section && item.key === active ? 'page' : undefined}
+                        key={item.key}
+                        href={item.href}
+                        onClick={link}
+                      >
+                        <SettingsSectionIcon name={item.key} />
+                        <span className="settings-index-copy">
+                          <strong>{t(item.title)}</strong>
+                          {summary[item.key] ? <small>{summary[item.key]}</small> : null}
+                        </span>
+                        <svg className="settings-index-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                          <path d="m9 5 7 7-7 7" />
+                        </svg>
+                      </a>
+                    ))}
+                  </div>
                 </section>
               ))}
             </aside>

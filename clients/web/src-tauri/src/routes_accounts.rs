@@ -1,0 +1,1285 @@
+use crate::state::{now_ms, random_hex, ApiError, AppState, LoginWindowSession};
+use axum::{
+    extract::{Path, State},
+    http::StatusCode,
+    routing::{delete, get, post},
+    Json, Router,
+};
+use park_ffi::{RecoveryBrowser, Request};
+
+struct NoopRecoveryBrowser;
+impl RecoveryBrowser for NoopRecoveryBrowser {
+    fn set_cookie(&self, _source: String, _url: String, _header: String) -> bool {
+        true
+    }
+    fn flush(&self) -> bool {
+        true
+    }
+}
+use serde_json::{json, Value};
+use std::{collections::HashMap, sync::Arc};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+use url::Url;
+
+pub fn router() -> Router<Arc<AppState>> {
+    Router::new()
+        .route(
+            "/api/v1/sources/{key}/settings",
+            get(get_source_settings).patch(patch_source_settings),
+        )
+        .route("/api/v1/sources/{key}/account", get(get_source_account))
+        .route("/api/v1/sources/{key}/login", post(post_source_login))
+        .route("/api/v1/sources/{key}/logout", post(post_source_logout))
+        .route("/api/v1/sources/{key}/managed", post(post_source_managed))
+        .route("/api/v1/sources/{key}/cookies", delete(delete_source_cookies))
+        .route(
+            "/api/v1/sources/{key}/login-browser",
+            post(start_login_browser),
+        )
+        .route(
+            "/api/v1/sources/{key}/verify-browser",
+            post(start_verify_browser),
+        )
+        .route(
+            "/api/v1/source-logins/{id}",
+            delete(cancel_login_browser),
+        )
+        .route(
+            "/api/v1/source-logins/{id}/status",
+            get(login_browser_status),
+        )
+        .route(
+            "/api/v1/source-logins/{id}/control",
+            post(login_browser_control),
+        )
+        .route(
+            "/api/v1/source-logins/{id}/complete",
+            post(complete_login_browser),
+        )
+        .route(
+            "/api/v1/source-logins/{id}/android-sync",
+            post(android_sync_login_browser),
+        )
+        .route(
+            "/api/v1/source-packages/repository",
+            post(pkg_repository),
+        )
+        .route("/api/v1/source-packages/updates", post(pkg_updates))
+        .route("/api/v1/source-packages/preview", post(pkg_preview))
+        .route("/api/v1/source-packages/install", post(pkg_install))
+}
+
+async fn get_source_settings(
+    State(state): State<Arc<AppState>>,
+    Path(key): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let svc = state.service.clone();
+    let raw = tokio::task::spawn_blocking(move || svc.source_options(key, Request::new()))
+        .await
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    let parsed: Value = serde_json::from_str(&raw).unwrap_or_else(|_| json!({}));
+    let settings = parsed
+        .get("values")
+        .or_else(|| parsed.get("settings"))
+        .cloned()
+        .unwrap_or_else(|| {
+            if parsed.is_object() {
+                parsed.clone()
+            } else {
+                json!({})
+            }
+        });
+    let has_headers = settings
+        .get("siteRequestHeaders")
+        .and_then(Value::as_str)
+        .is_some_and(|s| !s.is_empty());
+    Ok(Json(json!({
+        "settings": settings,
+        "version": 1,
+        "hasRequestHeaders": has_headers,
+        "requestId": state.req_id(),
+    })))
+}
+
+async fn patch_source_settings(
+    State(state): State<Arc<AppState>>,
+    Path(key): Path<String>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    let incoming = body.get("settings").unwrap_or(&body);
+    let Some(map) = incoming.as_object() else {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"));
+    };
+    let entries: Vec<(String, Value)> = map
+        .iter()
+        .filter(|(k, _)| k.as_str() != "requestKey" && k.as_str() != "version")
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    let svc = state.service.clone();
+    let key_c = key.clone();
+    let final_raw = tokio::task::spawn_blocking(move || -> Result<String, ApiError> {
+        let mut last = String::new();
+        for (k, v) in entries {
+            last = svc
+                .set_source_option(key_c.clone(), k, v.to_string(), Request::new())
+                .map_err(ApiError::from)?;
+        }
+        if last.is_empty() {
+            last = svc
+                .source_options(key_c, Request::new())
+                .map_err(ApiError::from)?;
+        }
+        Ok(last)
+    })
+    .await
+    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    let parsed: Value = serde_json::from_str(&final_raw).unwrap_or_else(|_| json!({}));
+    let settings = parsed
+        .get("values")
+        .or_else(|| parsed.get("settings"))
+        .cloned()
+        .unwrap_or(parsed);
+    let has_headers = settings
+        .get("siteRequestHeaders")
+        .and_then(Value::as_str)
+        .is_some_and(|s| !s.is_empty());
+    Ok(Json(json!({
+        "settings": settings,
+        "version": body["version"].as_u64().unwrap_or(1) + 1,
+        "hasRequestHeaders": has_headers,
+        "requestId": state.req_id(),
+    })))
+}
+
+async fn get_source_account(
+    State(state): State<Arc<AppState>>,
+    Path(key): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let svc = state.service.clone();
+    let acc = tokio::task::spawn_blocking(move || svc.site_account(key, Request::new()))
+        .await
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))?;
+    match acc {
+        Ok(a) => Ok(Json(json!({
+            "loggedIn": a.logged_in,
+            "name": if a.name.is_empty() { Value::Null } else { json!(a.name) },
+            "configured": a.configured,
+            "verified": true,
+            "account": {
+                "loggedIn": a.logged_in,
+                "name": if a.name.is_empty() { Value::Null } else { json!(a.name) },
+                "configured": a.configured,
+                "verified": true,
+            },
+            "requestId": state.req_id(),
+        }))),
+        Err(park_ffi::SourceFailure::Unsupported) => Ok(Json(json!({
+            "loggedIn": false,
+            "configured": false,
+            "verified": false,
+            "account": {
+                "loggedIn": false,
+                "configured": false,
+                "verified": false,
+            },
+            "requestId": state.req_id(),
+        }))),
+        Err(e) => Err(ApiError::from(e)),
+    }
+}
+
+async fn post_source_login(
+    State(state): State<Arc<AppState>>,
+    Path(key): Path<String>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    let fields_src = body
+        .get("values")
+        .or_else(|| body.get("credentials"))
+        .or_else(|| body.get("cookies"))
+        .unwrap_or(&body);
+    let mut raw_values = HashMap::new();
+    if let Some(obj) = fields_src.as_object() {
+        for (k, v) in obj {
+            if k == "requestKey" {
+                continue;
+            }
+            if let Some(s) = v.as_str() {
+                let trimmed = s.trim();
+                if !trimmed.is_empty() {
+                    raw_values.insert(k.clone(), trimmed.to_string());
+                }
+            }
+        }
+    }
+    let st = state.clone();
+    let key_c = key.clone();
+    let acc = tokio::task::spawn_blocking(move || -> Result<park_ffi::SiteAccount, ApiError> {
+        let manifest = st.manifest_value(&key_c)?;
+        let declared_keys: Vec<String> = manifest["account"]["fields"]
+            .as_array()
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|f| f["key"].as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        // Filter pasted browser cookies/credentials down to declared account.fields so
+        // extra cookies (e.g. E-Hentai's sk/nw/sl) do not cause park_ffi::sign_in to return Unsupported.
+        let values: HashMap<String, String> = if !declared_keys.is_empty() {
+            raw_values
+                .iter()
+                .filter(|(k, _)| declared_keys.iter().any(|dk| dk == *k))
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect()
+        } else {
+            raw_values.clone()
+        };
+
+        if values.is_empty() {
+            return Err(ApiError::source_error(
+                StatusCode::UNAUTHORIZED,
+                "LOGIN_REQUIRED",
+            ));
+        }
+
+        // Check required fields before calling sign_in so missing cookies produce LOGIN_REQUIRED instead of UNSUPPORTED.
+        if let Some(fields) = manifest["account"]["fields"].as_array() {
+            for field in fields {
+                if field["optional"].as_bool() != Some(true) {
+                    if let Some(fk) = field["key"].as_str() {
+                        if values.get(fk).is_none_or(|v| v.trim().is_empty()) {
+                            return Err(ApiError::source_error(
+                                StatusCode::UNAUTHORIZED,
+                                "LOGIN_REQUIRED",
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+
+        st.service
+            .sign_in(key_c, values, Request::new())
+            .map_err(ApiError::from)
+    })
+    .await
+    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    Ok(Json(json!({
+        "status": "completed",
+        "account": {
+            "loggedIn": acc.logged_in,
+            "name": acc.name,
+            "configured": acc.configured,
+            "verified": true,
+        },
+        "requestId": state.req_id(),
+    })))
+}
+
+async fn post_source_logout(
+    State(state): State<Arc<AppState>>,
+    Path(key): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let svc = state.service.clone();
+    let k = key.clone();
+    tokio::task::spawn_blocking(move || {
+        let _ = svc.sign_out(k.clone(), Request::new());
+        let _ = svc.clear_site_cookies(k, Box::new(NoopRecoveryBrowser), Request::new());
+    })
+    .await
+    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))?;
+    Ok(Json(json!({
+        "loggedIn": false,
+        "requestId": state.req_id(),
+    })))
+}
+
+async fn post_source_managed(
+    State(state): State<Arc<AppState>>,
+    Path(key): Path<String>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    let enabled = body["enabled"].as_bool().unwrap_or(true);
+    let svc = state.service.clone();
+    tokio::task::spawn_blocking(move || svc.set_managed_account(key, enabled, Request::new()))
+        .await
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    Ok(Json(json!({
+        "managed": enabled,
+        "requestId": state.req_id(),
+    })))
+}
+
+async fn delete_source_cookies(
+    State(state): State<Arc<AppState>>,
+    Path(key): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let svc = state.service.clone();
+    let k = key.clone();
+    tokio::task::spawn_blocking(move || {
+        svc.clear_site_cookies(k, Box::new(NoopRecoveryBrowser), Request::new())
+    })
+        .await
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    Ok(Json(json!({
+        "source": key,
+        "status": "cleared",
+        "requestId": state.req_id(),
+    })))
+}
+
+async fn start_login_browser(
+    State(state): State<Arc<AppState>>,
+    Path(key): Path<String>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    open_native_webview_session(state, key, true, body).await
+}
+
+async fn start_verify_browser(
+    State(state): State<Arc<AppState>>,
+    Path(key): Path<String>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    open_native_webview_session(state, key, false, body).await
+}
+
+async fn open_native_webview_session(
+    state: Arc<AppState>,
+    source: String,
+    is_login: bool,
+    body: Value,
+) -> Result<Json<Value>, ApiError> {
+    let verification_id = body["verificationId"].as_str().map(str::to_string);
+    let st = state.clone();
+    let src_c = source.clone();
+
+    let (target_url, doc_session) = tokio::task::spawn_blocking(
+        move || -> Result<(String, Option<Arc<park_ffi::SiteDocumentSession>>), ApiError> {
+            // Check if a stored ManualRead exists for this verificationId
+            if let Some(ref vid) = verification_id {
+                if let Some(manual) = st
+                    .verifications
+                    .lock()
+                    .ok()
+                    .and_then(|mut m| m.remove(vid))
+                {
+                    let url = manual.url();
+                    let sess = manual.session(Request::new()).ok();
+                    return Ok((url, sess));
+                }
+                // Check playback confirmation session
+                if let Some(existing) = st
+                    .login_sessions
+                    .lock()
+                    .ok()
+                    .and_then(|mut m| m.remove(vid))
+                {
+                    return Ok((existing.url, existing.document));
+                }
+            }
+
+            let manifest = st.manifest_value(&src_c)?;
+            let url = if is_login {
+                manifest["account"]["loginUrl"]
+                    .as_str()
+                    .or_else(|| manifest["baseUrl"].as_str())
+                    .map(str::to_string)
+            } else {
+                manifest["baseUrl"]
+                    .as_str()
+                    .or_else(|| manifest["account"]["loginUrl"].as_str())
+                    .map(str::to_string)
+            }
+            .or_else(|| {
+                manifest["domains"]
+                    .as_array()
+                    .and_then(|a| a.first())
+                    .and_then(Value::as_str)
+                    .map(|d| format!("https://{}", d.trim_start_matches("*.")))
+            })
+            .ok_or_else(|| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "UNSUPPORTED"))?;
+
+            let doc = st
+                .service
+                .site_document(src_c, url.clone(), is_login, Request::new())
+                .ok();
+            Ok((url, doc))
+        },
+    )
+    .await
+    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+
+    let parsed_url = Url::parse(&target_url)
+        .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"))?;
+    let login_id = random_hex(16); // exactly 32 hex chars
+    let window_label = format!("site-auth-{}", &login_id[..12]);
+
+    let title = if is_login {
+        format!("PulpPark 登录 · {}", source)
+    } else {
+        format!("PulpPark 站点验证 · {}", source)
+    };
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let app = state
+            .tauri_handle
+            .read()
+            .ok()
+            .and_then(|g| g.clone())
+            .ok_or_else(|| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "BROWSER_UNAVAILABLE"))?;
+
+        let auth_profile_dir = state
+            .cache_dir
+            .join("site-auth-profiles")
+            .join(crate::routes_webview_windows::sanitize_profile_segment(&source));
+        let _ = std::fs::create_dir_all(&auth_profile_dir);
+
+        let mut builder = WebviewWindowBuilder::new(
+            &app,
+            &window_label,
+            WebviewUrl::External(parsed_url),
+        )
+        .title(title)
+        .inner_size(1080.0, 760.0)
+        .center()
+        .resizable(true)
+        .focused(true)
+        .data_directory(auth_profile_dir);
+
+        if let Some(ref doc) = doc_session {
+            if !is_login {
+                if let Some(ua) = doc.user_agent() {
+                    builder = builder.user_agent(&ua);
+                }
+                let doc_nav = doc.clone();
+                builder = builder.on_navigation(move |nav_url| doc_nav.allows(nav_url.to_string()));
+            }
+        }
+
+        if is_login {
+            // Allow OAuth popups (Google / Apple / X / about:blank redirect chains) to open
+            // natively in WebView2 sharing the same isolated profile and window.opener channel.
+            // Without on_new_window, wry defaults to SetHandled(true) which silently drops window.open().
+            builder = builder.on_new_window(|url, _features| {
+                let scheme = url.scheme();
+                if matches!(scheme, "https" | "http" | "about") || url.as_str().is_empty() {
+                    tauri::webview::NewWindowResponse::Allow
+                } else {
+                    tauri::webview::NewWindowResponse::Deny
+                }
+            });
+        }
+
+        builder.build().map_err(|e| {
+            ApiError::with_message(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "BROWSER_UNAVAILABLE",
+                format!("无法打开原生 WebView2 登录窗口: {e}"),
+            )
+        })?;
+
+        if let Ok(mut map) = state.login_sessions.lock() {
+            map.insert(
+                login_id.clone(),
+                LoginWindowSession {
+                    id: login_id.clone(),
+                    source,
+                    url: target_url,
+                    mode: if is_login {
+                        "login".into()
+                    } else {
+                        "verification".into()
+                    },
+                    status: "open".into(),
+                    window_label,
+                    document: doc_session,
+                    android_cookies: Vec::new(),
+                    android_storage: HashMap::new(),
+                    android_url: None,
+                    android_ua: None,
+                    android_ready: false,
+                },
+            );
+        }
+
+        Ok(Json(json!({
+            "loginId": login_id,
+            "frameUrl": format!("/api/v1/source-logins/{}/frame", login_id),
+            "expiresAt": now_ms() + 10 * 60_000,
+            "windowMode": "native",
+            "requestId": state.req_id(),
+        })))
+    }
+
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = parsed_url;
+        let st_m = state.clone();
+        let src_m = source.clone();
+        let manifest_opt = tokio::task::spawn_blocking(move || st_m.manifest_value(&src_m).ok())
+            .await
+            .ok()
+            .flatten();
+        let domains: Vec<String> = manifest_opt
+            .as_ref()
+            .and_then(|m| m["domains"].as_array())
+            .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+            .unwrap_or_default();
+        let ls_keys: Vec<String> = manifest_opt
+            .as_ref()
+            .and_then(|m| m["account"]["localStorageKeys"].as_array())
+            .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+            .unwrap_or_default();
+        let cookie_url = manifest_opt
+            .as_ref()
+            .and_then(|m| m["account"]["cookieUrl"].as_str())
+            .unwrap_or(&target_url)
+            .to_string();
+        let ua_opt = doc_session.as_ref().and_then(|d| d.user_agent());
+        let port = state.loopback_port.load(std::sync::atomic::Ordering::Relaxed);
+        let sync_url = format!("http://127.0.0.1:{port}/api/v1/source-logins/{login_id}/android-sync");
+
+        if let Ok(mut map) = state.login_sessions.lock() {
+            map.insert(
+                login_id.clone(),
+                LoginWindowSession {
+                    id: login_id.clone(),
+                    source: source.clone(),
+                    url: target_url.clone(),
+                    mode: if is_login {
+                        "login".into()
+                    } else {
+                        "verification".into()
+                    },
+                    status: "open".into(),
+                    window_label,
+                    document: doc_session,
+                    android_cookies: Vec::new(),
+                    android_storage: HashMap::new(),
+                    android_url: None,
+                    android_ua: ua_opt.clone(),
+                    android_ready: false,
+                },
+            );
+        }
+
+        Ok(Json(json!({
+            "loginId": login_id,
+            "frameUrl": format!("/api/v1/source-logins/{}/frame", login_id),
+            "expiresAt": now_ms() + 10 * 60_000,
+            "windowMode": "native",
+            "androidAuth": {
+                "loginId": login_id,
+                "source": source,
+                "url": target_url,
+                "cookieUrl": cookie_url,
+                "title": title,
+                "domains": domains,
+                "localStorageKeys": ls_keys,
+                "userAgent": ua_opt,
+                "syncUrl": sync_url,
+                "isLogin": is_login,
+            },
+            "requestId": state.req_id(),
+        })))
+    }
+}
+
+async fn android_sync_login_browser(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    let mut cookies_out: Vec<(Option<String>, String, String)> = Vec::new();
+    if let Some(arr) = body["cookies"].as_array() {
+        for item in arr {
+            let name = item["name"].as_str().unwrap_or("").trim().to_string();
+            let value = item["value"].as_str().unwrap_or("").to_string();
+            if name.is_empty() {
+                continue;
+            }
+            let domain = item["domain"]
+                .as_str()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            cookies_out.push((domain, name, value));
+        }
+    }
+    let mut storage_out: HashMap<String, String> = HashMap::new();
+    if let Some(obj) = body["storage"].as_object() {
+        for (k, v) in obj {
+            if let Some(s) = v.as_str() {
+                storage_out.insert(k.clone(), s.to_string());
+            }
+        }
+    }
+    let cur_url = body["url"].as_str().map(str::to_string).filter(|s| !s.is_empty());
+    let ua = body["userAgent"].as_str().map(str::to_string).filter(|s| !s.is_empty());
+
+    let mut guard = state
+        .login_sessions
+        .lock()
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))?;
+    let sess = guard
+        .get_mut(&id)
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))?;
+    sess.android_cookies = cookies_out;
+    sess.android_storage = storage_out;
+    if cur_url.is_some() {
+        sess.android_url = cur_url;
+    }
+    if ua.is_some() {
+        sess.android_ua = ua;
+    }
+    sess.android_ready = true;
+    Ok(Json(json!({ "ok": true, "requestId": state.req_id() })))
+}
+
+fn cookie_matches_domains(cookie_domain: Option<&str>, allowed_domains: &[String]) -> bool {
+    let Some(raw) = cookie_domain else {
+        return true;
+    };
+    let host = raw.trim().trim_start_matches('.').to_ascii_lowercase();
+    if host.is_empty() {
+        return true;
+    }
+    if allowed_domains.is_empty() {
+        return true;
+    }
+    allowed_domains.iter().any(|d| {
+        let base = d.trim().trim_start_matches("*.").trim_start_matches('.').to_ascii_lowercase();
+        !base.is_empty() && (host == base || host.ends_with(&format!(".{base}")))
+    })
+}
+
+#[cfg(windows)]
+async fn read_webview_local_storage(
+    win: &tauri::WebviewWindow,
+    expected_origin: &str,
+    keys: &[String],
+) -> HashMap<String, String> {
+    if keys.is_empty() {
+        return HashMap::new();
+    }
+    let keys_json = serde_json::to_string(keys).unwrap_or_else(|_| "[]".into());
+    let origin_json = serde_json::to_string(expected_origin).unwrap_or_else(|_| "\"\"".into());
+    let script = format!(
+        "(() => {{ try {{ const want = {origin_json}; if (want && location.origin !== want) return {{}}; const out = {{}}; for (const k of {keys_json}) {{ const v = localStorage.getItem(k); if (v !== null) out[k] = v; }} return out; }} catch (_) {{ return {{}}; }} }})()"
+    );
+    let (tx, rx) = tokio::sync::oneshot::channel::<String>();
+    let tx_slot = Arc::new(std::sync::Mutex::new(Some(tx)));
+    let tx_outer = tx_slot.clone();
+    let eval_res = win.with_webview(move |wv| {
+        let ctrl = wv.controller();
+        let Ok(core) = (unsafe { ctrl.CoreWebView2() }) else {
+            if let Ok(mut g) = tx_outer.lock() {
+                if let Some(s) = g.take() {
+                    let _ = s.send(String::new());
+                }
+            }
+            return;
+        };
+        let js_h = windows_core::HSTRING::from(script);
+        let tx_cb = tx_outer.clone();
+        let handler = webview2_com::ExecuteScriptCompletedHandler::create(Box::new(
+            move |_err, result: String| {
+                if let Ok(mut g) = tx_cb.lock() {
+                    if let Some(s) = g.take() {
+                        let _ = s.send(result);
+                    }
+                }
+                Ok(())
+            },
+        ));
+        if unsafe { core.ExecuteScript(&js_h, &handler) }.is_err() {
+            if let Ok(mut g) = tx_outer.lock() {
+                if let Some(s) = g.take() {
+                    let _ = s.send(String::new());
+                }
+            }
+        }
+    });
+    if eval_res.is_err() {
+        return HashMap::new();
+    }
+    let raw = match tokio::time::timeout(std::time::Duration::from_secs(3), rx).await {
+        Ok(Ok(s)) => s,
+        _ => return HashMap::new(),
+    };
+    serde_json::from_str::<HashMap<String, String>>(&raw).unwrap_or_default()
+}
+
+#[cfg(all(not(windows), not(any(target_os = "android", target_os = "ios"))))]
+async fn read_webview_local_storage(
+    _win: &tauri::WebviewWindow,
+    _expected_origin: &str,
+    _keys: &[String],
+) -> HashMap<String, String> {
+    HashMap::new()
+}
+
+fn manifest_login_origin(manifest: &Value) -> String {
+    manifest["account"]["cookieUrl"]
+        .as_str()
+        .or_else(|| manifest["account"]["loginUrl"].as_str())
+        .and_then(|s| Url::parse(s).ok())
+        .map(|u| u.origin().ascii_serialization())
+        .unwrap_or_default()
+}
+
+fn is_hex_512(raw: &str) -> bool {
+    let trimmed = raw.trim().trim_matches('"').trim_matches('\'');
+    trimmed.len() == 512 && trimmed.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn json_dc_num(v: &Value) -> Option<u8> {
+    let n = v
+        .as_u64()
+        .or_else(|| v.as_str().and_then(|s| s.trim().trim_matches('"').parse::<u64>().ok()))?;
+    (1..=5).contains(&n).then_some(n as u8)
+}
+
+fn telegram_storage_ready(storage: &HashMap<String, String>) -> bool {
+    // 1. Modern WebK / WebA multi-account slots (account1..account4)
+    for idx in 1..=4 {
+        let key = format!("account{idx}");
+        if let Some(raw) = storage.get(&key) {
+            if let Ok(slot) = serde_json::from_str::<Value>(raw) {
+                if slot["isTest"] == true {
+                    continue;
+                }
+                let has_user = slot
+                    .get("userId")
+                    .is_some_and(|v| {
+                        v.as_i64().is_some_and(|n| n > 0)
+                            || v.as_str().is_some_and(|s| !s.trim().is_empty())
+                    });
+                if has_user {
+                    if let Some(dc) = slot.get("dcId").or_else(|| slot.get("dc")).and_then(json_dc_num) {
+                        let ak = format!("dc{dc}_auth_key");
+                        if slot[&ak].as_str().is_some_and(is_hex_512) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // 2. Legacy top-level dc + dc{N}_auth_key (+ user_auth)
+    let dc = storage
+        .get("dc")
+        .and_then(|s| s.trim().trim_matches('"').parse::<u8>().ok())
+        .filter(|n| (1..=5).contains(n))
+        .or_else(|| {
+            storage
+                .get("user_auth")
+                .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+                .and_then(|v| v.get("dcID").or_else(|| v.get("dcId")).and_then(json_dc_num))
+        });
+    if let Some(dc_id) = dc {
+        let ak = format!("dc{dc_id}_auth_key");
+        if storage.get(&ak).is_some_and(|v| is_hex_512(v)) {
+            return true;
+        }
+    }
+    false
+}
+
+async fn login_browser_status(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let sess = state
+        .login_sessions
+        .lock()
+        .ok()
+        .and_then(|m| m.get(&id).cloned())
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))?;
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let cur_url = sess.android_url.clone().unwrap_or(sess.url);
+        return Ok(Json(json!({
+            "url": cur_url,
+            "title": sess.source,
+            "popupCount": 0,
+            "readyToComplete": sess.android_ready,
+            "windowMode": "native",
+            "requestId": state.req_id(),
+        })));
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+    let app = state
+        .tauri_handle
+        .read()
+        .ok()
+        .and_then(|g| g.clone())
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))?;
+    let Some(win) = app.get_webview_window(&sess.window_label) else {
+        if let Ok(mut m) = state.login_sessions.lock() {
+            m.remove(&id);
+        }
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"));
+    };
+    let cur_url = win.url().map(|u| u.to_string()).unwrap_or(sess.url);
+    let cur_title = win.title().unwrap_or_default();
+    let cookie_pairs: Vec<(Option<String>, String)> = win
+        .cookies()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|c| !c.value().is_empty())
+        .map(|c| (c.domain().map(str::to_string), c.name().to_string()))
+        .collect();
+
+    let ready_to_complete = if sess.mode == "login" {
+        let st = state.clone();
+        let src = sess.source.clone();
+        let manifest_opt = tokio::task::spawn_blocking(move || st.manifest_value(&src).ok())
+            .await
+            .ok()
+            .flatten();
+        if let Some(m) = manifest_opt {
+            let domains: Vec<String> = m["domains"]
+                .as_array()
+                .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+                .unwrap_or_default();
+            let reqs: Vec<String> = m["account"]["requiredCookies"]
+                .as_array()
+                .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+                .unwrap_or_default();
+            let ls_keys: Vec<String> = m["account"]["localStorageKeys"]
+                .as_array()
+                .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+                .unwrap_or_default();
+            let storage = if !ls_keys.is_empty() {
+                let origin = manifest_login_origin(&m);
+                read_webview_local_storage(&win, &origin, &ls_keys).await
+            } else {
+                HashMap::new()
+            };
+            if !reqs.is_empty() {
+                reqs.iter().all(|r| {
+                    cookie_pairs.iter().any(|(dom, name)| {
+                        name == r && cookie_matches_domains(dom.as_deref(), &domains)
+                    }) || storage.get(r).is_some_and(|v| !v.trim().is_empty())
+                })
+            } else if !ls_keys.is_empty() {
+                if sess.source == "telegram" {
+                    telegram_storage_ready(&storage)
+                } else {
+                    storage.values().any(|v| !v.trim().is_empty())
+                }
+            } else {
+                false
+            }
+        } else {
+            false
+        }
+    } else {
+        false
+    };
+    Ok(Json(json!({
+        "url": cur_url,
+        "title": cur_title,
+        "popupCount": 0,
+        "readyToComplete": ready_to_complete,
+        "windowMode": "native",
+        "requestId": state.req_id(),
+    })))
+    }
+}
+
+async fn login_browser_control(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    let sess = state
+        .login_sessions
+        .lock()
+        .ok()
+        .and_then(|m| m.get(&id).cloned())
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))?;
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        if let Some(app) = state.tauri_handle.read().ok().and_then(|g| g.clone()) {
+            if let Some(win) = app.get_webview_window(&sess.window_label) {
+                if body["action"].as_str() == Some("focus") {
+                    let _ = win.unminimize();
+                    let _ = win.set_focus();
+                }
+            }
+        }
+    }
+    let _ = (&sess, &body);
+    Ok(Json(json!({ "ok": true, "requestId": state.req_id() })))
+}
+
+async fn complete_login_browser(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    // Keep session and window alive until credential extraction + sign_in succeed so the user can retry if not yet signed in.
+    let sess = state
+        .login_sessions
+        .lock()
+        .ok()
+        .and_then(|m| m.get(&id).cloned())
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))?;
+
+    let is_verify = sess.mode == "verification";
+    let st_m = state.clone();
+    let src_m = sess.source.clone();
+    let manifest_opt = tokio::task::spawn_blocking(move || st_m.manifest_value(&src_m).ok())
+        .await
+        .ok()
+        .flatten();
+    let ls_keys: Vec<String> = manifest_opt
+        .as_ref()
+        .and_then(|m| m["account"]["localStorageKeys"].as_array())
+        .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+        .unwrap_or_default();
+    let expected_origin = manifest_opt
+        .as_ref()
+        .map(manifest_login_origin)
+        .unwrap_or_default();
+
+    #[allow(unused_mut)]
+    let mut cur_url = sess.android_url.clone().unwrap_or_else(|| sess.url.clone());
+    #[allow(unused_mut)]
+    let mut raw_cookies: Vec<(Option<String>, String, String)> = sess.android_cookies.clone();
+    #[allow(unused_mut)]
+    let mut storage: HashMap<String, String> = sess.android_storage.clone();
+    let ua = sess
+        .android_ua
+        .clone()
+        .or_else(|| sess.document.as_ref().and_then(|d| d.user_agent()))
+        .unwrap_or_else(|| {
+            "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36".into()
+        });
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        if let Some(app) = state.tauri_handle.read().ok().and_then(|g| g.clone()) {
+            if let Some(win) = app.get_webview_window(&sess.window_label) {
+                if let Ok(u) = win.url() {
+                    cur_url = u.to_string();
+                }
+                if let Ok(cookies) = win.cookies() {
+                    for c in cookies {
+                        raw_cookies.push((
+                            c.domain().map(str::to_string),
+                            c.name().to_string(),
+                            c.value().to_string(),
+                        ));
+                    }
+                }
+                if !is_verify && !ls_keys.is_empty() {
+                    storage = read_webview_local_storage(&win, &expected_origin, &ls_keys).await;
+                }
+            }
+        }
+    }
+    let _ = &expected_origin;
+
+    let st = state.clone();
+    let source = sess.source.clone();
+    let doc_opt = sess.document.clone();
+    let ls_keys_c = ls_keys.clone();
+    let res = tokio::task::spawn_blocking(move || -> Result<Value, ApiError> {
+        let allowed_domains: Vec<String> = manifest_opt
+            .as_ref()
+            .and_then(|m| m["domains"].as_array())
+            .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+            .unwrap_or_default();
+
+        // Filter out third-party OAuth cookies (e.g. accounts.google.com) so only the
+        // target source's own cookies are persisted to park_net and passed to account.login().
+        let cur_host = url::Url::parse(&cur_url)
+            .ok()
+            .and_then(|u| u.host_str().map(|s| s.to_ascii_lowercase()))
+            .unwrap_or_default();
+        let mut cookie_headers: Vec<String> = Vec::new();
+        let mut cookie_map: HashMap<String, String> = HashMap::new();
+        for (dom, name, val) in &raw_cookies {
+            if !cookie_matches_domains(dom.as_deref(), &allowed_domains) {
+                continue;
+            }
+            let dom_clean = dom
+                .as_deref()
+                .map(|d| d.trim().trim_start_matches('.').to_ascii_lowercase())
+                .filter(|d| !d.is_empty());
+            if let Some(d) = dom_clean.as_deref() {
+                if !cur_host.is_empty() && (cur_host == d || cur_host.ends_with(&format!(".{d}"))) {
+                    if dom.as_deref().is_some_and(|raw| raw.starts_with('.')) || cur_host != d {
+                        cookie_headers.push(format!("{name}={val}; Domain={d}; Path=/"));
+                    } else {
+                        cookie_headers.push(format!("{name}={val}; Path=/"));
+                    }
+                }
+            } else {
+                cookie_headers.push(format!("{name}={val}; Path=/"));
+            }
+            if !val.is_empty() {
+                let replace = match cookie_map.get(name) {
+                    None => true,
+                    Some(prev) => {
+                        // Prefer authenticated session format (e.g. <uid>_<token> for Pixiv/FANBOX)
+                        // over an anonymous session cookie of the same name.
+                        (val.contains('_') && !prev.contains('_'))
+                            || (val.contains('_') == prev.contains('_') && val.len() >= prev.len())
+                    }
+                };
+                if replace {
+                    cookie_map.insert(name.clone(), val.clone());
+                }
+            }
+        }
+
+        // Merge extracted whitelisted localStorage keys (e.g. Telegram WebK account1 / dc*_auth_key, Fansly session_active_session)
+        for (k, v) in &storage {
+            if !v.is_empty() && v.len() <= 128_000 {
+                cookie_map.insert(k.clone(), v.clone());
+            }
+        }
+
+        if is_verify {
+            if let Some(doc) = doc_opt {
+                let _ = doc.finish_verification(cur_url, cookie_headers, ua);
+            }
+            return Ok(json!({
+                "status": "completed",
+                "verification": "completed",
+                "account": { "loggedIn": false, "configured": true, "verified": true },
+                "requestId": st.req_id(),
+            }));
+        }
+
+        if let Some(doc) = doc_opt {
+            if !cookie_headers.is_empty() {
+                let _ = doc.finish_login(cur_url, cookie_headers);
+            }
+        }
+
+        // For plugins with account.fields or localStorageKeys (e.g. Telegram, Fansly, E-Hentai, Pixiv, FANBOX),
+        // synthesize `session` JSON when account.type == "session" and invoke plugin account.login() explicitly.
+        if let Some(manifest) = manifest_opt {
+            let acc_type = manifest["account"]["type"].as_str().unwrap_or("");
+            let fields_arr = manifest["account"]["fields"].as_array();
+            if acc_type == "session"
+                && fields_arr.is_some_and(|arr| arr.iter().any(|f| f["key"] == "session"))
+                && !ls_keys_c.is_empty()
+                && !ls_keys_c.iter().any(|k| k == "session")
+                && !storage.is_empty()
+            {
+                if source == "telegram" && !telegram_storage_ready(&storage) {
+                    return Err(ApiError::source_error(
+                        StatusCode::UNAUTHORIZED,
+                        "LOGIN_REQUIRED",
+                    ));
+                }
+                if let Ok(encoded) = serde_json::to_string(&storage) {
+                    if encoded.len() <= 128_000 {
+                        cookie_map.insert("session".into(), encoded);
+                    }
+                }
+            }
+
+            if let Some(fields) = fields_arr {
+                let mut matched = HashMap::new();
+                let mut missing_required = false;
+                for field in fields {
+                    if let Some(fk) = field["key"].as_str() {
+                        if let Some(v) = cookie_map.get(fk).filter(|s| !s.trim().is_empty()) {
+                            matched.insert(fk.to_string(), v.clone());
+                        } else if field["optional"].as_bool() != Some(true) {
+                            missing_required = true;
+                        }
+                    }
+                }
+                if missing_required || matched.is_empty() {
+                    return Err(ApiError::source_error(
+                        StatusCode::UNAUTHORIZED,
+                        "LOGIN_REQUIRED",
+                    ));
+                }
+                let acc = st
+                    .service
+                    .sign_in(source.clone(), matched, Request::new())
+                    .map_err(ApiError::from)?;
+                return Ok(json!({
+                    "status": "completed",
+                    "account": {
+                        "loggedIn": acc.logged_in,
+                        "name": acc.name,
+                        "configured": acc.configured,
+                        "verified": true,
+                    },
+                    "requestId": st.req_id(),
+                }));
+            } else if !ls_keys_c.is_empty() {
+                let mut matched = HashMap::new();
+                for key in &ls_keys_c {
+                    if let Some(v) = cookie_map.get(key).filter(|s| !s.trim().is_empty()) {
+                        matched.insert(key.clone(), v.clone());
+                    }
+                }
+                if matched.is_empty() {
+                    return Err(ApiError::source_error(
+                        StatusCode::UNAUTHORIZED,
+                        "LOGIN_REQUIRED",
+                    ));
+                }
+                let acc = st
+                    .service
+                    .sign_in(source.clone(), matched, Request::new())
+                    .map_err(ApiError::from)?;
+                return Ok(json!({
+                    "status": "completed",
+                    "account": {
+                        "loggedIn": acc.logged_in,
+                        "name": acc.name,
+                        "configured": acc.configured,
+                        "verified": true,
+                    },
+                    "requestId": st.req_id(),
+                }));
+            }
+        }
+
+        match st.service.site_account(source, Request::new()) {
+            Ok(a) => Ok(json!({
+                "status": "completed",
+                "account": {
+                    "loggedIn": a.logged_in,
+                    "name": a.name,
+                    "configured": a.configured,
+                    "verified": true,
+                },
+                "requestId": st.req_id(),
+            })),
+            Err(_) => Ok(json!({
+                "status": "completed",
+                "account": {
+                    "loggedIn": false,
+                    "configured": true,
+                    "verified": false,
+                },
+                "requestId": st.req_id(),
+            })),
+        }
+    })
+    .await
+    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+
+    // Login or verification succeeded: now remove session and close the native WebView2 window.
+    if let Ok(mut map) = state.login_sessions.lock() {
+        map.remove(&id);
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        if let Some(app) = state.tauri_handle.read().ok().and_then(|g| g.clone()) {
+            if let Some(win) = app.get_webview_window(&sess.window_label) {
+                let _ = win.close();
+            }
+        }
+    }
+    state.emit_event(
+        "account.updated",
+        json!({ "source": sess.source, "status": "completed" }),
+    );
+    Ok(Json(res))
+}
+
+async fn cancel_login_browser(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Json<Value> {
+    if let Some(sess) = state.login_sessions.lock().ok().and_then(|mut m| m.remove(&id)) {
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        if let Some(app) = state.tauri_handle.read().ok().and_then(|g| g.clone()) {
+            if let Some(win) = app.get_webview_window(&sess.window_label) {
+                let _ = win.close();
+            }
+        }
+        let _ = sess;
+    }
+    Json(json!({ "cancelled": true, "requestId": state.req_id() }))
+}
+
+async fn pkg_repository(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    let url = body["url"].as_str().unwrap_or("").to_string();
+    let svc = state.service.clone();
+    let raw = tokio::task::spawn_blocking(move || svc.plugin_repository(url, Request::new()))
+        .await
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    let items: Value = serde_json::from_str(&raw).unwrap_or_else(|_| json!([]));
+    Ok(Json(json!({ "items": items, "requestId": state.req_id() })))
+}
+
+async fn pkg_updates(State(state): State<Arc<AppState>>) -> Result<Json<Value>, ApiError> {
+    let svc = state.service.clone();
+    let items = tokio::task::spawn_blocking(move || -> Result<Vec<Value>, ApiError> {
+        let upd = svc.check_plugin_updates(Request::new())?;
+        Ok(upd
+            .items()
+            .into_iter()
+            .filter_map(|c| serde_json::from_str::<Value>(&c.description()).ok())
+            .collect())
+    })
+    .await
+    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    Ok(Json(json!({ "items": items, "requestId": state.req_id() })))
+}
+
+async fn pkg_preview(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    let svc = state.service.clone();
+    let desc = tokio::task::spawn_blocking(move || -> Result<Value, ApiError> {
+        let offer = if let Some(script) = body["script"].as_str() {
+            svc.preview_plugin_file(script.as_bytes().to_vec(), "0.17.2".into(), Request::new())?
+        } else if let Some(url) = body["url"].as_str() {
+            svc.preview_plugin_url(url.to_string(), None, "0.17.2".into(), Request::new())?
+        } else {
+            return Err(ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"));
+        };
+        Ok(serde_json::from_str(&offer.description()).unwrap_or_else(|_| json!({})))
+    })
+    .await
+    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    Ok(Json(json!({ "preview": desc, "requestId": state.req_id() })))
+}
+
+async fn pkg_install(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    let svc = state.service.clone();
+    tokio::task::spawn_blocking(move || -> Result<(), ApiError> {
+        let offer = if let Some(script) = body["script"].as_str() {
+            svc.preview_plugin_file(script.as_bytes().to_vec(), "0.17.2".into(), Request::new())?
+        } else if let Some(url) = body["url"].as_str() {
+            svc.preview_plugin_url(url.to_string(), None, "0.17.2".into(), Request::new())?
+        } else {
+            return Err(ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"));
+        };
+        svc.confirm_plugin(offer, Box::new(NoopRecoveryBrowser), Request::new())?;
+        Ok(())
+    })
+    .await
+    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    state.clear_manifest_cache();
+    state.emit_event("source.updated", json!({ "installed": true }));
+    Ok(Json(json!({ "installed": true, "requestId": state.req_id() })))
+}

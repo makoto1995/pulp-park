@@ -1,12 +1,26 @@
 import { uuid } from './uuid.js';
-import { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { confirmAction } from '@hentai-park/design-system';
-import { api, ApiError, historyScopeKey, request, type DownloadTask, type HistoryEntry, type LocalPage, type OfflineContent } from './api.js';
+import {
+  api,
+  ApiError,
+  historyScopeKey,
+  request,
+  type DownloadTask,
+  type HistoryEntry,
+  type LocalPage,
+  type MediaTokenRequest,
+  type OfflineContent,
+  type Source,
+} from './api.js';
 import {sharedStateStore, useMediaLifecycle, type ProgressState} from './native.js';
-import { CategoryCatalog } from './app/app-context.js';
+import { CategoryCatalog, SourceNames } from './app/app-context.js';
+import { MediaPlaceholderIcon, ViewModeToggle } from './browse-ui.js';
+import { CoverImage } from './cover-image.js';
 import { FilePicker } from './file-picker.js';
 import { FileActionsDialog } from './file-actions-dialog.js';
-import { t } from './i18n.js';
+import { SourceAvatar } from './home-source.js';
+import { t, useLanguage } from './i18n.js';
 import { ImageReaderLayout } from './image-reader-layout.js';
 import { cropComicMargins, restoreImage } from './image-transform.js';
 import { MediaSurface } from './media-surface.js';
@@ -660,16 +674,45 @@ export function LibraryManagement() {
 
 type UpdateEvent = {
   event_id: string;
+  key?: string;
   source: string;
   kind?: string;
+  mediaKind?: string;
+  category?: string;
   title?: string;
+  summary?: string;
+  author?: string;
   contentId?: string;
   content_id?: string;
   workId?: string;
   chapterId?: string;
   unread: number;
   targets: string[];
+  targetLabels?: string[];
+  coverAuthorization?: MediaTokenRequest;
+  observed_at?: string | null;
+  createdAt?: number;
 };
+
+const SUB_UPDATES_VIEW_KEY = 'hp:sub-updates-view';
+
+function formatRelativeTime(isoOrMs: string | number | null | undefined, locale: string): string {
+  if (!isoOrMs) return '';
+  const ts = typeof isoOrMs === 'number' ? isoOrMs : Date.parse(isoOrMs);
+  if (!Number.isFinite(ts) || ts <= 0) return '';
+  const diffSec = Math.round((ts - Date.now()) / 1000);
+  const abs = Math.abs(diffSec);
+  try {
+    const rtf = new Intl.RelativeTimeFormat(locale || 'zh-CN', { numeric: 'auto' });
+    if (abs < 60) return rtf.format(Math.trunc(diffSec / 1), 'second');
+    if (abs < 3600) return rtf.format(Math.trunc(diffSec / 60), 'minute');
+    if (abs < 86400) return rtf.format(Math.trunc(diffSec / 3600), 'hour');
+    if (abs < 2592000) return rtf.format(Math.trunc(diffSec / 86400), 'day');
+    return new Date(ts).toLocaleDateString(locale || 'zh-CN', { month: 'short', day: 'numeric' });
+  } catch {
+    return new Date(ts).toLocaleDateString();
+  }
+}
 
 function updateDestination(item: UpdateEvent) {
   const id = item.contentId ?? item.content_id ?? '';
@@ -694,7 +737,17 @@ export function SubscriptionEventDestination({ id, navigate }: { id: string; nav
   return <p role="status">{t('正在读取更新…')}</p>;
 }
 
-export function SubscriptionUpdates({ navigate }: { navigate: (url: string) => void }) {
+export function SubscriptionUpdates({
+  navigate,
+  sources = [],
+  unreadTotal,
+}: {
+  navigate: (url: string) => void;
+  sources?: Source[];
+  unreadTotal?: number;
+}) {
+  const language = useLanguage();
+  const sourceNames = useContext(SourceNames);
   const route = new URLSearchParams(location.search);
   const cursor = route.get('cursor');
   const unreadOnly = route.get('unread') === '1';
@@ -704,6 +757,23 @@ export function SubscriptionUpdates({ navigate }: { navigate: (url: string) => v
   const state = useResource<{ items: UpdateEvent[]; nextCursor: string | null }>('/subscription-events?' + query);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [sourceFilter, setSourceFilter] = useState<string>('');
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>(() => {
+    try {
+      const saved = window.localStorage.getItem(SUB_UPDATES_VIEW_KEY);
+      return saved === 'list' ? 'list' : 'grid';
+    } catch {
+      return 'grid';
+    }
+  });
+  const switchView = (next: 'grid' | 'list') => {
+    setViewMode(next);
+    try {
+      window.localStorage.setItem(SUB_UPDATES_VIEW_KEY, next);
+    } catch {
+      /* ignore */
+    }
+  };
   const page = (next: string | null = null, unread = unreadOnly) => {
     const params = new URLSearchParams({ view: 'updates' });
     if (next) params.set('cursor', next);
@@ -732,72 +802,273 @@ export function SubscriptionUpdates({ navigate }: { navigate: (url: string) => v
     });
     if (confirmed) await run(() => write('/subscription-events', 'DELETE', item ? { eventId: item.event_id } : { all: true }));
   };
-  const visible = state.data?.items ?? [];
+  const allItems = state.data?.items ?? [];
+  const sourceMap = useMemo(() => new Map(sources.map((s) => [s.source, s])), [sources]);
+  const sourceCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of allItems) counts.set(item.source, (counts.get(item.source) ?? 0) + 1);
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  }, [allItems]);
+  useEffect(() => {
+    if (sourceFilter && !sourceCounts.some(([src]) => src === sourceFilter)) setSourceFilter('');
+  }, [sourceFilter, sourceCounts]);
+  const visible = useMemo(
+    () => (sourceFilter ? allItems.filter((item) => item.source === sourceFilter) : allItems),
+    [allItems, sourceFilter],
+  );
+  const hasUnread = (unreadTotal ?? 0) > 0 || allItems.some((item) => Boolean(item.unread));
 
   return (
-    <section className="section-block" aria-label={t('更新内容')}>
-      <div className="section-header">
-        <h2>{t('更新内容')}</h2>
-        <button
-          type="button"
-          className={`chip ${unreadOnly ? 'active' : ''}`}
-          aria-pressed={unreadOnly}
-          onClick={() => page(null, !unreadOnly)}
-        >
-          {t('仅看未读')}
-        </button>
+    <section className="section-block sub-feed-section" aria-label={t('更新内容')}>
+      <div className="sub-feed-toolbar">
+        <div className="sub-feed-heading">
+          <h2>{t('更新内容')}</h2>
+          {allItems.length > 0 ? <span className="sub-feed-count">{visible.length}</span> : null}
+        </div>
+        <div className="sub-feed-controls">
+          <ViewModeToggle
+            value={viewMode}
+            onChange={switchView}
+            options={[
+              { value: 'grid', label: t('卡片视图') },
+              { value: 'list', label: t('信息流') },
+            ]}
+          />
+          <button
+            type="button"
+            className={`chip ${unreadOnly ? 'active' : ''}`}
+            aria-pressed={unreadOnly}
+            onClick={() => page(null, !unreadOnly)}
+          >
+            {t('仅看未读')}
+          </button>
+          {hasUnread ? (
+            <button
+              type="button"
+              className="chip"
+              disabled={busy}
+              onClick={() => void run(() => write('/subscription-events/read-all', 'POST'))}
+            >
+              {t('全部标为已读')}
+            </button>
+          ) : null}
+          {allItems.length > 0 ? (
+            <button type="button" className="chip danger-action" disabled={busy} onClick={() => void remove()}>
+              {t('清空订阅更新')}
+            </button>
+          ) : null}
+        </div>
       </div>
-      {visible.length ? <div className="action-row">
-        <button className="chip" disabled={busy} onClick={() => void run(() => write('/subscription-events/read-all', 'POST'))}>{t('全部标为已读')}</button>
-        <button className="chip danger-action" disabled={busy} onClick={() => void remove()}>{t('清空订阅更新')}</button>
-      </div> : null}
+
+      {sourceCounts.length > 1 ? (
+        <div className="sub-feed-source-filter" role="tablist" aria-label={t('来源')}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={!sourceFilter}
+            className={`chip sub-feed-source-pill ${!sourceFilter ? 'active' : ''}`}
+            onClick={() => setSourceFilter('')}
+          >
+            <span>{t('全部')}</span>
+            <small>{allItems.length}</small>
+          </button>
+          {sourceCounts.map(([src, count]) => {
+            const meta = sourceMap.get(src);
+            const name = sourceNames[src] ?? String(meta?.manifest?.name ?? src);
+            return (
+              <button
+                key={src}
+                type="button"
+                role="tab"
+                aria-selected={sourceFilter === src}
+                className={`chip sub-feed-source-pill ${sourceFilter === src ? 'active' : ''}`}
+                onClick={() => setSourceFilter((cur) => (cur === src ? '' : src))}
+              >
+                <SourceAvatar
+                  sourceKey={src}
+                  name={name}
+                  category={String(meta?.manifest?.category ?? '')}
+                  brandColor={meta?.manifest?.color}
+                  size="sm"
+                />
+                <span>{name}</span>
+                <small>{count}</small>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+
       <Notice error={error || state.error} />
       {!state.data && !state.error ? <p role="status">{t('正在读取更新…')}</p> : null}
-      {state.data && !visible.length ? <p>{t('建立基线后，新发现的内容会显示在这里。')}</p> : null}
-      <ul className="chapter-list">
-        {visible.map((item) => {
-          const href = updateDestination(item);
-          const label = item.title ?? item.contentId ?? item.content_id ?? '';
-          return (
-            <li key={item.event_id}>
-              <a
-                href={item.unread ? '/subscriptions?' + new URLSearchParams({ view: 'updates', open: item.event_id }) : href}
-                onClick={(event) => {
-                  if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-                  event.preventDefault();
-                  openSubscription(href, item.unread ? item.event_id : undefined, navigate);
-                }}
+      {state.data && !visible.length ? <p className="muted">{t('建立基线后，新发现的内容会显示在这里。')}</p> : null}
+
+      {visible.length > 0 ? (
+        <div className={`sub-feed-list ${viewMode === 'grid' ? 'is-grid' : 'is-stream'}`}>
+          {visible.map((item, idx) => {
+            const eventId = item.event_id ?? item.key ?? '';
+            const href = updateDestination(item);
+            const label = item.title || item.contentId || item.content_id || '';
+            const meta = sourceMap.get(item.source);
+            const sourceName = sourceNames[item.source] ?? String(meta?.manifest?.name ?? item.source);
+            const brandColor = typeof meta?.manifest?.color === 'string' ? meta.manifest.color : undefined;
+            const category = item.category ?? String(meta?.manifest?.category ?? '');
+            const mediaKind = item.mediaKind ?? String(meta?.manifest?.type ?? '');
+            const targetLabels = Array.isArray(item.targetLabels) ? item.targetLabels.filter(Boolean) : [];
+            const targetBadge = targetLabels[0] ?? '';
+            const relTime = formatRelativeTime(item.observed_at ?? item.createdAt, language);
+            const isUnread = Boolean(item.unread);
+            const hasCover = Boolean(item.coverAuthorization);
+            const showMedia = viewMode === 'grid' || hasCover;
+            const linkHref = isUnread
+              ? '/subscriptions?' + new URLSearchParams({ view: 'updates', open: eventId })
+              : href;
+
+            return (
+              <article
+                key={eventId || href}
+                className={`sub-feed-card${isUnread ? ' is-unread' : ' is-read'}${hasCover ? ' has-cover' : ' no-cover'}${idx >= 12 ? ' is-deferred' : ''}`}
               >
-                <span>
-                  {item.unread ? <strong>{t('未读 · ')}</strong> : ''}
-                  {label}
-                  <small className="chapter-state">
-                    {' '}
-                    · {item.source}
-                    {t(' · 关联')}
-                    {item.targets.length}
-                    {t('个订阅')}
-                  </small>
-                </span>
-              </a>
-              {item.unread ? (
-                <button className="chip" disabled={busy} onClick={() => void run(() => api.readEvents([item.event_id]))}>
-                  {t('标为已读')}
-                </button>
-              ) : null}
-              <button className="chip" disabled={busy} aria-label={t('删除订阅更新') + ' ' + label} onClick={() => void remove(item)}>{t('删除')}</button>
-            </li>
-          );
-        })}
-      </ul>
-      <div className="action-row">
-        {cursor ? <button className="chip" onClick={() => {
-          const previous = history.state?.hpFrom;
-          if (typeof previous === 'string' && previous.startsWith('/subscriptions?view=updates')) history.back();
-          else page();
-        }}>{t('上一页')}</button> : null}
-        {state.data?.nextCursor ? <button className="chip" onClick={() => page(state.data!.nextCursor)}>{t('下一页')}</button> : null}
-      </div>
+                {showMedia ? (
+                  <div
+                    className={`sub-feed-media${hasCover ? '' : ' is-placeholder'}`}
+                    style={!hasCover && brandColor ? ({ '--sub-brand': brandColor } as React.CSSProperties) : undefined}
+                  >
+                    {item.coverAuthorization ? (
+                      <CoverImage
+                        authorization={item.coverAuthorization}
+                        alt=""
+                        className="cover-image"
+                        retryLabel={t('重试封面')}
+                        scope="cards"
+                      />
+                    ) : (
+                      <div className="sub-feed-placeholder">
+                        <SourceAvatar
+                          sourceKey={item.source}
+                          name={sourceName}
+                          category={category}
+                          brandColor={brandColor}
+                          size="lg"
+                        />
+                        <span className="sub-feed-placeholder-kind">
+                          <MediaPlaceholderIcon mediaKind={mediaKind} category={category} />
+                          {targetBadge ? <em>{targetBadge}</em> : null}
+                        </span>
+                      </div>
+                    )}
+                    {isUnread ? (
+                      <span className="sub-feed-unread-pill" aria-label={t('未读')}>
+                        <i aria-hidden="true" />
+                        {t('未读')}
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                <div className="sub-feed-body">
+                  <header className="sub-feed-meta">
+                    <span className="sub-feed-source-tag">
+                      <SourceAvatar
+                        sourceKey={item.source}
+                        name={sourceName}
+                        category={category}
+                        brandColor={brandColor}
+                        size="sm"
+                      />
+                      <strong>{sourceName}</strong>
+                    </span>
+                    {targetBadge ? (
+                      <span className="sub-feed-sub-label" title={targetLabels.join(' · ')}>
+                        {targetBadge}
+                      </span>
+                    ) : null}
+                    {!showMedia && isUnread ? (
+                      <span className="sub-feed-inline-unread" aria-label={t('未读')}>
+                        <i aria-hidden="true" />
+                        {t('未读')}
+                      </span>
+                    ) : null}
+                    {relTime ? (
+                      <time className="sub-feed-time" dateTime={item.observed_at ?? undefined}>
+                        {relTime}
+                      </time>
+                    ) : null}
+                  </header>
+
+                  <h3 className="sub-feed-title">
+                    <a
+                      className="sub-feed-link"
+                      href={linkHref}
+                      title={label}
+                      onClick={(event) => {
+                        if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                        event.preventDefault();
+                        openSubscription(href, isUnread ? eventId : undefined, navigate);
+                      }}
+                    >
+                      {label}
+                    </a>
+                  </h3>
+
+                  {item.author ? <p className="sub-feed-author">{item.author}</p> : null}
+                  {item.summary ? <p className="sub-feed-summary">{item.summary}</p> : null}
+
+                  <footer className="sub-feed-footer">
+                    <span className="sub-feed-footer-meta">
+                      {!isUnread ? <span className="sub-feed-read-label">{t('已读')}</span> : null}
+                    </span>
+                    <div className="sub-feed-actions">
+                      {isUnread ? (
+                        <button
+                          type="button"
+                          className="chip sub-feed-btn"
+                          disabled={busy}
+                          onClick={() => void run(() => api.readEvents([eventId]))}
+                        >
+                          {t('标为已读')}
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="chip sub-feed-btn sub-feed-btn-del"
+                        disabled={busy}
+                        aria-label={t('删除订阅更新') + ' ' + label}
+                        onClick={() => void remove({ ...item, event_id: eventId })}
+                      >
+                        {t('删除')}
+                      </button>
+                    </div>
+                  </footer>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {cursor || state.data?.nextCursor ? (
+        <div className="action-row sub-feed-pager">
+          {cursor ? (
+            <button
+              type="button"
+              className="chip"
+              onClick={() => {
+                const previous = history.state?.hpFrom;
+                if (typeof previous === 'string' && previous.startsWith('/subscriptions?view=updates')) history.back();
+                else page();
+              }}
+            >
+              {t('上一页')}
+            </button>
+          ) : null}
+          {state.data?.nextCursor ? (
+            <button type="button" className="chip" onClick={() => page(state.data!.nextCursor)}>
+              {t('下一页')}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
     </section>
   );
 }

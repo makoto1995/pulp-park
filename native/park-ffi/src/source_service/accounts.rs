@@ -17,57 +17,7 @@ pub struct SiteAccount {
 }
 
 #[derive(Object)]
-pub struct SiteDocumentSession {
-    window: park_net::SiteWindow,
-    login: Option<WebLogin>,
-    confirmation: Value,
-}
-
-struct WebLogin {
-    catalog: Arc<SourceCatalog>,
-    source: String,
-    digest: String,
-    origin: url::Url,
-    keys: Vec<String>,
-    required: Vec<String>,
-}
-
-fn login_keys(value: &Value) -> Result<Vec<String>> {
-    let keys: Vec<String> =
-        serde_json::from_value(value.clone()).map_err(|_| SourceFailure::Unsupported)?;
-    if keys.len() > 32 || keys.iter().any(|key| key.is_empty() || key.len() > 256) {
-        return Err(SourceFailure::Unsupported);
-    }
-    Ok(keys)
-}
-
-impl SiteDocumentSession {
-    pub(super) fn verification(window: park_net::SiteWindow, confirmation: &Value) -> Self {
-        Self {
-            window,
-            login: None,
-            confirmation: confirmation.clone(),
-        }
-    }
-
-    fn required_cookies(&self) -> Result<Vec<String>> {
-        match &self.confirmation["requiredCookies"] {
-            Value::Null => Ok(Vec::new()),
-            names => {
-                serde_json::from_value(names.clone()).map_err(|_| SourceFailure::Configuration)
-            }
-        }
-    }
-
-    fn web_login(&self, address: &str) -> Result<&WebLogin> {
-        let url = url::Url::parse(address).map_err(|_| SourceFailure::Unsupported)?;
-        self.login
-            .as_ref()
-            .filter(|login| self.window.allowed(&url) && url.origin() == login.origin.origin())
-            .ok_or(SourceFailure::Unsupported)
-    }
-}
-
+pub struct SiteDocumentSession(pub(super) park_net::SiteWindow);
 #[derive(uniffi::Record)]
 pub struct SiteCookie {
     pub address: String,
@@ -75,105 +25,29 @@ pub struct SiteCookie {
 }
 #[uniffi::export]
 impl SiteDocumentSession {
-    /// 仅读取当前文档的就绪状态，不向页面传递会话、请求参数或操作规则。
-    pub fn verification_ready_script(&self) -> String {
-        let selectors = json!({
-            "gate": self.confirmation["selector"].as_str(),
-            "ready": self.confirmation["readySelector"].as_str(),
-        });
-        format!(
-            "({})({selectors})",
-            include_str!("../verification-ready.js")
-        )
-    }
-
-    pub fn login_storage_keys(&self, address: String) -> Result<Vec<String>> {
-        if self.login.is_none() {
-            return Ok(Vec::new());
-        }
-        Ok(self.web_login(&address)?.keys.clone())
-    }
-
-    /// 仅用于用户确认的同源网页登录。普通验证窗口没有账号授权。
-    pub fn confirm_web_login(
-        &self,
-        address: String,
-        mut values: HashMap<String, String>,
-        request: Arc<Request>,
-    ) -> Result<bool> {
-        let login = self.web_login(&address)?;
-        if values.is_empty() {
-            return Ok(false);
-        }
-        if values
-            .iter()
-            .any(|(k, v)| !login.keys.contains(k) || v.trim().is_empty() || v.len() > 262144)
-        {
-            return Err(SourceFailure::Unsupported);
-        }
-        let cookies = self
-            .window
-            .login_cookies(&login.origin)
-            .map_err(|_| SourceFailure::Unavailable)?;
-        for key in &login.required {
-            if !values.contains_key(key) {
-                let Some(value) = cookies.get(key).filter(|v| !v.trim().is_empty()) else {
-                    return Ok(false);
-                };
-                values.insert(key.clone(), value.clone());
-            }
-        }
-        let call = plugins::budget(&request);
-        let invoke = |method: &str, args: &[Value]| -> Result<Value> {
-            let (_, raw) = login.catalog.invoke_installed(
-                &login.source,
-                method,
-                args,
-                call.clone(),
-                Some(&login.digest),
-            )?;
-            downloads::checked(raw)
-        };
-        if !self.window.active() {
-            return Err(SourceFailure::Cancelled);
-        }
-        invoke("account.login", &[json!(values)])?;
-        // 成功登录会使原窗口失效。只在同一版本插件中查询新会话的状态。
-        Ok(invoke("account.status", &[])?["loggedIn"] == true)
-    }
-
     pub fn request_headers(&self) -> Result<HashMap<String, String>> {
-        self.window
+        self.0
             .request_headers()
             .map_err(|_| SourceFailure::Unavailable)
     }
     pub fn user_agent(&self) -> Option<String> {
-        self.window.user_agent()
+        self.0.user_agent()
     }
     pub fn active(&self) -> bool {
-        self.window.active()
+        self.0.active()
     }
     pub fn allows(&self, address: String) -> bool {
-        url::Url::parse(&address).is_ok_and(|u| self.window.allowed(&u))
+        url::Url::parse(&address).is_ok_and(|u| self.0.allowed(&u))
     }
     pub fn for_webview(&self) -> Result<Vec<SiteCookie>> {
         Ok(self
-            .window
+            .0
             .seed()
             .map_err(|_| SourceFailure::Unavailable)?
             .into_iter()
             .map(|(address, header)| SiteCookie { address, header })
             .collect())
     }
-    // 仅检查当前文档可见的条目，不改变分区。实际写入时在锁内再次校验。
-    pub fn verification_cookies_ready(&self, address: String, cookies: Vec<String>) -> bool {
-        let (Ok(url), Ok(required)) = (url::Url::parse(&address), self.required_cookies()) else {
-            return false;
-        };
-        self.window
-            .verification_cookies_ready(&url, &cookies, &required)
-    }
-
     pub fn finish_verification(
         &self,
         address: String,
@@ -181,14 +55,13 @@ impl SiteDocumentSession {
         user_agent: String,
     ) -> Result<()> {
         let url = url::Url::parse(&address).map_err(|_| SourceFailure::Unsupported)?;
-        let required = self.required_cookies()?;
-        self.window
-            .finish_checked_verification(&url, &cookies, &user_agent, &required)
+        self.0
+            .finish_verification(&url, &cookies, &user_agent)
             .map_err(|_| SourceFailure::Unavailable)
     }
     pub fn finish_login(&self, address: String, cookies: Vec<String>) -> Result<()> {
         let url = url::Url::parse(&address).map_err(|_| SourceFailure::Unsupported)?;
-        self.window
+        self.0
             .finish_login(&url, &cookies)
             .map_err(|_| SourceFailure::Unavailable)
     }
@@ -203,35 +76,12 @@ impl SourceService {
         request: Arc<Request>,
     ) -> Result<Arc<SiteDocumentSession>> {
         let url = url::Url::parse(&address).map_err(|_| SourceFailure::Unsupported)?;
-        let (window, account, digest) =
-            self.catalog
-                .site_window(&source, &url, login, plugins::budget(&request))?;
-        let login = if login
-            && account["localStorageKeys"]
-                .as_array()
-                .is_some_and(|v| !v.is_empty())
-        {
-            let origin = account["cookieUrl"]
-                .as_str()
-                .and_then(|s| url::Url::parse(s).ok())
-                .filter(|url| window.allowed(url) && url.fragment().is_none())
-                .ok_or(SourceFailure::Unsupported)?;
-            Some(WebLogin {
-                catalog: self.catalog.clone(),
-                source,
-                digest,
-                origin,
-                keys: login_keys(&account["localStorageKeys"])?,
-                required: login_keys(&account["requiredCookies"])?,
-            })
-        } else {
-            None
-        };
-        Ok(Arc::new(SiteDocumentSession {
-            window,
+        Ok(Arc::new(SiteDocumentSession(self.catalog.site_window(
+            &source,
+            &url,
             login,
-            confirmation: Value::Null,
-        }))
+            plugins::budget(&request),
+        )?)))
     }
     pub fn source_options(&self, source: String, request: Arc<Request>) -> Result<String> {
         Ok(self
@@ -323,22 +173,34 @@ impl SourceService {
     ) -> Result<SiteAccount> {
         let call = plugins::budget(&request);
         let manifest = self.catalog.manifest(&source, call.clone())?;
-        let fields = manifest["account"]["fields"]
-            .as_array()
-            .ok_or(SourceFailure::Unsupported)?;
-        if values.is_empty()
-            || values.len() > 32
-            || fields.iter().any(|field| {
-                field["optional"].as_bool() != Some(true)
-                    && field["key"]
-                        .as_str()
-                        .and_then(|key| values.get(key))
-                        .is_none_or(|value| value.trim().is_empty())
-            })
-            || values.iter().any(|(key, v)| {
-                v.len() > 262144 || !fields.iter().any(|f| f["key"] == key.as_str())
-            })
-        {
+        let fields_opt = manifest["account"]["fields"].as_array();
+        let ls_keys_opt = manifest["account"]["localStorageKeys"].as_array();
+        if let Some(fields) = fields_opt {
+            if values.is_empty()
+                || values.len() > 32
+                || fields.iter().any(|field| {
+                    field["optional"].as_bool() != Some(true)
+                        && field["key"]
+                            .as_str()
+                            .and_then(|key| values.get(key))
+                            .is_none_or(|value| value.trim().is_empty())
+                })
+                || values.iter().any(|(key, v)| {
+                    v.len() > 262144 || !fields.iter().any(|f| f["key"] == key.as_str())
+                })
+            {
+                return Err(SourceFailure::Unsupported);
+            }
+        } else if let Some(ls_keys) = ls_keys_opt.filter(|a| !a.is_empty()) {
+            if values.is_empty()
+                || values.len() > 32
+                || values.iter().any(|(key, v)| {
+                    v.len() > 262144 || !ls_keys.iter().any(|k| k.as_str() == Some(key.as_str()))
+                })
+            {
+                return Err(SourceFailure::Unsupported);
+            }
+        } else {
             return Err(SourceFailure::Unsupported);
         }
         let (_, raw) = self

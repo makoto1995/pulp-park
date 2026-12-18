@@ -26,9 +26,14 @@ async function currentStamp() {
   }
 }
 const missing=await missingOutputs();
-const canCheckInputs = process.platform === 'win32';
+const hasSourceCheckout = await access(join(repository, 'Cargo.toml')).then(() => true, () => false);
+const canCheckInputs = process.platform === 'win32' && hasSourceCheckout;
 const stale = canCheckInputs && await currentStamp() !== await buildInputFingerprint(repository);
 if(missing.length || stale){
+  if (!hasSourceCheckout) {
+    console.error('缺少预编译产物: ' + missing.join(', ') + '。请解压完整的预编译分发包。');
+    process.exit(1);
+  }
   console.log(missing.length
     ? 'Build output is incomplete (' + missing.length + ' missing files). Building the application...'
     : 'Build inputs have changed. Building the application...');

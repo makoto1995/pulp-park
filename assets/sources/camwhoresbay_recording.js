@@ -8,7 +8,7 @@ Park.register({
     ru: {'CamwhoresBay 亚洲录播': 'Азиатские записи CamwhoresBay', '韩国': 'Корея', '日本': 'Япония', '中国': 'Китай', '录播请求失败': 'Ошибка запроса записи', '录播数据无效': 'Некорректные данные записи', '录播不存在': 'Запись не найдена', '录播暂不可用': 'Запись сейчас недоступна'},
     ar: {'CamwhoresBay 亚洲录播': 'تسجيلات CamwhoresBay الآسيوية', '韩国': 'كوريا', '日本': 'اليابان', '中国': 'الصين', '录播请求失败': 'فشل طلب التسجيل', '录播数据无效': 'بيانات التسجيل غير صالحة', '录播不存在': 'التسجيل غير موجود', '录播暂不可用': 'التسجيل غير متاح حالياً'},
   },
-  key: 'camwhoresbay_recording', name: 'CamwhoresBay 亚洲录播', version: '0.0.6', minAppVersion: '0.13.6', type: 'video', category: 'recording',
+  key: 'camwhoresbay_recording', name: 'CamwhoresBay 亚洲录播', version: '0.0.7', minAppVersion: '0.13.6', type: 'video', category: 'recording',
   color: '#c93443', description: '韩国、日本与中国主播录播，支持搜索和 MP4 播放', language: 'en',
   homepage: 'https://www.camwhoresbay.com/', domains: ['camwhoresbay.com'],
   network: {mode: 'native', origin: 'https://www.camwhoresbay.com', vpnHint: true},
@@ -18,7 +18,7 @@ Park.register({
   defaultFeed: 'korean', feeds: [{key: 'korean', label: '韩国'}, {key: 'japanese', label: '日本'}, {key: 'chinese', label: '中国'}],
   BASE: 'https://www.camwhoresbay.com',
   async text(path) {
-    const r = await this.http.get(this.BASE + path, {timeout: 15000, headers: {'User-Agent': 'Mozilla/5.0', Referer: this.BASE + '/'}});
+    const r = await this.http.get(this.BASE + path, {timeout: 20000, headers: {Referer: this.BASE + '/'}});
     if (!r.ok) throw Park.error('HTTP', '录播请求失败', {status: r.status});
     return r.body;
   },

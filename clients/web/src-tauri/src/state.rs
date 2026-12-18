@@ -1,0 +1,901 @@
+use axum::{
+    http::StatusCode,
+    response::{IntoResponse, Response},
+    Json,
+};
+use park_ffi::{ManualRead, ProgressStore, SourceFailure, SourceService, StorageError};
+use park_net::{Sessions, Transport};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::HashMap,
+    fs,
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering},
+        Arc, Mutex, RwLock,
+    },
+    time::{SystemTime, UNIX_EPOCH},
+};
+use tauri::AppHandle;
+use tokio::sync::broadcast;
+
+#[derive(Clone)]
+#[allow(dead_code)]
+pub struct MediaAuthRecord {
+    pub source: String,
+    pub url: String,
+    pub resource_key: String,
+    pub expires_at: u64,
+    pub headers: Option<HashMap<String, String>>,
+    pub local_url: Option<String>,
+    pub comic_page: Option<(String, i32)>,
+    pub chunk_resource: Option<Value>,
+}
+
+#[derive(Clone)]
+pub struct DiagnosticEntry {
+    pub at: String,
+    pub level: String,
+    pub event: String,
+    pub source: Option<String>,
+    pub code: Option<String>,
+    pub status: Option<u16>,
+}
+
+#[derive(Clone)]
+#[allow(dead_code)]
+pub struct LoginWindowSession {
+    pub id: String,
+    pub source: String,
+    pub url: String,
+    pub mode: String,
+    pub status: String,
+    pub window_label: String,
+    pub document: Option<Arc<park_ffi::SiteDocumentSession>>,
+    pub android_cookies: Vec<(Option<String>, String, String)>,
+    pub android_storage: HashMap<String, String>,
+    pub android_url: Option<String>,
+    pub android_ua: Option<String>,
+    pub android_ready: bool,
+}
+
+#[derive(Clone)]
+#[allow(dead_code)]
+pub struct NativeWebPlayerSession {
+    pub source: String,
+    pub url: String,
+    pub window_label: String,
+}
+
+#[derive(Clone)]
+#[allow(dead_code)]
+pub struct NativeGameSession {
+    pub source: String,
+    pub work_id: String,
+    pub url: String,
+    pub window_label: String,
+    pub profile_dir: PathBuf,
+    pub flash_origin: Option<String>,
+    pub flash_player_path: Option<String>,
+    pub flash_movie_path: Option<String>,
+}
+
+pub struct AppState {
+    pub support_dir: PathBuf,
+    pub park_root: PathBuf,
+    pub cache_dir: PathBuf,
+    pub downloads_dir: PathBuf,
+    pub proxy: String,
+    pub store: Arc<ProgressStore>,
+    pub service: Arc<SourceService>,
+    pub transport: Arc<Transport>,
+    pub sessions: Arc<Sessions>,
+    pub tauri_handle: RwLock<Option<AppHandle>>,
+    pub loopback_port: AtomicU16,
+    pub session_id: String,
+    pub csrf_token: String,
+    pub locked: AtomicBool,
+    pub settings_version: AtomicU64,
+    pub settings: RwLock<Value>,
+    pub events_tx: broadcast::Sender<Value>,
+    pub media_auths: Mutex<HashMap<String, MediaAuthRecord>>,
+    pub media_tokens: Mutex<HashMap<String, MediaAuthRecord>>,
+    pub manifest_cache: Mutex<HashMap<String, Value>>,
+    pub work_cache: Mutex<HashMap<(String, String), Value>>,
+    pub post_cache: Mutex<HashMap<(String, String), Value>>,
+    pub playback_sessions: Mutex<HashMap<String, Arc<park_ffi::PlaybackSession>>>,
+    pub video_lines_cache: Mutex<HashMap<(String, String, String), Arc<park_ffi::VideoLines>>>,
+    pub comic_chapters: Mutex<HashMap<String, Arc<park_ffi::ChapterImages>>>,
+    pub icon_neg_cache: Mutex<HashMap<String, u64>>,
+    pub login_sessions: Mutex<HashMap<String, LoginWindowSession>>,
+    pub web_players: Mutex<HashMap<String, NativeWebPlayerSession>>,
+    pub game_sessions: Mutex<HashMap<String, NativeGameSession>>,
+    pub game_offers_cache: Mutex<HashMap<(String, String), Arc<park_ffi::GameOffers>>>,
+    pub verifications: Mutex<HashMap<String, Arc<ManualRead>>>,
+    pub logs: Mutex<Vec<DiagnosticEntry>>,
+    pub next_id: AtomicU64,
+}
+
+impl AppState {
+    pub fn new(
+        support_dir: PathBuf,
+        cache_dir: PathBuf,
+        proxy: String,
+        system_roots: Vec<Vec<u8>>,
+        store: Arc<ProgressStore>,
+        service: Arc<SourceService>,
+    ) -> Arc<Self> {
+        let park_root = support_dir.join("park");
+        let downloads_dir = park_root.join("downloads");
+        let _ = fs::create_dir_all(&downloads_dir);
+        let _ = fs::create_dir_all(cache_dir.join("source-icons"));
+
+        let settings = load_settings_file(&park_root);
+        let proxy_url = (!proxy.is_empty())
+            .then(|| url::Url::parse(&proxy).ok())
+            .flatten();
+        let transport = Arc::new(
+            Transport::with_system_trust(proxy_url.clone(), system_roots).unwrap_or_else(|_| {
+                Transport::new(proxy_url, Transport::public_roots())
+                    .or_else(|_| Transport::new(None, Transport::public_roots()))
+                    .expect("default transport")
+            }),
+        );
+        let sessions = Arc::new(Sessions::new(&park_root));
+
+        let session_id = random_hex(16);
+        let csrf_token = random_hex(16);
+        let (events_tx, _) = broadcast::channel(256);
+
+        Arc::new(Self {
+            support_dir,
+            park_root,
+            cache_dir,
+            downloads_dir,
+            proxy,
+            store,
+            service,
+            transport,
+            sessions,
+            tauri_handle: RwLock::new(None),
+            loopback_port: AtomicU16::new(0),
+            session_id,
+            csrf_token,
+            locked: AtomicBool::new(false),
+            settings_version: AtomicU64::new(1),
+            settings: RwLock::new(settings),
+            events_tx,
+            media_auths: Mutex::new(HashMap::new()),
+            media_tokens: Mutex::new(HashMap::new()),
+            manifest_cache: Mutex::new(HashMap::new()),
+            work_cache: Mutex::new(HashMap::new()),
+            post_cache: Mutex::new(HashMap::new()),
+            playback_sessions: Mutex::new(HashMap::new()),
+            video_lines_cache: Mutex::new(HashMap::new()),
+            comic_chapters: Mutex::new(HashMap::new()),
+            icon_neg_cache: Mutex::new(HashMap::new()),
+            login_sessions: Mutex::new(HashMap::new()),
+            web_players: Mutex::new(HashMap::new()),
+            game_sessions: Mutex::new(HashMap::new()),
+            game_offers_cache: Mutex::new(HashMap::new()),
+            verifications: Mutex::new(HashMap::new()),
+            logs: Mutex::new(Vec::new()),
+            next_id: AtomicU64::new(1),
+        })
+    }
+
+    pub fn req_id(&self) -> String {
+        format!("req-{}", self.next_id.fetch_add(1, Ordering::Relaxed))
+    }
+
+    pub fn emit_event(&self, event_type: &str, payload: Value) {
+        let evt = json!({
+            "eventId": self.req_id(),
+            "eventType": event_type,
+            "createdAt": iso_now(),
+            "payload": payload,
+        });
+        let _ = self.events_tx.send(evt);
+    }
+
+    pub fn log(&self, level: &str, event: &str, source: Option<&str>, code: Option<&str>, status: Option<u16>) {
+        if let Ok(mut guard) = self.logs.lock() {
+            guard.push(DiagnosticEntry {
+                at: iso_now(),
+                level: level.to_string(),
+                event: event.to_string(),
+                source: source.map(str::to_string),
+                code: code.map(str::to_string),
+                status,
+            });
+            if guard.len() > 500 {
+                let drop_n = guard.len() - 500;
+                guard.drain(0..drop_n);
+            }
+        }
+    }
+
+    pub fn pin_path(&self) -> PathBuf {
+        self.support_dir.join("app-lock.pin")
+    }
+
+    pub fn has_pin(&self) -> bool {
+        self.pin_path().is_file()
+    }
+
+    pub fn pin_digest(&self, pin: &str) -> String {
+        let mut h = Sha256::new();
+        h.update(b"HentaiPark Tauri PIN v1\0");
+        if let Ok(key) = fs::read(self.support_dir.join("device.key")) {
+            h.update(&key);
+        }
+        h.update(pin.as_bytes());
+        hex_encode(&h.finalize())
+    }
+
+    pub fn authorize_media(
+        &self,
+        source: &str,
+        resource_key: &str,
+        url: &str,
+        headers: Option<HashMap<String, String>>,
+    ) -> Value {
+        let auth_id = format!("auth_{}", random_hex(12));
+        let expires_at = now_ms() + 3600_000;
+        let rec = MediaAuthRecord {
+            source: source.to_string(),
+            url: url.to_string(),
+            resource_key: resource_key.to_string(),
+            expires_at,
+            headers,
+            local_url: None,
+            comic_page: None,
+            chunk_resource: None,
+        };
+        if let Ok(mut map) = self.media_auths.lock() {
+            if map.len() > 8192 {
+                let now = now_ms();
+                map.retain(|_, v| v.expires_at > now);
+                if map.len() > 8192 {
+                    map.clear();
+                }
+            }
+            map.insert(auth_id.clone(), rec);
+        }
+        json!({
+            "source": source,
+            "resourceKey": resource_key,
+            "authorizationId": auth_id,
+        })
+    }
+
+    pub fn authorize_direct_media(&self, source: &str, resource_key: &str, local_url: &str) -> Value {
+        let auth_id = format!("dir_{}", random_hex(12));
+        let expires_at = now_ms() + 3600_000;
+        let rec = MediaAuthRecord {
+            source: source.to_string(),
+            url: local_url.to_string(),
+            resource_key: resource_key.to_string(),
+            expires_at,
+            headers: None,
+            local_url: Some(local_url.to_string()),
+            comic_page: None,
+            chunk_resource: None,
+        };
+        if let Ok(mut map) = self.media_auths.lock() {
+            map.insert(auth_id.clone(), rec.clone());
+        }
+        if let Ok(mut tmap) = self.media_tokens.lock() {
+            tmap.insert(auth_id.clone(), rec);
+        }
+        json!({
+            "source": source,
+            "resourceKey": resource_key,
+            "authorizationId": auth_id,
+            "directUrl": format!("/api/v1/media/direct/{}", auth_id),
+        })
+    }
+
+    pub fn authorize_comic_page(
+        &self,
+        source: &str,
+        resource_key: &str,
+        chapter_handle: &str,
+        page_index: i32,
+    ) -> Value {
+        let auth_id = format!("pg_{}", random_hex(12));
+        let expires_at = now_ms() + 3600_000;
+        let rec = MediaAuthRecord {
+            source: source.to_string(),
+            url: String::new(),
+            resource_key: resource_key.to_string(),
+            expires_at,
+            headers: None,
+            local_url: None,
+            comic_page: Some((chapter_handle.to_string(), page_index)),
+            chunk_resource: None,
+        };
+        if let Ok(mut map) = self.media_auths.lock() {
+            map.insert(auth_id.clone(), rec.clone());
+        }
+        if let Ok(mut tmap) = self.media_tokens.lock() {
+            tmap.insert(auth_id.clone(), rec);
+        }
+        json!({
+            "source": source,
+            "resourceKey": resource_key,
+            "authorizationId": auth_id,
+            "directUrl": format!("/api/v1/media/direct/{}", auth_id),
+        })
+    }
+
+    pub fn authorize_chunk_media(
+        &self,
+        source: &str,
+        resource_key: &str,
+        resource: Value,
+    ) -> Value {
+        let auth_id = format!("chk_{}", random_hex(12));
+        let expires_at = now_ms() + 3600_000;
+        let rec = MediaAuthRecord {
+            source: source.to_string(),
+            url: String::new(),
+            resource_key: resource_key.to_string(),
+            expires_at,
+            headers: None,
+            local_url: None,
+            comic_page: None,
+            chunk_resource: Some(resource),
+        };
+        if let Ok(mut map) = self.media_auths.lock() {
+            if map.len() > 8192 {
+                let now = now_ms();
+                map.retain(|_, v| v.expires_at > now);
+                if map.len() > 8192 {
+                    map.clear();
+                }
+            }
+            map.insert(auth_id.clone(), rec.clone());
+        }
+        if let Ok(mut tmap) = self.media_tokens.lock() {
+            tmap.insert(auth_id.clone(), rec);
+        }
+        json!({
+            "source": source,
+            "resourceKey": resource_key,
+            "authorizationId": auth_id,
+            "directUrl": format!("/api/v1/media/direct/{}", auth_id),
+        })
+    }
+
+    pub fn cache_work(&self, work: &Value) {
+        if let (Some(src), Some(id)) = (work["source"].as_str(), work["workId"].as_str()) {
+            if let Ok(mut map) = self.work_cache.lock() {
+                if map.len() > 4096 {
+                    map.clear();
+                }
+                map.insert((src.to_string(), id.to_string()), work.clone());
+            }
+        }
+    }
+
+    pub fn get_cached_work(&self, source: &str, work_id: &str) -> Option<Value> {
+        self.work_cache
+            .lock()
+            .ok()?
+            .get(&(source.to_string(), work_id.to_string()))
+            .cloned()
+    }
+
+    pub fn cache_post(&self, source: &str, post_id: &str, post: Value) {
+        if let Ok(mut map) = self.post_cache.lock() {
+            if map.len() > 2048 {
+                map.clear();
+            }
+            map.insert((source.to_string(), post_id.to_string()), post);
+        }
+    }
+
+    pub fn get_cached_post(&self, source: &str, post_id: &str) -> Option<Value> {
+        self.post_cache
+            .lock()
+            .ok()?
+            .get(&(source.to_string(), post_id.to_string()))
+            .cloned()
+    }
+
+    pub fn invalidate_manifest(&self, source: &str) {
+        if let Ok(mut map) = self.manifest_cache.lock() {
+            map.remove(source);
+        }
+    }
+
+    pub fn clear_manifest_cache(&self) {
+        if let Ok(mut map) = self.manifest_cache.lock() {
+            map.clear();
+        }
+    }
+
+    pub fn persist_settings(&self, next: &Value) -> Result<u64, std::io::Error> {
+        let _ = fs::create_dir_all(&self.park_root);
+        let path = self.park_root.join("settings.json");
+        let tmp = self.park_root.join("settings.json.tmp");
+        let bytes = serde_json::to_vec_pretty(next).unwrap_or_else(|_| b"{}".to_vec());
+        fs::write(&tmp, bytes)?;
+        let _ = fs::rename(&tmp, &path).or_else(|_| fs::copy(&tmp, &path).map(|_| ()));
+        let _ = fs::remove_file(&tmp);
+        if let Ok(mut guard) = self.settings.write() {
+            *guard = next.clone();
+        }
+        let ver = self.settings_version.fetch_add(1, Ordering::Relaxed) + 1;
+        Ok(ver)
+    }
+
+    pub fn register_verification(&self, manual: Arc<ManualRead>) -> ApiError {
+        let id = random_hex(16); // exactly 32 hex chars matching /^[\w-]{32}$/
+        if let Ok(mut map) = self.verifications.lock() {
+            if map.len() > 64 {
+                map.clear();
+            }
+            map.insert(id.clone(), manual);
+        }
+        ApiError::with_details(
+            StatusCode::FORBIDDEN,
+            "VERIFICATION_REQUIRED",
+            json!({ "verificationId": id }),
+        )
+    }
+
+    pub fn manifest_value(&self, source: &str) -> Result<Value, ApiError> {
+        if let Ok(map) = self.manifest_cache.lock() {
+            if let Some(cached) = map.get(source) {
+                return Ok(cached.clone());
+            }
+        }
+        let req = park_ffi::Request::new();
+        let text = self
+            .service
+            .source_manifest(source.to_string(), req)
+            .map_err(ApiError::from)?;
+        let mut val: Value = serde_json::from_str(&text)
+            .map_err(|_| ApiError::new(StatusCode::BAD_GATEWAY, "PARSE"))?;
+        // Align runtime manifest capabilities with the Web contract:
+        // park_runtime.js omits capabilities.feed, which the Web SPA requires for /source/:key and /browse.
+        let has_feeds = val["feeds"].as_array().is_some_and(|a| !a.is_empty());
+        let has_rankings = val["rankings"].as_array().is_some_and(|a| !a.is_empty());
+        if let Some(obj) = val.as_object_mut() {
+            let caps = obj
+                .entry("capabilities")
+                .or_insert_with(|| json!({}));
+            if let Some(cmap) = caps.as_object_mut() {
+                if !cmap.contains_key("feed") {
+                    cmap.insert("feed".into(), json!(has_feeds));
+                }
+                if !cmap.contains_key("rankings") {
+                    cmap.insert("rankings".into(), json!(has_rankings));
+                }
+            }
+        }
+        if let Ok(mut map) = self.manifest_cache.lock() {
+            map.insert(source.to_string(), val.clone());
+        }
+        Ok(val)
+    }
+
+    pub fn browse_value(
+        &self,
+        source: &str,
+        method: park_ffi::BrowseMethod,
+        args: Value,
+    ) -> Result<Value, ApiError> {
+        let req = park_ffi::Request::new();
+        let res = self
+            .service
+            .browse(source.to_string(), method, args.to_string(), req)
+            .map_err(ApiError::from)?;
+        if let Some(conf) = res.confirmation {
+            return Err(self.register_verification(conf));
+        }
+        let text = res
+            .content
+            .ok_or_else(|| ApiError::new(StatusCode::BAD_GATEWAY, "PARSE"))?;
+        serde_json::from_str(&text)
+            .map_err(|_| ApiError::new(StatusCode::BAD_GATEWAY, "PARSE"))
+    }
+}
+
+pub fn default_settings() -> Value {
+    json!({
+        "ageConfirmed": false,
+        "onboardingCompleted": false,
+        "theme": "system",
+        "language": "",
+        "coverBlur": false,
+        "appLockEnabled": false,
+        "incognito": false,
+        "notificationsEnabled": false,
+        "dataSavingMode": "off",
+        "homeDimension": "all",
+        "homeMedia": "all",
+        "homeCategories": [],
+        "homeExpandedDomains": [],
+        "domainOrder": [],
+        "libraryDisplay": "grid",
+        "historyDisplay": "list",
+        "librarySort": "added",
+        "librarySortAsc": false,
+        "libraryFilterKind": "all",
+        "libraryFilterDownloaded": false,
+        "libraryFilterUnread": false,
+        "libraryFilterSources": [],
+        "blockedWords": [],
+        "cacheLimitMb": 1024,
+        "pdfPagesPerFile": 300,
+        "comicReaderMode": "vertical",
+        "novelFontSize": 18,
+        "novelLineHeight": 1.8,
+        "speechRate": 1.0,
+        "shortVideoPreload": 2,
+        "shortVideoKeep": 2
+    })
+}
+
+fn load_settings_file(park_root: &PathBuf) -> Value {
+    let mut base = default_settings();
+    if let Ok(bytes) = fs::read(park_root.join("settings.json")) {
+        if let Ok(Value::Object(saved)) = serde_json::from_slice::<Value>(&bytes) {
+            if let Some(obj) = base.as_object_mut() {
+                for (k, v) in saved {
+                    obj.insert(k, v);
+                }
+            }
+        }
+    }
+    base
+}
+
+pub fn random_hex(bytes_len: usize) -> String {
+    let mut buf = vec![0u8; bytes_len];
+    let _ = getrandom::getrandom(&mut buf);
+    hex_encode(&buf)
+}
+
+pub fn hex_encode(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
+}
+
+pub fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+pub fn iso_now() -> String {
+    chrono::Utc::now().to_rfc3339()
+}
+
+pub fn ms_to_iso(ms: i64) -> String {
+    chrono::DateTime::from_timestamp_millis(ms)
+        .map(|dt| dt.to_rfc3339())
+        .unwrap_or_else(iso_now)
+}
+
+/// Normalize a plugin-returned work object into the Web frontend `ApiWork` shape.
+pub fn normalize_work(state: &AppState, source: &str, manifest: &Value, raw: &Value) -> Value {
+    let work_id = raw["id"]
+        .as_str()
+        .or_else(|| raw["workId"].as_str())
+        .map(str::to_string)
+        .or_else(|| raw["id"].as_i64().map(|n| n.to_string()))
+        .unwrap_or_default();
+    let title = raw["title"]
+        .as_str()
+        .or_else(|| raw["name"].as_str())
+        .unwrap_or(&work_id)
+        .to_string();
+    let category = raw["category"]
+        .as_str()
+        .or_else(|| manifest["category"].as_str())
+        .unwrap_or("other")
+        .to_string();
+    let media_kind = raw["mediaKind"]
+        .as_str()
+        .or_else(|| raw["type"].as_str())
+        .or_else(|| manifest["type"].as_str())
+        .unwrap_or(match category.as_str() {
+            "novel" => "novel",
+            "asmr" => "voice",
+            "jav" | "adult" | "anime" | "shortvideo" | "aiDrama" | "recording" | "live" => "video",
+            "game" | "onlineGame" => "game",
+            "feed" => "article",
+            "tavern" => "tavern",
+            _ => "comic",
+        })
+        .to_string();
+
+    let cover_url = raw["cover"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            raw["coverImages"]
+                .as_array()
+                .and_then(|arr| arr.first())
+                .and_then(|item| item.as_str().or_else(|| item["url"].as_str()))
+        });
+    let cover_auth = cover_url.map(|u| {
+        state.authorize_media(source, &format!("cover:{source}:{work_id}"), u, None)
+    });
+
+    let caps = build_capabilities(manifest);
+    let mut out = json!({
+        "source": source,
+        "workId": work_id,
+        "title": title,
+        "sourceUrl": raw["url"].as_str().or_else(|| raw["sourceUrl"].as_str()).unwrap_or(""),
+        "mediaKind": media_kind,
+        "version": 1,
+        "updatedAt": raw["updatedAt"].as_str().unwrap_or(&iso_now()),
+        "category": category,
+        "capabilities": caps,
+        "blocked": false,
+    });
+
+    if let Some(obj) = out.as_object_mut() {
+        if let Some(auth) = cover_auth {
+            obj.insert("coverAuthorization".into(), auth);
+        }
+        if let Some(c) = cover_url {
+            obj.insert("cover".into(), json!(c));
+        }
+        for field in [
+            "summary",
+            "description",
+            "subtitle",
+            "duration",
+            "releaseDate",
+            "director",
+            "studio",
+            "publisher",
+            "series",
+            "uploader",
+            "size",
+            "comments",
+            "thumbnailsTotal",
+            "uploaded",
+            "pages",
+            "likes",
+            "views",
+            "rating",
+            "badge",
+            "language",
+            "editions",
+            "workCode",
+            "code",
+            "actors",
+            "authors",
+            "authorSearch",
+            "related",
+            "relatedSections",
+            "variants",
+            "tags",
+            "coverAspect",
+            "coverBlurred",
+            "previewOnly",
+            "presentation",
+            "voiceRoot",
+            "voiceSubtitles",
+            "voiceMediaForm",
+            "voiceLanguageStatus",
+        ] {
+            if let Some(val) = raw.get(field) {
+                if !val.is_null() {
+                    if field == "description" && !obj.contains_key("summary") {
+                        obj.insert("summary".into(), val.clone());
+                    } else if field == "code" {
+                        if !obj.contains_key("workCode") {
+                            obj.insert("workCode".into(), val.clone());
+                        }
+                    } else {
+                        obj.insert(field.into(), val.clone());
+                    }
+                }
+            }
+        }
+        // Normalize tags array into frontend WorkTag shape ({ source, namespace?, label, keyword?, ... })
+        // Supports plain strings, flat tag objects, and grouped { namespace, label, tags: [...] } objects.
+        if let Some(tags) = raw.get("tags").and_then(Value::as_array) {
+            let mut norm: Vec<Value> = Vec::new();
+            for t in tags {
+                if let Some(s) = t.as_str() {
+                    let trimmed = s.trim();
+                    if !trimmed.is_empty() {
+                        norm.push(json!({
+                            "source": source,
+                            "label": trimmed,
+                            "name": trimmed,
+                            "keyword": trimmed,
+                        }));
+                    }
+                } else if let Some(o) = t.as_object() {
+                    if let Some(children) = o.get("tags").and_then(Value::as_array) {
+                        let ns = o
+                            .get("namespace")
+                            .and_then(Value::as_str)
+                            .or_else(|| o.get("label").and_then(Value::as_str))
+                            .unwrap_or("");
+                        for child in children {
+                            if let Some(cs) = child.as_str() {
+                                let trimmed = cs.trim();
+                                if trimmed.is_empty() {
+                                    continue;
+                                }
+                                let mut item = json!({
+                                    "source": source,
+                                    "label": trimmed,
+                                    "name": trimmed,
+                                    "keyword": trimmed,
+                                });
+                                if !ns.is_empty() {
+                                    item["namespace"] = json!(ns);
+                                }
+                                norm.push(item);
+                            } else if let Some(co) = child.as_object() {
+                                let lbl = co
+                                    .get("label")
+                                    .and_then(Value::as_str)
+                                    .or_else(|| co.get("name").and_then(Value::as_str))
+                                    .unwrap_or("")
+                                    .trim();
+                                if lbl.is_empty() {
+                                    continue;
+                                }
+                                let mut m = co.clone();
+                                m.entry("source").or_insert_with(|| json!(source));
+                                m.insert("label".into(), json!(lbl));
+                                m.entry("name").or_insert_with(|| json!(lbl));
+                                m.entry("keyword").or_insert_with(|| json!(lbl));
+                                if !ns.is_empty() {
+                                    m.entry("namespace").or_insert_with(|| json!(ns));
+                                }
+                                norm.push(Value::Object(m));
+                            }
+                        }
+                    } else {
+                        let lbl = o
+                            .get("label")
+                            .and_then(Value::as_str)
+                            .or_else(|| o.get("name").and_then(Value::as_str))
+                            .unwrap_or("")
+                            .trim();
+                        if lbl.is_empty() {
+                            continue;
+                        }
+                        let mut m = o.clone();
+                        m.entry("source").or_insert_with(|| json!(source));
+                        m.insert("label".into(), json!(lbl));
+                        m.entry("name").or_insert_with(|| json!(lbl));
+                        m.entry("keyword").or_insert_with(|| json!(lbl));
+                        norm.push(Value::Object(m));
+                    }
+                }
+            }
+            obj.insert("tags".into(), Value::Array(norm));
+        }
+    }
+    state.cache_work(&out);
+    if !work_id.is_empty()
+        && (raw["presentation"].as_str() == Some("post")
+            || raw.get("media").and_then(Value::as_array).is_some())
+    {
+        state.cache_post(source, &work_id, raw.clone());
+    }
+    out
+}
+
+pub fn build_capabilities(manifest: &Value) -> Value {
+    let flags = manifest.get("capabilities").and_then(Value::as_object);
+    let flag = |k: &str| flags.and_then(|m| m.get(k)).and_then(Value::as_bool).unwrap_or(false);
+    let mut cap = flags.cloned().unwrap_or_default();
+    cap.insert("feed".into(), json!(flag("feed")));
+    cap.insert("search".into(), json!(flag("search")));
+    cap.insert("detail".into(), json!(flag("detail")));
+    cap.insert("chapter".into(), json!(flag("chapter") || flag("textChapter")));
+    cap.insert("videos".into(), json!(flag("videos")));
+    cap.insert("webVideo".into(), json!(flag("webVideo")));
+    cap.insert("reverseSearch".into(), json!(flag("reverseSearch")));
+    cap.insert("subscription".into(), json!(flag("subscription")));
+    cap.insert("ranking".into(), json!(flag("rankings")));
+    cap.insert("metadata".into(), json!(flag("metadataSearch") || flag("metadataDetail")));
+    cap.insert("comments".into(), json!(flag("comments")));
+    cap.insert("album".into(), json!(flag("album")));
+    cap.insert("subscriptionUpdates".into(), json!(flag("subscriptionUpdates")));
+    cap.insert("metadataOnly".into(), json!(manifest["metadataOnly"] == true));
+    cap.insert("reverseSearchOnly".into(), json!(manifest["reverseSearchOnly"] == true));
+    cap.insert("rankingOnly".into(), json!(manifest["rankingOnly"] == true));
+    Value::Object(cap)
+}
+
+pub struct ApiError {
+    pub status: StatusCode,
+    pub code: &'static str,
+    pub message: Option<String>,
+    pub details: Option<Value>,
+    pub cause_category: Option<&'static str>,
+}
+
+impl ApiError {
+    pub fn new(status: StatusCode, code: &'static str) -> Self {
+        Self { status, code, message: None, details: None, cause_category: None }
+    }
+    #[allow(dead_code)]
+    pub fn with_message(status: StatusCode, code: &'static str, msg: impl Into<String>) -> Self {
+        Self { status, code, message: Some(msg.into()), details: None, cause_category: None }
+    }
+    pub fn with_details(status: StatusCode, code: &'static str, details: Value) -> Self {
+        Self { status, code, message: None, details: Some(details), cause_category: None }
+    }
+    pub fn source_error(status: StatusCode, code: &'static str) -> Self {
+        Self { status, code, message: None, details: None, cause_category: Some("source") }
+    }
+}
+
+impl From<SourceFailure> for ApiError {
+    fn from(err: SourceFailure) -> Self {
+        match err {
+            SourceFailure::LoginRequired => Self::source_error(StatusCode::UNAUTHORIZED, "LOGIN_REQUIRED"),
+            SourceFailure::ConfirmationRequired => Self::source_error(StatusCode::FORBIDDEN, "VERIFICATION_REQUIRED"),
+            SourceFailure::NotFound => Self::source_error(StatusCode::NOT_FOUND, "NOT_FOUND"),
+            SourceFailure::Unsupported => Self::source_error(StatusCode::UNPROCESSABLE_ENTITY, "UNSUPPORTED"),
+            SourceFailure::Timeout | SourceFailure::ReceiveTimeout => Self::source_error(StatusCode::GATEWAY_TIMEOUT, "TIMEOUT"),
+            SourceFailure::Cancelled => Self::source_error(StatusCode::REQUEST_TIMEOUT, "CANCELLED"),
+            SourceFailure::AccessDenied | SourceFailure::FirewallBlocked => Self::source_error(StatusCode::FORBIDDEN, "BLOCKED"),
+            SourceFailure::Limit => Self::source_error(StatusCode::TOO_MANY_REQUESTS, "RATE_LIMITED"),
+            SourceFailure::Configuration => Self::source_error(StatusCode::BAD_REQUEST, "CONFIG"),
+            SourceFailure::Parse => Self::source_error(StatusCode::BAD_GATEWAY, "PARSE"),
+            SourceFailure::Dns | SourceFailure::Connection | SourceFailure::Network => Self::source_error(StatusCode::BAD_GATEWAY, "NETWORK"),
+            SourceFailure::Storage => Self::new(StatusCode::INTERNAL_SERVER_ERROR, "STORAGE"),
+            SourceFailure::Unavailable => Self::source_error(StatusCode::BAD_GATEWAY, "UNAVAILABLE"),
+        }
+    }
+}
+
+impl From<StorageError> for ApiError {
+    fn from(err: StorageError) -> Self {
+        match err {
+            StorageError::MissingWork => Self::new(StatusCode::NOT_FOUND, "NOT_FOUND"),
+            StorageError::Conflict => Self::new(StatusCode::CONFLICT, "CONFLICT"),
+            StorageError::Cancelled => Self::new(StatusCode::REQUEST_TIMEOUT, "CANCELLED"),
+            StorageError::InvalidProgress | StorageError::InvalidDownload | StorageError::InvalidBackup => {
+                Self::new(StatusCode::BAD_REQUEST, "BAD_REQUEST")
+            }
+            _ => Self::new(StatusCode::INTERNAL_SERVER_ERROR, "STORAGE"),
+        }
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let mut body = json!({
+            "error": {
+                "code": self.code,
+                "message": self.message.as_deref().unwrap_or(self.code),
+                "retryable": matches!(self.status, StatusCode::BAD_GATEWAY | StatusCode::GATEWAY_TIMEOUT | StatusCode::TOO_MANY_REQUESTS),
+            }
+        });
+        if let Some(cat) = self.cause_category {
+            body["error"]["causeCategory"] = json!(cat);
+        }
+        if let Some(details) = self.details {
+            body["error"]["details"] = details;
+        }
+        (self.status, Json(body)).into_response()
+    }
+}

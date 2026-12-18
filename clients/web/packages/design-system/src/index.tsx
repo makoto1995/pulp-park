@@ -12,21 +12,23 @@ import {
 
 export const designTokens = {
   colors: {
-    canvasStart: '#EAF1FC',
-    canvasEnd: '#F4F1F4',
-    sidebar: '#E7F0FC',
-    primary: '#1268D5',
-    primaryHover: '#0D58B7',
-    text: '#17191D',
-    secondary: '#5F6672',
-    muted: '#737B88',
-    success: '#277E52',
-    warning: '#9A6400',
-    danger: '#B44250',
-    info: '#4B68B5',
+    canvasLight: '#F5F6F8',
+    surfaceLight: '#FFFFFF',
+    canvasDark: '#141518',
+    surfaceDark: '#1D1F23',
+    primary: '#165DFF',
+    primaryHover: '#4080FF',
+    primaryDark: '#3C7EFF',
+    text: '#1D2129',
+    secondary: '#4E5969',
+    muted: '#86909C',
+    success: '#00B42A',
+    warning: '#FF7D00',
+    danger: '#F53F3F',
+    info: '#165DFF',
   },
-  radius: { nav: '20px', panel: '18px', card: '14px', control: '999px', input: '12px' },
-  spacing: [4, 8, 12, 16, 24, 32, 48] as const,
+  radius: { nav: '12px', panel: '14px', card: '12px', cover: '10px', control: '8px', input: '8px', pill: '999px' },
+  spacing: [4, 8, 12, 16, 20, 24, 32, 48] as const,
 } as const;
 
 function parseHexColor(hex: string): [number, number, number] | null {
@@ -96,38 +98,94 @@ export function seedColorToHex(seedColor: number | string | undefined): string |
   return undefined;
 }
 
+function relativeLuminance(r: number, g: number, b: number): number {
+  const channel = (v: number) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+}
+
+function contrastRatio(rgbA: [number, number, number], rgbB: [number, number, number]): number {
+  const la = relativeLuminance(...rgbA);
+  const lb = relativeLuminance(...rgbB);
+  const lighter = Math.max(la, lb);
+  const darker = Math.min(la, lb);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+/** Returns high-contrast ink ('#ffffff' or '#1d2129') for any hex background color (WCAG-safe). */
+export function contrastInkForHex(hex: string): '#ffffff' | '#1d2129' {
+  const rgb = parseHexColor(hex);
+  if (!rgb) return '#ffffff';
+  const whiteContrast = contrastRatio(rgb, [255, 255, 255]);
+  const darkContrast = contrastRatio(rgb, [29, 33, 41]);
+  return whiteContrast >= darkContrast ? '#ffffff' : '#1d2129';
+}
+
 export function hexToSeedColor(hex: string): number {
   const rgb = parseHexColor(hex);
-  if (!rgb) return 0xff2f6fae;
+  if (!rgb) return 0xff165dff;
   return ((0xff000000 | (rgb[0] << 16) | (rgb[1] << 8) | rgb[2]) >>> 0);
 }
 
-/** Derives WCAG AA contrast-safe accent tokens from a user seed color (ARGB int or hex string). */
+/** Derives WCAG AA contrast-safe Arco-style accent tokens from a user seed color (ARGB int or hex string). */
 export function computeSeedPalette(seedColor: number | string | undefined, mode: 'light' | 'dark') {
   const normalizedHex = seedColorToHex(seedColor);
   const rgb = normalizedHex ? parseHexColor(normalizedHex) : null;
-  if (!rgb) {
+  if (!rgb || normalizedHex === '#165dff') {
     return mode === 'dark'
-      ? { accent: '#8db7e6', accentHover: '#b4d2f1', soft: '#21344b', onAction: '#0b1522', themeMeta: '#0d1119' }
-      : { accent: '#2f6fae', accentHover: '#245b90', soft: '#e8f1fb', onAction: '#ffffff', themeMeta: '#edf1f8' };
+      ? {
+          accent: '#3c7eff',
+          accentHover: '#6aa1ff',
+          soft: 'rgb(60 126 255 / 16%)',
+          softBorder: 'rgb(60 126 255 / 32%)',
+          shadow: 'rgb(60 126 255 / 26%)',
+          onAction: '#ffffff',
+          themeMeta: '#141518',
+        }
+      : {
+          accent: '#165dff',
+          accentHover: '#4080ff',
+          soft: '#e8f3ff',
+          softBorder: '#bedaff',
+          shadow: 'rgb(22 93 255 / 20%)',
+          onAction: '#ffffff',
+          themeMeta: '#f5f6f8',
+        };
   }
   const [h, s] = rgbToHsl(rgb[0], rgb[1], rgb[2]);
-  const sat = Math.max(0.38, Math.min(0.82, s));
+  const sat = Math.max(0.42, Math.min(0.86, s));
   if (mode === 'dark') {
+    const accent = hslToHex(h, Math.min(0.88, sat * 0.92), 0.64);
+    const accentRgb = parseHexColor(accent)!;
+    const onAction = contrastInkForHex(accent);
     return {
-      accent: hslToHex(h, sat * 0.85, 0.72),
-      accentHover: hslToHex(h, sat * 0.9, 0.8),
-      soft: hslToHex(h, sat * 0.55, 0.22),
-      onAction: '#0b121c',
-      themeMeta: '#0d1119',
+      accent,
+      accentHover: hslToHex(h, Math.min(0.92, sat * 0.95), 0.72),
+      soft: `rgb(${accentRgb[0]} ${accentRgb[1]} ${accentRgb[2]} / 18%)`,
+      softBorder: `rgb(${accentRgb[0]} ${accentRgb[1]} ${accentRgb[2]} / 34%)`,
+      shadow: `rgb(${accentRgb[0]} ${accentRgb[1]} ${accentRgb[2]} / 26%)`,
+      onAction,
+      themeMeta: '#141518',
     };
   }
+  let lig = 0.45;
+  let accent = hslToHex(h, sat, lig);
+  let accentRgb = parseHexColor(accent)!;
+  while (contrastRatio(accentRgb, [255, 255, 255]) < 4.5 && lig > 0.28) {
+    lig -= 0.02;
+    accent = hslToHex(h, sat, lig);
+    accentRgb = parseHexColor(accent)!;
+  }
   return {
-    accent: hslToHex(h, sat, 0.39),
-    accentHover: hslToHex(h, sat, 0.32),
-    soft: hslToHex(h, sat * 0.65, 0.93),
+    accent,
+    accentHover: hslToHex(h, sat, Math.min(0.56, lig + 0.07)),
+    soft: `rgb(${accentRgb[0]} ${accentRgb[1]} ${accentRgb[2]} / 11%)`,
+    softBorder: `rgb(${accentRgb[0]} ${accentRgb[1]} ${accentRgb[2]} / 28%)`,
+    shadow: `rgb(${accentRgb[0]} ${accentRgb[1]} ${accentRgb[2]} / 20%)`,
     onAction: '#ffffff',
-    themeMeta: '#edf1f8',
+    themeMeta: '#f5f6f8',
   };
 }
 
@@ -142,9 +200,36 @@ export function applySeedTheme(
   root.style.setProperty('--control-accent', palette.accent);
   root.style.setProperty('--control-accent-hover', palette.accentHover);
   root.style.setProperty('--control-soft', palette.soft);
+  root.style.setProperty('--control-soft-border', palette.softBorder);
+  root.style.setProperty('--control-accent-shadow', palette.shadow);
   root.style.setProperty('--user-on-accent', palette.onAction);
+  if (typeof document.body !== 'undefined' && document.body) {
+    if (mode === 'dark') document.body.setAttribute('arco-theme', 'dark');
+    else document.body.removeAttribute('arco-theme');
+  }
   const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   if (meta) meta.content = customMetaColor ?? palette.themeMeta;
+}
+
+/** Grouped rounded surface with hairline dividers (aligned across Web Settings and Android RowGroup). */
+export function RowGroup({
+  title,
+  footer,
+  className = '',
+  children,
+}: {
+  title?: string;
+  footer?: ReactNode;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className={`hp-row-group ${className}`.trim()}>
+      {title ? <h3 className="hp-row-group-title">{title}</h3> : null}
+      <div className="hp-row-group-surface">{children}</div>
+      {footer ? <p className="hp-row-group-footer">{footer}</p> : null}
+    </section>
+  );
 }
 
 export function StatusMessage({

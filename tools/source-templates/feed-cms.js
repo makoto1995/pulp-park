@@ -173,7 +173,7 @@
     return {root, blocks, videos};
   }
   Park.register({
-    key: SITE.key, name: SITE.name, version: '0.0.13', minAppVersion: '0.13.6',
+    key: SITE.key, name: SITE.name, version: '0.0.14', minAppVersion: '0.13.6',
     type: 'article', category: 'feed', color: '#488A7B', language: 'zh',
     description: '吃瓜图文，支持分类、标签、搜索与视频',
     i18n: {
@@ -185,9 +185,9 @@
       ru: {[SITE.name]: SITE.names['ru'],'吃瓜图文，支持分类、标签、搜索与视频':'Статьи с изображениями, категориями, тегами, поиском и видео'},
       ar: {[SITE.name]: SITE.names['ar'],'吃瓜图文，支持分类、标签、搜索与视频':'مقالات مصورة مع تصنيفات ووسوم وبحث وفيديو'},
     },
-    homepage: SITE.homepage || SITE.home, domains: [SITE.domain], network: {mode: 'native', vpnHint: true},
+    homepage: SITE.homepage || SITE.home, domains: SITE.domains || [SITE.domain], network: {mode: 'native', vpnHint: true},
     imageDecrypt: {type: 'aes-cbc', key: 'f5d965df75336270', iv: '97b60394abc2fbe1'},
-    media: {mode: 'native', scope: 'session', origin: SITE.home},
+    media: {mode: 'native', scope: 'session', origin: SITE.home, ...(SITE.domains ? {referrerDomains: SITE.domains} : {})},
     linkPatterns: [SITE.linkPattern + '/archives/([1-9]\\d{0,14})(?:\\.html|/)(?:[?#]|$)'],
     idPattern: '^([1-9]\\d{0,14})$',
     defaultFeed: 'recommend',
@@ -248,13 +248,8 @@
           seen.add(id);
           items.push({id, title, cover: image(card.querySelector('img'), base), mediaKind: 'article'});
         }
-        // 有结果时页面也带有空状态模板。存在服务端结果区或卡片时仍须成功解析。
-        if (search && !items.length && !doc.querySelector('.search-ssr, .result-item, .video-item') &&
-            doc.querySelector('.search-result-page .result-nodata, .search-empty, .empty-result')) {
-          return {items, page, hasNext: false};
-        }
         if (!items.length && !doc.querySelector('.pagination, .tag-main-list, .video-list') &&
-            !(search && doc.querySelector('a.category-nav__link'))) throw Park.error('PARSE', '加载失败');
+            !(search && doc.querySelector('a.category-nav__link, .search-empty, .empty-result'))) throw Park.error('PARSE', '加载失败');
         return {items, page, hasNext: !!doc.querySelector('link[rel="next"], .pagination a.next, a[rel="next"]')};
       }
       for (const card of doc.querySelectorAll('article .post-card')) {

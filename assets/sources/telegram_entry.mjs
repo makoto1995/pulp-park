@@ -69,6 +69,14 @@ class Transport extends EventEmitter {
           timeout: 18000,
         },
       );
+      if (res.status === 404) {
+        this.fail(Park.error('LOGIN_REQUIRED', '登录信息无效，请重新登录'));
+        return;
+      }
+      if (res.status === 429) {
+        this.fail(Park.error('BLOCKED', '请求过于频繁，请稍后重试'));
+        return;
+      }
       if (!res.ok) throw new Error('HTTP');
       const body = from64(res.body);
       if (body.length === 4) {
@@ -170,7 +178,7 @@ function sessionValue(text) {
     data = Object.fromEntries(
       [
         ...String(text).matchAll(
-          /(dc\d+_auth_key|dc)\s*[:=]\s*["']?([a-fA-F0-9]+)/g,
+          /(dc\d+_auth_key|dcId|dcID|dc)\s*[:=]\s*["']?([a-fA-F0-9]+)/g,
         ),
       ].map((m) => [m[1], m[2]]),
     );
@@ -181,20 +189,44 @@ function sessionValue(text) {
     if (typeof value !== 'string') return value;
     try { return JSON.parse(value); } catch (_) { return value; }
   };
-  const dc = Number(scalar(data.dc)),
-    keys = {};
-  for (let i = 1; i <= 5; i++) {
-    let v = scalar(data['dc' + i + '_auth_key']);
-    if (typeof v === 'string') {
-      v = v.replace(/^["']|["']$/g, '');
-      if (!/^[a-fA-F0-9]{512}$/.test(v))
-        throw Park.error('CONFIG', '授权会话格式无效');
-      keys[i] = v;
+  const extract = (obj, fallbackDc) => {
+    if (!obj || typeof obj !== 'object') return null;
+    const keys = {};
+    for (let i = 1; i <= 5; i++) {
+      let v = scalar(obj['dc' + i + '_auth_key']);
+      if (typeof v === 'string') {
+        v = v.replace(/^["']|["']$/g, '').trim();
+        if (/^[a-fA-F0-9]{512}$/.test(v)) keys[i] = v;
+      }
+    }
+    const authObj = scalar(obj.user_auth);
+    const dc = Number(
+      scalar(obj.dc) ||
+      scalar(obj.dcId) ||
+      scalar(obj.dcID) ||
+      (authObj && typeof authObj === 'object' ? (authObj.dcID || authObj.dcId) : 0) ||
+      fallbackDc ||
+      0,
+    );
+    if (![1, 2, 3, 4, 5].includes(dc) || !keys[dc]) return null;
+    const hasUser = Boolean(obj.userId || (authObj && typeof authObj === 'object' && authObj.id));
+    return { dc, keys, hasUser };
+  };
+  // 1. Prefer modern WebK / WebA multi-account slots (account1..account4) with a signed-in userId
+  const candidates = [];
+  for (let n = 1; n <= 4; n++) {
+    const slot = scalar(data['account' + n]);
+    if (slot && typeof slot === 'object' && !slot.isTest) {
+      const parsed = extract(slot, 0);
+      if (parsed) candidates.push(parsed);
     }
   }
-  if (![1, 2, 3, 4, 5].includes(dc) || !keys[dc])
-    throw Park.error('CONFIG', '授权会话格式无效');
-  return { dc, keys };
+  const signedSlot = candidates.find((c) => c.hasUser) || candidates[0];
+  if (signedSlot) return { dc: signedSlot.dc, keys: signedSlot.keys };
+  // 2. Direct single-account object (top-level dc/dcId/user_auth + dc1..5_auth_key)
+  const direct = extract(data, 0);
+  if (direct) return { dc: direct.dc, keys: direct.keys };
+  throw Park.error('CONFIG', '授权会话格式无效');
 }
 function rpc(source, method, params, options) {
   const pending = rpcQueue
@@ -606,7 +638,7 @@ Park.register({
   },
   key: 'telegram',
   name: 'Telegram',
-  version: '0.0.13', minAppVersion: '0.9.2',
+  version: '0.0.14', minAppVersion: '0.9.2',
   postShortVideos: true,
   type: 'video',
   category: 'other',
@@ -623,7 +655,11 @@ Park.register({
     title: '登录 Telegram',
     loginUrl: 'https://web.telegram.org/k/',
     cookieUrl: 'https://web.telegram.org/k/',
-    localStorageKeys: ['dc', 'dc1_auth_key', 'dc2_auth_key', 'dc3_auth_key', 'dc4_auth_key', 'dc5_auth_key'],
+    localStorageKeys: [
+      'dc', 'user_auth',
+      'dc1_auth_key', 'dc2_auth_key', 'dc3_auth_key', 'dc4_auth_key', 'dc5_auth_key',
+      'account1', 'account2', 'account3', 'account4',
+    ],
     hint: '在 Telegram 网页完成登录后返回应用；不会自动加入频道。',
     fields: [{ key: 'session', label: '授权会话', secret: true }],
     async login(values) {
@@ -639,16 +675,18 @@ Park.register({
         const name = u[0].username || u[0].first_name || 'Telegram';
         this.store.set('session', session);
         this.store.set('account', { name });
+        await this.store.flush();
         return { name };
       } catch (e) {
         stop();
         throw e;
       }
     },
-    logout() {
+    async logout() {
       stop();
       this.store.set('session', null);
       this.store.set('account', null);
+      await this.store.flush();
     },
     status() {
       const a = this.store.get('account');

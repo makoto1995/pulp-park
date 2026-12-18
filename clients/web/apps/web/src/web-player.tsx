@@ -8,8 +8,90 @@ const message = (error: unknown) => error instanceof ApiError ? error.message : 
 const clock = (seconds: number) => Math.floor(Math.max(0, seconds) / 60) + ':' + String(Math.floor(Math.max(0, seconds)) % 60).padStart(2, '0');
 
 export function ControlledWebPlayer({ player, onRetry }: { player: WebPlayer; onRetry: () => void }) {
+  if (player.windowMode === 'native') {
+    return <NativeWebPlayerView player={player} onRetry={onRetry} />;
+  }
   try { const resources = { frames: webPlayerUrl(player.frameUrl, 'frames'), audio: webPlayerUrl(player.audioUrl, 'audio') }; return <WebPlayerView player={player} onRetry={onRetry} resources={resources} />; }
   catch (reason) { return <StatusMessage tone="danger" title={t("网页播放不可用")}>{message(reason)}<button className="chip" onClick={onRetry}>{t("重新打开网页播放")}</button></StatusMessage>; }
+}
+
+function NativeWebPlayerView({ player, onRetry }: { player: WebPlayer; onRetry: () => void }) {
+  const [status, setStatus] = useState<WebPlayerStatus>();
+  const [closed, setClosed] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const abort = new AbortController();
+    let timer: number | undefined;
+    const poll = async () => {
+      try {
+        const value = await api.webPlayerStatus(player.statusUrl, abort.signal);
+        if (abort.signal.aborted) return;
+        setStatus(value);
+        if (value.state === 'closed' || value.state === 'failed') {
+          setClosed(true);
+          return;
+        }
+      } catch {
+        if (!abort.signal.aborted) {
+          setClosed(true);
+          return;
+        }
+      }
+      if (!abort.signal.aborted) timer = window.setTimeout(() => void poll(), 1000);
+    };
+    void poll();
+    const closeOnLeave = () => {
+      void api.webPlayerControl(player.controlUrl, { action: 'close' }, true).catch(() => undefined);
+    };
+    window.addEventListener('pagehide', closeOnLeave);
+    return () => {
+      abort.abort();
+      if (timer) clearTimeout(timer);
+      window.removeEventListener('pagehide', closeOnLeave);
+    };
+  }, [player.controlUrl, player.statusUrl]);
+
+  const sendAction = async (action: 'focus' | 'close') => {
+    setBusy(true);
+    try {
+      await api.webPlayerControl(player.controlUrl, { action });
+      if (action === 'close') setClosed(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="web-player settings-panel" aria-label={t("网页播放器")}>
+      {closed ? (
+        <StatusMessage tone="warning" title={t("独立播放窗口已关闭，可重新打开。")}>
+          <button type="button" className="primary-link" onClick={onRetry}>{t("重新打开网页播放")}</button>
+        </StatusMessage>
+      ) : (
+        <>
+          <p role="status">{t("已在独立原生窗口中打开原站网页播放器，可直接在窗口中播放与全屏。")}</p>
+          {(status?.title || status?.url || player.url) ? (
+            <p className="muted" style={{ fontSize: 12, overflowWrap: 'anywhere' }}>
+              {status?.title ? `${status.title} · ` : ''}
+              {status?.url ?? player.url}
+            </p>
+          ) : null}
+          <div className="action-row">
+            <button type="button" className="primary-link" disabled={busy} onClick={() => void sendAction('focus')}>
+              {t("切换到播放窗口")}
+            </button>
+            <button type="button" className="chip" disabled={busy} onClick={onRetry}>
+              {t("重新打开网页播放")}
+            </button>
+            <button type="button" className="chip" disabled={busy} onClick={() => void sendAction('close')}>
+              {t("关闭播放窗口")}
+            </button>
+          </div>
+        </>
+      )}
+    </section>
+  );
 }
 function WebPlayerView({ player, onRetry, resources }: { player: WebPlayer; onRetry: () => void; resources: { frames: string; audio: string } }) {
   const [status, setStatus] = useState<WebPlayerStatus>(); const [error, setError] = useState(''); const [controlError, setControlError] = useState(''); const [soundError, setSoundError] = useState(''); const [busy, setBusy] = useState(false); const [seek, setSeek] = useState<number>(); const [volume, setVolume] = useState(1);

@@ -1,50 +1,44 @@
 [简体中文](../../../README.md) · [繁體中文](README.md) · [日本語](../ja/README.md) · [한국어](../ko/README.md) · [English](../en/README.md) · [Español](../es/README.md) · [Русский](../ru/README.md) · [العربية](../ar/README.md)
 
-<p align="center"><img src="../../images/banner.svg" alt="HentaiPark · 18+" width="100%"></p>
+<p align="center"><img src="../../images/banner.png" alt="PulpPark · 18+" width="100%"></p>
 
-<p align="center"><strong>成人內容聚合用戶端。探索、閱讀、觀看與收藏，一站完成。</strong></p>
+<p align="center"><strong>成人內容聚合用戶端。訂閱、書架、來源管理與閱讀觀看，一站完成。</strong></p>
 
-<p align="center">匯聚本子、裏番、JAV、寫真、影片、小說與遊戲，跨站搜尋、閱讀播放與內容管理，一站完成。</p>
+<p align="center">匯聚本子、裏番、JAV、寫真、影片、小說與遊戲，覆蓋 Windows、Linux 與 Android 三端統一介面。</p>
 
 <p align="center">
-  <a href="https://github.com/twobirdsfly/Hentai-Park/releases/latest"><img src="https://img.shields.io/github/v/release/twobirdsfly/Hentai-Park?label=Download&amp;color=C96442" alt="Download"></a>
+  <a href="https://github.com/makoto1995/pulp-park/releases/latest"><img src="https://img.shields.io/github/v/release/makoto1995/pulp-park?include_prereleases&amp;label=Download&amp;color=C96442" alt="Download"></a>
+  <a href="https://github.com/twobirdsfly/Hentai-Park"><img src="https://img.shields.io/badge/Inspired_by-twobirdsfly%2FHentai--Park-4B6BFB" alt="Inspired by twobirdsfly/Hentai-Park"></a>
   <img src="https://img.shields.io/badge/18%2B-Adult_content-C96442" alt="18+">
-  <img src="https://img.shields.io/badge/Android_7.0%2B-333333" alt="Android 7.0+">
+  <img src="https://img.shields.io/badge/Windows_%7C_Linux_%7C_Android-333333" alt="Windows | Linux | Android">
 </p>
 
-<p align="center"><a href="https://github.com/twobirdsfly/Hentai-Park/releases/latest">下載</a> · <a href="#screenshots">產品展示</a> · <a href="#features">功能</a> · <a href="#faq">常見問題</a> · <a href="https://github.com/twobirdsfly/Hentai-Park/issues">回報</a></p>
+<p align="center"><a href="https://github.com/makoto1995/pulp-park/releases">下載</a> · <a href="https://github.com/twobirdsfly/Hentai-Park">原始儲存庫</a> · <a href="#features">功能</a> · <a href="#faq">常見問題</a> · <a href="https://github.com/makoto1995/pulp-park/issues">回報</a></p>
 
-> **18+** 僅限成年人在當地法律允許的範圍內使用。內容來自第三方網站；HentaiPark 不託管原站內容。
+> **Inspired by [twobirdsfly/Hentai-Park](https://github.com/twobirdsfly/Hentai-Park)**
+> **PulpPark** 基於並受啟發於原始專案 **[twobirdsfly/Hentai-Park](https://github.com/twobirdsfly/Hentai-Park)**，為獨立維護與重塑的衍生分支。在此向原作者與社群貢獻者致謝，並完整保留原專案之 AGPL-3.0-only 授權與第三方聲明。
+
+> **18+** 僅限成年人在當地法律允許的範圍內使用。內容來自第三方網站；用戶端不託管原站內容。
 
 ## 下載與平台
 
-- **穩定版**：[v0.15.6](https://github.com/twobirdsfly/Hentai-Park/releases/tag/v0.15.6)
-- **體驗版**：[v0.17.2](https://github.com/twobirdsfly/Hentai-Park/releases/tag/v0.17.2)
+- **目前版本**：[v1.0.0-rc1](https://github.com/makoto1995/pulp-park/releases/tag/v1.0.0-rc1)
 
-HentaiPark 最初只為 Android 手機開發。**目前唯一推薦日常使用的是 Android 手機版。** 只有手機版的介面配置和操作體驗經過實機測試與反覆微調。Android 平板和其他各端都還在原型驗證階段。
+本分支已將 **Windows、Linux 與 Android** 統一至同一套純 Rust + Tauri v2 核心與響應式介面，三端共用一致的「訂閱 / 書架 / 來源 / 設定」體驗：
 
-- **Android 手機、Android 平板**：兩者皆可安裝 Android 7.0+ APK，多數裝置選 `arm64-v8a`。平板的大螢幕配置與操作仍在驗證中。
-- **iPhone、iPad**：iOS 或 iPadOS 15 以上可試用，IPA 須簽署後才能安裝。
-- **Windows**：依裝置選擇 x64 或 ARM64 安裝程式或可攜式 ZIP。
-- **macOS**：原生用戶端仍在開發，目前發布頁尚未提供 macOS 安裝套件。
-- **Linux** 在 Ubuntu 26.04 x86_64 上可[自行建置與安裝](../../linux/DEVELOPMENT.md)原生預覽版，發布頁尚未提供套件。
-- **Web**：可[自行架設](../../../clients/web/DEPLOYMENT.md)供一人使用，遠端存取需要執行個體的登入憑證，建議使用 HTTPS，可信任的私人網路也可透過 HTTP 直連。各端之間沒有自動同步。
+- **Windows（x64）**：單體可攜 `.exe`（內建 WebView2 承載與獨立登入/遊戲視窗），下載即用。
+- **Linux（x86_64）**：可攜 `.AppImage`（WebKitGTK 4.1），支援 XDG 目錄與 `portable.flag` 可攜模式。
+- **Android（7.0+）**：統一 Tauri v2 自簽名 `.apk`，內建原生全螢幕網頁登入與 Cookie / `localStorage` 同步，使用獨立套件名稱 `io.pulppark.app` 與獨立簽名，可與原版並行安裝。
+- **Web 自行架設**：可[自行部署](../../../clients/web/DEPLOYMENT.md)供個人使用，遠端存取需憑證並建議使用 HTTPS。
 
-[平台說明與安裝方式](PLATFORMS.md)
-
-<a id="screenshots"></a>
-
-## 產品展示
-
-https://github.com/user-attachments/assets/165f1524-9084-4437-bebb-fa9e23ebd316
+[平台說明與安裝方式](PLATFORMS.md) · [Web 與 Tauri 工程說明](../../web/DEVELOPMENT.md)
 
 ## 快速上手
 
-1. 在「發現」選擇內容分類並瀏覽網站，或搜尋作品、標籤、連結與番號。
-2. 開啟作品閱讀或播放，將作品加入「收藏」，需要離線時選擇下載。
-3. 從首頁「繼續看 → 全部」接著看，在「收藏 → 更新」查看新章節。
-
-需要登入或代理的網站，可在「我的 → 站點」與「我的 → 網路」中設定。
+1. **訂閱（預設首頁）**：首次進入可透過 3 步引導配置代理/帳號、逛來源一鍵訂閱或批次匯入原站追蹤名單；更新以帶封面的卡片資訊流與網格呈現。
+2. **來源**：於帳號與網路快捷區一鍵登入常用站點；站點目錄右側提供明確的「設定」與「瀏覽」按鈕，瀏覽任意欄目、篩選或搜尋時可一鍵訂閱目前條件。
+3. **書架**：集中管理收藏、下載、歷史紀錄與酒館角色卡。
+4. **設定**：調整外觀、語言、閱讀播放選項、代理網路、封鎖規則與加密備份。
 
 <a id="features"></a>
 
@@ -52,77 +46,48 @@ https://github.com/user-attachments/assets/165f1524-9084-4437-bebb-fa9e23ebd316
 
 | 功能 | 使用體驗 |
 | --- | --- |
-| 跨站搜尋 | 依二次元、三次元與媒體類型篩選，跨站搜尋，貼上連結或番號直達作品。 |
+| 全站條件訂閱 | 支援依欄目+篩選、關鍵字+篩選、標籤、連載章節與原站追蹤更新，視覺化條件建構器支援儲存前即時預覽。 |
+| 訂閱資訊流 | 帶真實封面、來源圖示、摘要、來源篩選膠囊與資訊流/網格切換的現代化更新頁，內建「繼續看」快捷列。 |
+| 三端統一架構 | Windows、Linux AppImage 與 Android 共用 Rust 核心與響應式介面，支援原生視窗/全螢幕網頁登入。 |
+| 跨站搜尋與來源中心 | 依二次元、三次元與媒體類型跨站搜尋，貼上連結或番號直達作品；來源頁提供帳號快捷區與雙按鈕操作。 |
 | 閱讀與觀看 | 吃瓜圖文與影片；漫畫捲動、翻頁與雙頁閱讀；影片選集、倍速與續播；小說書籤、標註與朗讀。 |
-| 收藏與追更 | 分組整理收藏、保留進度、查看新章節，訂閱作者、頻道與關鍵字。 |
-| 線上遊戲 | 免安裝遊玩網頁遊戲，可切換全螢幕與虛擬按鍵。 |
-| 離線與匯出 | 下載漫畫、影片、音聲、小說、貼文與文章附件及遊戲資源；匯入匯出 CBZ，將已完成的圖集章節匯出 PDF。 |
-| 榜單與反搜 | 瀏覽本子、裏番與 JAV 榜單，以圖片尋找作品線索。 |
-| 作品資料 | 瀏覽、搜尋與篩選作品資料，查看榜單原站詳情，選擇詳情與搜尋站點。 |
-| 原站互動資訊 | 查看支援網站的留言、回覆與圖片，在支援的直播間顯示彈幕。 |
-| 翻譯與過濾 | 翻譯標題、章節名稱、簡介、標籤、評論、內文、文字字幕和彈幕；優先使用目前語言詞包，依標籤封鎖內容。 |
-| 隱私與備份 | 應用程式鎖、無痕瀏覽、封面模糊及支援平台上的防截圖；備份收藏、進度、訂閱與設定。 |
+| 線上遊戲與離線匯出 | 免安裝遊玩 HTML5 與 Flash（Ruffle）網頁遊戲；下載各類作品並支援 CBZ / PDF 匯出。 |
+| 榜單、資料與反搜 | 瀏覽本子、裏番與 JAV 榜單及作品資料，支援以圖反搜尋找作品線索。 |
+| 翻譯與過濾 | 多端點自動降級翻譯標題、標籤、簡介、內文與評論，優先使用目前語言詞包並依標籤/作者封鎖。 |
+| 隱私與加密備份 | 應用程式鎖、無痕模式、封面模糊，以及 AES-256-GCM 加密之書庫/訂閱/工作階段備份還原。 |
 
 ## 支援的站點與服務
 
 [查看完整站點清單、排行榜與圖片反搜服務](SITES.md)
 
-**第三方外掛**由各自的作者獨立發布與維護。README 中推薦的儲存庫僅供參考，安裝外掛或更新前，請自行評估其安全性。
+**第三方外掛**由各自作者獨立發布與維護，安裝或更新前請自行評估安全性。
 
 <a id="faq"></a>
 
 ## 必要限制與常見問題
 
-酒館會將訊息、對話紀錄、角色設定、使用者人格及符合條件的世界書內容傳送至所選的 AI 服務，可能產生費用。無痕對話不會自動儲存，產生回覆時仍會傳送這些內容。參見[酒館與世界書](SITES.md)。
+酒館會將訊息、對話紀錄、角色設定、使用者人格及世界書內容傳送至所選 AI 服務，可能產生費用。詳見[酒館與世界書](SITES.md)。
 
-線上搜尋建議預設關閉。開啟後，站點可能在你送出搜尋前收到輸入內容。無痕模式會關閉線上建議，暫停自動檢查訂閱、書庫與更新。
-
-各網站的閱讀、播放、留言、訂閱與下載能力不同，以應用程式內顯示為準。網站更新可能要求先升級應用程式。
-
-圖片反搜會將圖片傳送至所選服務；本機反搜歷史未加密。手動登入時密碼與 Cookie 可見，請留意螢幕分享。
+線上搜尋建議預設關閉。無痕模式會關閉線上建議，並暫停自動檢查訂閱、書庫與更新。
 
 **網站打不開或內容不可用？**
 
-先檢查網路，再依提示登入、完成年齡確認或網站驗證。部分地區可能需要 VPN 或代理；內容與權限由原站決定。
+請先檢查網路與代理，再依提示登入、完成年齡確認或站點驗證。部分地區可能需要 VPN 或代理。
 
-**留言和彈幕可以發送嗎？**
+**如何保留收藏與進度？**
 
-留言、回覆與直播彈幕僅供閱讀。部分遊戲資源需要回覆解鎖時，會先顯示回覆內容，經你確認後才發送。
-
-**如何保留收藏和進度？**
-
-在「我的 → 備份」匯出或還原 .parkbak。還原時會合併資料。備份不含下載檔案，可選擇攜帶 Cookie 等網站登入與確認狀態供其他裝置使用，過期或綁定裝置的工作階段可能需要重新驗證。包含站點帳號或 Cookie 的備份必須加密。
-
-手動備份預設以密碼加密。僅在不含憑證時才可選擇明文，備份仍可能含有角色與對話紀錄。自動備份以本機金鑰加密。升級不會加密舊版明文檔案，請妥善保管。
-
-Web 備份預設包含模型連線設定和參數。匯出模型 API 金鑰須明確勾選並加密。原生端的書庫備份不含模型金鑰。
-
-線上遊戲存檔不包含在 .parkbak 中；遊戲內的單獨匯入匯出僅涵蓋 localStorage，不含 IndexedDB，匯出檔案未加密。
+於「設定 → 備份」匯出或還原備份。包含站點帳號或 Cookie 的備份強制加密。
 
 **如何回報問題？**
 
-透過 Issues 提供應用程式版本、網站與重現步驟。請隱藏帳號、Cookie、Token、備份及完整簽名連結。
+請透過 [Issues](https://github.com/makoto1995/pulp-park/issues) 提供版本、平台、站點與重現步驟，並隱藏真實帳號、Cookie、Token 與備份檔案。
 
 [日誌說明](DIAGNOSTICS.md)
 
-## Star History
+## 致謝與專案起源（Inspired by）
 
-<a href="https://www.star-history.com/#twobirdsfly/Hentai-Park&amp;Date">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=twobirdsfly/Hentai-Park&amp;type=Date&amp;theme=dark">
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=twobirdsfly/Hentai-Park&amp;type=Date">
-    <img alt="Star 數量隨日期變化" src="https://api.star-history.com/svg?repos=twobirdsfly/Hentai-Park&amp;type=Date">
-  </picture>
-</a>
-
-## 題外話
-
-本來只是朋友抱怨找資源太麻煩，想著寫個小玩具給他用，沒想到會有這麼多人感興趣。
-
-Android 版其實兩週左右就寫得差不多了，原本打算接著適配其他平台，結果 Claude 封了我的帳號、Gemini 三不五時就跳出驗證、GPT 說變笨就變笨，更新節奏拖慢了不少。目前推薦優先使用 Android 版。
-
-大家遇到問題歡迎開 [issue](https://github.com/twobirdsfly/Hentai-Park/issues)，也歡迎提 [PR](https://github.com/twobirdsfly/Hentai-Park/pulls) 幫助改善專案。
+本專案衍生並受啟發於 **[twobirdsfly/Hentai-Park](https://github.com/twobirdsfly/Hentai-Park)**，若想關注上游最新進展或使用原版原生用戶端，歡迎前往原始儲存庫：👉 **[https://github.com/twobirdsfly/Hentai-Park](https://github.com/twobirdsfly/Hentai-Park)**
 
 ---
 
-[AGPL-3.0 · 授權條款](../../../LICENSE) · [第三方聲明](../../licenses/README.md) · [平台說明](PLATFORMS.md)
+[AGPL-3.0 · 授權條款](../../../LICENSE) · [第三方聲明](../../licenses/README.md) · [平台說明](PLATFORMS.md) · [原始儲存庫](https://github.com/twobirdsfly/Hentai-Park)

@@ -105,7 +105,6 @@ import SwiftUI
 }
 
 @MainActor struct HistorySiteInteractions: View {
-    @StateObject private var prompt = SitePrompt()
     let work: LibraryWork
     let session: ProgressSession
     let library: SourceLibrary
@@ -144,9 +143,7 @@ import SwiftUI
                             .task(id: reload) {
                                 folderError = false
                                 do {
-                                    let response = try await prompt.perform {
-                                        try await session.siteFavoriteFolders(library, site: target, confirmation: $0)
-                                    }
+                                    let response = try await session.siteFavoriteFolders(library, site: target)
                                     try Task.checkCancellation()
                                     folders = response
                                     folderError = response.isEmpty
@@ -171,7 +168,6 @@ import SwiftUI
             Button(tr("完成")) { dismiss() }.keyboardShortcut(.cancelAction)
         }.padding().disabled(busy).interactiveDismissDisabled(busy)
         .task(id: reload) { await perform(nil) }
-        .siteConfirmation(prompt, tr: tr)
         .onReceive(NotificationCenter.default.publisher(for: .parkSiteAccountChanged)) { event in
             if event.object as? String == work.source { dismiss() }
         }
@@ -251,7 +247,6 @@ import SwiftUI
 }
 
 @MainActor private struct SiteFavoritesSheet: View {
-    @StateObject private var prompt = SitePrompt()
     let session: ProgressSession
     let library: SourceLibrary
     let site: InstalledSite
@@ -327,7 +322,6 @@ import SwiftUI
             request()
         }
         .task(id: revision) { await load() }
-        .siteConfirmation(prompt, tr: tr)
     }
 
     private func clearPage() {
@@ -351,9 +345,7 @@ import SwiftUI
         defer { if epoch == revision { loading = false } }
         do {
             if !append {
-                let result = try await prompt.perform {
-                    try await session.siteFavoriteFolders(library, site: site, confirmation: $0)
-                }
+                let result = try await session.siteFavoriteFolders(library, site: site)
                 guard epoch == revision, !Task.isCancelled else { return }
                 folders = result
                 if let current, !result.contains(where: { $0.id == current }) {
@@ -361,11 +353,8 @@ import SwiftUI
                     return
                 }
             }
-            let nextCursor = append ? cursor : nil
-            let result = try await prompt.perform {
-                try await session.siteFavorites(library, site: site, folder: current,
-                                                page: number, cursor: nextCursor, confirmation: $0)
-            }
+            let result = try await session.siteFavorites(library, site: site, folder: current,
+                                                        page: number, cursor: append ? cursor : nil)
             guard epoch == revision, !Task.isCancelled else { return }
             var merged = append ? items : []
             var seen = Set(merged.map(\.id))

@@ -60,7 +60,7 @@ public sealed class AppSettings
             [SettingsDomain.Video] = ["danmakuArea", "voiceBackgroundPlayback"],
             [SettingsDomain.Network] =
             [
-                "dataSavingMode", "proxy", "siteDnsFallback", "imageConcurrency", "cacheLimitMb",
+                "dataSavingMode", "proxy", "imageConcurrency", "cacheLimitMb",
                 "downloadConcurrency", "downloadSiteConcurrency", "downloadTaskConcurrency",
                 "downloadWifiOnly", "downloadDirectory", "pdfPagesPerFile",
             ],
@@ -87,7 +87,7 @@ public sealed class AppSettings
             [
                 "rememberedFilters", "rankingSelection", "searchHistories", "tagDownloadReminders",
                 "tagDownloadIgnoredSources", "aggregateExcluded", "autoTranslateContent",
-                "translateEngine", "translateTargets", "onlineSearchSuggestions",
+                "translateEngine", "translateTargets",
             ],
             [SettingsDomain.Filter] =
             [
@@ -416,12 +416,6 @@ public sealed class AppSettings
         set => Set("logMode", value ? "redacted" : "full");
     }
 
-    public bool SiteDnsFallback
-    {
-        get => GetBool("siteDnsFallback", false);
-        set => Set("siteDnsFallback", value);
-    }
-
     public string Proxy
     {
         get => GetString("proxy", string.Empty);
@@ -486,12 +480,6 @@ public sealed class AppSettings
     {
         get => GetBool("incognito", false);
         set => Set("incognito", value);
-    }
-
-    public bool OnlineSearchSuggestions
-    {
-        get => GetBool("onlineSearchSuggestions", false);
-        set => Set("onlineSearchSuggestions", value);
     }
 
     public string LibrarySort { get => GetString("librarySort", "added"); set => Set("librarySort", value); }

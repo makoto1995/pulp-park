@@ -66,7 +66,6 @@ import SwiftUI
   @State private var translatedWords:[String]=[]
   @State private var confirmReveal=false
   @State private var status: String?
-  @StateObject private var suggestionPrompt = SitePrompt()
 
   var body: some View {
     Group {
@@ -230,10 +229,7 @@ import SwiftUI
         await withTaskGroup(of:(String,[SiteQuerySuggestion]).self){g in
           for source in sites[i..<min(i+4,sites.count)]{
             g.addTask{[session,locale] in
-              let value=(try? await suggestionPrompt.perform { ticket in
-                try await session.querySuggestions(library,site:source,keyword:word,locale:locale,
-                  confirmation: ticket)
-              }) ?? []
+              let value=(try? await session.querySuggestions(library,site:source,keyword:word,locale:locale)) ?? []
               return (source.key,value)
             }
           }
@@ -342,7 +338,6 @@ import SwiftUI
       SearchTranslationPanel(session:session,library:InstalledSources.library,original:query.trimmingCharacters(in:.whitespacesAndNewlines),tr:tr,
                              close:{translatePrompt=false},accepted:{words in translatePrompt=false;submit(translations:words)})
     }
-    .siteConfirmation(suggestionPrompt, tr: tr)
   }
 
   private func setReveal(_ flag:Bool){

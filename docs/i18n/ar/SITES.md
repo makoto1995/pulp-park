@@ -31,7 +31,7 @@
 | الصوت وASMR | Hentai ASMR · ASMRHoney · Literotica Audio · ASMR Gay · ASMR Moon · EroASMR · JASMR |
 | القيل والقال | MRDS · Heiliao · 51CG |
 | معارض الصور | PixiBB · XiuRen · PornPics · CosplayTele · NudeCosplay |
-| الرسوم | Danbooru · yande.re · Gelbooru |
+| الرسوم | Danbooru · yande.re · Gelbooru · e621 |
 | دوجينشي / قصص مصورة | E-Hentai · 禁漫天堂 · nhentai · 绅士漫画 · 哔咔漫画 |
 | أنمي البالغين | Hanime1 · Hanime.tv · Rule34Video · Iwara · HentaiHaven |
 | JAV | MissAV · JableTV · 123AV · SupJav |
@@ -44,7 +44,7 @@
 | روايات | Cool18 · Book18 · Canovel · 69story · Literotica · Lush Stories · StoriesOnline |
 | الحانة | Chub AI · Character Tavern · RisuRealm |
 | موارد الألعاب | KUN Galgame · GalgameX · 次元茶馆 · ألعاب Shuishi |
-| ألعاب عبر الإنترنت | itch.io · Gamcore |
+| ألعاب عبر الإنترنت | itch.io · Gamcore · H-Flash · 2 Adult Flash Games |
 
 يستخدم التطبيق المشغّل الأصلي أولاً في xHamster وتسجيلات KoreanBJ.club. إذا كان التنسيق يتطلب مشغّل الموقع، يفتح التطبيق صفحة التشغيل. لا يتوفر التنزيل داخل التطبيق أثناء التشغيل عبر الويب.
 

@@ -2,12 +2,13 @@ import { confirmPage } from './confirmation.js';
 import { getSourceUserAgent } from './user-agent.js';
 import { interceptRequests, type ProtocolSession } from './interception.js';
 import { createBrowserTunnel } from './browser-tunnel.js';
+import { resolveBrowserExecutablePath } from './browser-executable.js';
 export { createGuardedContext, type GuardedPageContext, type GuardedContextOptions } from './guarded-context.js';
 export { BrowserNetworkExecutor } from './network-executor.js';
 export { fetchBrowserResource } from './resource-fetch.js';
+export { resolveBrowserExecutablePath } from './browser-executable.js';
 import { randomUUID } from 'node:crypto';
 import dns from 'node:dns/promises';
-import { access } from 'node:fs/promises';
 import { NetworkBroker, hostAllowed, isPrivateAddress, redirectRequest, validateNetworkUrl } from '@hentai-park/source-host';
 import { toAbortError } from '@hentai-park/source-contract';
 import type { PluginManifest, NetworkConfirmation } from '@hentai-park/source-contract';
@@ -93,9 +94,8 @@ export interface BrowserPage {
   readHtml?(): Promise<string>;
   confirmation?(
     declaration: NetworkConfirmation,
-    expectedUrl?: string,
-    act?: boolean,
-  ): Promise<{ valid: boolean; gate: boolean; ready: boolean; acted: boolean; navigated: boolean; documentId?: number }>;
+    act: boolean,
+  ): Promise<{ gate: boolean; ready: boolean; acted: boolean; navigated?: boolean }>;
   webPlayback?(command: WebVideoCommand): Promise<WebVideoState>;
   webFrame?(): Promise<Buffer>;
   webAudio?(action: 'start' | 'read' | 'stop'): Promise<{ chunks: string[]; active: boolean }>;
@@ -140,7 +140,7 @@ export interface BrowserContext {
   newPage(): Promise<BrowserPage>;
   close(): Promise<void>;
   route?(pattern: string, handler: (route: BrowserRoute) => Promise<void>): Promise<void>;
-  cookies?(urls?: string[]): Promise<BrowserCookie[]>;
+  cookies?(): Promise<BrowserCookie[]>;
   addCookies?(cookies: BrowserCookie[]): Promise<void>;
   approveTunnel?(target: URL, addresses: Array<{ address: string; family: number }>): void;
 }
@@ -551,31 +551,26 @@ export class BrowserSession {
         async () => {
           const result = await this.navigate(rawUrl, signal);
           if (!this.page?.confirmation) throw new BrowserWorkerError('ENVIRONMENT', 'browser confirmation is unavailable');
-          let stableUrl = '';
-          let stableDocument: number | undefined;
-          let stableSince = 0;
           let attempted = false;
           let submissions = 0;
           const maxSubmissions = 4;
+          let stableUrl = '';
+          let stableSince = 0;
           const deadline = Date.now() + budgetMs;
           while (Date.now() < deadline) {
             this.signal(signal);
-            const state = await this.page.confirmation(declaration, rawUrl,
-              !attempted && submissions < maxSubmissions && !declaration.auto?.birthDate);
-            if (!state || state.valid !== true || typeof state.gate !== 'boolean' || typeof state.ready !== 'boolean' ||
-                typeof state.acted !== 'boolean' || typeof state.navigated !== 'boolean') {
+            const state = await this.page.confirmation(declaration, !attempted && submissions < maxSubmissions);
+            if (!state || typeof state.gate !== 'boolean' || typeof state.ready !== 'boolean' || typeof state.acted !== 'boolean') {
               throw new BrowserWorkerError('BROWSER_ERROR', 'invalid confirmation result');
             }
             if (!state.gate && state.ready) {
               const currentUrl = (await checkUrl(this.page.url(), this.manifest.navigationDomains ?? this.manifest.domains, this.lookup)).href;
-              // 交给浏览器按当前文档的主机、路径和有效期筛选，不能用分区内其他页面的同名 Cookie。
-              const cookiesReady = requiredCookies.length === 0 || (await this.cookies([currentUrl]).then(
+              const cookiesReady = requiredCookies.length === 0 || (await this.cookies().then(
                 (jar) => requiredCookies.every((name) => jar.some((c) => c.name === name && c.value.length > 0)),
                 () => false,
               ));
-              if (cookiesReady && this.page.url() === currentUrl && state.documentId !== undefined) {
-                if (stableUrl !== currentUrl || stableDocument !== state.documentId) {
-                  stableDocument = state.documentId;
+              if (cookiesReady) {
+                if (stableUrl !== currentUrl) {
                   stableUrl = currentUrl;
                   stableSince = Date.now();
                 }
@@ -614,10 +609,10 @@ export class BrowserSession {
     }
   }
 
-  async cookies(urls?: string[]): Promise<BrowserCookie[]> {
+  async cookies(): Promise<BrowserCookie[]> {
     if (this.webVideoActive) throw new BrowserWorkerError('BLOCKED', 'web player Cookie export is forbidden');
     if (!this.context?.cookies) throw new BrowserWorkerError('ENVIRONMENT', 'browser cookie extraction is unavailable');
-    return (await this.context.cookies(urls)).filter((cookie) =>
+    return (await this.context.cookies()).filter((cookie) =>
       hostAllowed(cookie.domain.replace(/^\./, ''), this.manifest.domains),
     );
   }
@@ -929,13 +924,10 @@ export async function checkPlaywrightEnvironment(options: PlaywrightOptions = {}
   } catch {
     throw new BrowserWorkerError('ENVIRONMENT', 'Playwright package is unavailable');
   }
-  const executablePath = options.executablePath ?? playwright.chromium.executablePath();
-  if (!executablePath) throw new BrowserWorkerError('ENVIRONMENT', 'Playwright browser executable is not configured');
-  try {
-    await access(executablePath);
-  } catch {
-    throw new BrowserWorkerError('ENVIRONMENT', 'Playwright browser executable is missing');
-  }
+  const executablePath = await resolveBrowserExecutablePath(options.executablePath, () =>
+    playwright.chromium.executablePath(),
+  );
+  if (!executablePath) throw new BrowserWorkerError('ENVIRONMENT', 'Playwright browser executable is missing');
   return { executablePath, packageVersion: playwright.version };
 }
 
@@ -990,7 +982,7 @@ export async function playwrightFactory(options: PlaywrightOptions = {}): Promis
       route: async (_pattern, handler) => {
         routeHandler = handler;
       },
-      cookies: (urls) => context.cookies(urls),
+      cookies: () => context.cookies(),
       addCookies: (cookies) => context.addCookies(cookies),
       async newPage() {
         if (closed) throw new BrowserWorkerError('BROWSER_ERROR', 'browser context is closed');
@@ -1123,8 +1115,8 @@ export async function playwrightFactory(options: PlaywrightOptions = {}): Promis
               return html;
             }, undefined);
           },
-          async confirmation(declaration, expectedUrl, act) {
-            return confirmPage(page, declaration, expectedUrl, act);
+          async confirmation(declaration, act) {
+            return confirmPage(page, declaration, act);
           },
           webFrame: () => {
             alive();

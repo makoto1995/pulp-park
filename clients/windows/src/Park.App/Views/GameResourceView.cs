@@ -47,7 +47,7 @@ internal sealed class GameResourceView : Grid
         try
         {
             var fresh=await AppHost.Instance.Sources.GameMenuAsync(work.Source,work.Id,token,
-                (page, ct)=>SiteReview.ShowAsync(this,window,page,ct));
+                (page,replay,ct)=>SiteReview.ShowAsync(this,window,page,replay,ct));
             if(token.IsCancellationRequested){fresh.Dispose();return;}
             menu?.Dispose();menu=fresh;
             var editions=JsonNode.Parse(menu.Offers.Entries())!.AsArray();
@@ -116,8 +116,7 @@ internal sealed class GameResourceView : Grid
                 }
             }
             ClearFields();
-            var grant=await AppHost.Instance.Sources.ResolveGameAsync(menu,edition,id,reply,token,
-                (page, ct)=>SiteReview.ShowAsync(this,window,page,ct));
+            var grant=await AppHost.Instance.Sources.ResolveGameAsync(menu,edition,id,reply,token);
             if(token.IsCancellationRequested){grant.Dispose();return;}
             links=grant;
             ShowLinks(new GameKey(work.Source,work.Id,edition,id),JsonNode.Parse(grant.Details())!.AsObject());

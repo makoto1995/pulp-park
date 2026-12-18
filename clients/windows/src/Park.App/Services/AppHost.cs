@@ -162,9 +162,9 @@ public sealed class AppHost
         var src = Sources.GetSource(task.Work.Source)?.Manifest;
         var pages = await Sources.FetchChapterPagesAsync(task.Work.Source, task.Work.Id, task.ChapterId, ct);
         if (pages.Count == 0) throw new InvalidDataException();
-        var extensions = await Task.Run(() => DownloadImage.Resume(task.DirectoryPath, pages.Count, ct), ct);
+        string PagePath(ChapterPage page) => Path.Combine(task.DirectoryPath, $"{page.Index:D4}.img");
         // 旧版断点文件没有变换标记；仅在下载路径重新按声明生成，不猜测已有离线图像的顺序。
-        var missing = pages.Where(page => ImagePipeline.NeedsComicPageTransform(page) || extensions[page.Index] == null).ToArray();
+        var missing = pages.Where(page => ImagePipeline.NeedsComicPageTransform(page) || !File.Exists(PagePath(page))).ToArray();
         task.TotalUnits = pages.Count;
         task.CompletedUnits = pages.Count - missing.Length;
         Downloads.NotifyProgress();
@@ -183,10 +183,7 @@ public sealed class AppHost
             {
                 var bytes = await Images.FetchComicPageAsync(src, page, linkedCts.Token,
                     (retry, token) => Sources.ResolveComicPageAsync(task.Work.Source, task.Work.Id, task.ChapterId, page, retry, token));
-                var extension = DownloadImage.Extension(bytes) ?? ".img";
-                var path = DownloadImage.PagePath(task.DirectoryPath, page.Index, extension);
-                await AppPaths.WriteFileAtomicAsync(path, bytes, linkedCts.Token);
-                extensions[page.Index] = extension;
+                await AppPaths.WriteFileAtomicAsync(PagePath(page), bytes, linkedCts.Token);
                 task.MarkUnitCompleted();
                 Downloads.NotifyProgress();
             }
@@ -205,7 +202,7 @@ public sealed class AppHost
         await Task.WhenAll(workers);
 
         var pagesPath = Path.Combine(task.DirectoryPath, "pages.json");
-        await AppPaths.WriteTextAtomicAsync(pagesPath, JsonSerializer.Serialize(new { count = pages.Count, completed = true, extensions }), ct);
+        await AppPaths.WriteTextAtomicAsync(pagesPath, JsonSerializer.Serialize(new { count = pages.Count, completed = true }), ct);
         if (File.Exists(pendingPath)) File.Delete(pendingPath);
     }
 }

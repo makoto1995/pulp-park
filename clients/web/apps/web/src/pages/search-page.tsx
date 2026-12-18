@@ -32,6 +32,12 @@ import { usePreferences } from '../preferences.js';
 import { ReverseHistory } from '../reverse-history.js';
 import { SearchScope } from '../search-scope.js';
 import {
+  QuickSubscribeButton,
+  buildSearchCondition,
+  hasUpdateDimension,
+  splitFilterPayload,
+} from '../subscription-condition.js';
+import {
   // 在失败的站点旁打开人工验证，完成后只重读该站。
   ReadVerification,
   // 从同站多个关键词的结果中选择服务端允许验证的一项。
@@ -207,8 +213,8 @@ export function ReverseSearch({ navigate }: { navigate: (to: string) => void }) 
       const failures: string[] = [];
       for (const [index, result] of settled.entries()) {
         if (result.status === 'fulfilled') {
-          fresh.push(...result.value.result.items);
-          cursors.current.set(result.value.source, result.value.result.page.nextCursor);
+          fresh.push(...(result.value.result.items ?? []));
+          cursors.current.set(result.value.source, result.value.result.page?.nextCursor ?? null);
         } else {
           failures.push(pending[index] + ': ' + errorMessage(result.reason));
         }
@@ -1076,6 +1082,23 @@ export function SearchPage({
         <Button aria-pressed={view === 'list'} onClick={() => setViewInUrl('list')}>
           {t('列表')}
         </Button>
+        {initialSource && manifest
+          ? (() => {
+              const { values, common } = splitFilterPayload(initialFilters);
+              const cond = buildSearchCondition(manifest, initialQuery, values, common);
+              if (!cond || !hasUpdateDimension(manifest, cond.dimension)) return null;
+              return (
+                <QuickSubscribeButton
+                  source={initialSource}
+                  dimension={cond.dimension}
+                  target={cond.target}
+                  label={cond.label}
+                  buttonLabel={t('订阅此搜索条件')}
+                  subscribedLabel={t('已订阅此条件')}
+                />
+              );
+            })()
+          : null}
       </div>
 
       {cancelled ? <StatusMessage title={t('搜索已取消')}>{t('可以重新提交当前关键词。')}</StatusMessage> : null}
@@ -1119,18 +1142,36 @@ export function SearchPage({
               const batch = groupBatches.current.get(src);
               const fullSourceHref = submitUrl(initialQuery, initialScope, src, '', batch ? 12 : initialLimit, 'grid', initialFilters)
                 + (initialFilters || dateParams.has('filters') ? '' : '&filters=');
+              const srcManifest = sourceCatalog.data?.find((item) => item.source === src)?.manifest;
+              const srcSubCond =
+                srcManifest && initialQuery.trim()
+                  ? buildSearchCondition(srcManifest, initialQuery)
+                  : undefined;
+              const canQuickSubSrc = Boolean(srcSubCond && hasUpdateDimension(srcManifest, srcSubCond.dimension));
               return (
                 <section className="section-block" key={src} aria-label={sourceLabel(src)}>
                   <div className="section-header" style={{ marginBottom: 12 }}>
                     <h2 style={{ margin: 0 }}>{sourceLabel(src)}</h2>
-                    <a href={fullSourceHref} onClick={event => navigateClick(event, href => {
-                      navigate(href);
-                      if (batch && location.href === new URL(href, location.origin).href) {
-                        saveVisit(ensureVisitKey(initialFilters), batch);
-                      }
-                    }, fullSourceHref)}>
-                      {t('查看此站全部')} ({groupItems.length}+)
-                    </a>
+                    <div className="action-row" style={{ margin: 0, gap: 8, alignItems: 'center' }}>
+                      {canQuickSubSrc && srcSubCond ? (
+                        <QuickSubscribeButton
+                          source={src}
+                          dimension={srcSubCond.dimension}
+                          target={srcSubCond.target}
+                          label={srcSubCond.label}
+                          buttonLabel={t('订阅此搜索')}
+                          subscribedLabel={t('已订阅')}
+                        />
+                      ) : null}
+                      <a href={fullSourceHref} onClick={event => navigateClick(event, href => {
+                        navigate(href);
+                        if (batch && location.href === new URL(href, location.origin).href) {
+                          saveVisit(ensureVisitKey(initialFilters), batch);
+                        }
+                      }, fullSourceHref)}>
+                        {t('查看此站全部')} ({groupItems.length}+)
+                      </a>
+                    </div>
                   </div>
                   <ContentShelf
                     local

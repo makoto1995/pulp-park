@@ -45,6 +45,28 @@ docker compose -f clients/web/compose.yaml -f clients/web/compose.build.yaml up 
 
 第二个文件添加仓库构建上下文并固定本地标签 `hentai-park-web:local`，避免覆盖发布镜像。源码更新后重复上述命令，后续管理同样带上两个文件。
 
+## Linux Tauri AppImage 打包
+
+在安装了 WebKitGTK 4.1（`libwebkit2gtk-4.1-dev`、`libgtk-3-dev`、`libayatana-appindicator3-dev`）、Rust 工具链与 `appimagetool` 的 Linux 环境下，可直接将纯 Rust Tauri 桌面端打包为便携 `AppImage`（内嵌 Web 前端、运行时 polyfill 与官方源脚本）：
+
+```sh
+bash clients/web/scripts/build-tauri-appimage.sh
+```
+
+默认输出 `test/release/HentaiPark-<version>-linux-<arch>.AppImage` 及对应 `.sha256`；运行时优先读取 `HENTAIPARK_DATA_DIR` 或 AppImage 同目录 `portable.flag`（便携模式），否则回落至 `$XDG_DATA_HOME/hentai-park` 与 `$XDG_CACHE_HOME/hentai-park`。
+
+## Android Tauri v2 APK 打包
+
+`clients/web/src-tauri` 同时作为 Tauri v2 Android 移动端统一内核，复用与 Windows/Linux 桌面端完全一致的 React 前端、Rust `park-ffi` 源运行时、全量 83 站条件订阅及本地回环 Axum API，并通过 `SiteAuthActivity` 提供原生 WebView 站点登录与 Cookie / `localStorage` 同步（网络安全配置仅允许 `127.0.0.1` / `localhost` 环回明文通信，公网仍强制 HTTPS）。
+
+在安装了 Android SDK（API 36）、Android NDK、JDK 21 及对应 Rust Android 目标（`aarch64-linux-android`、`x86_64-linux-android`）的环境中执行：
+
+```powershell
+.\clients\web\scripts\build-tauri-android.ps1
+```
+
+默认生成 `arm64-v8a`（真机）与 `x86_64`（模拟器）APK。
+
 ## 发布流水线
 
 从默认分支手动运行 `web-release.yml`。镜像版本取自 `clients/web/package.json`，与原生客户端独立。工作流先执行 Web 检查并构建 linux/amd64 镜像；启用发布后构建 linux/amd64 与 linux/arm64，并推送到 Docker Hub。可用架构以对应标签的镜像清单为准。

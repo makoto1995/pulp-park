@@ -83,6 +83,12 @@ pub struct Item {
     pub chapter_id: String,
     #[serde(default = "default_kind")]
     pub kind: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub cover: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub summary: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub author: String,
 }
 fn default_kind() -> String {
     "work".into()
@@ -91,9 +97,17 @@ impl Item {
     pub fn valid(&self) -> bool {
         !self.id.is_empty()
             && matches!(self.kind.as_str(), "work" | "post" | "chapter")
-            && [&self.id, &self.title, &self.work_id, &self.chapter_id]
-                .iter()
-                .all(|s| s.encode_utf16().count() <= 4096)
+            && [
+                &self.id,
+                &self.title,
+                &self.work_id,
+                &self.chapter_id,
+                &self.cover,
+                &self.summary,
+                &self.author,
+            ]
+            .iter()
+            .all(|s| s.encode_utf16().count() <= 4096)
     }
 }
 #[derive(Deserialize, Serialize, Default)]
@@ -109,7 +123,26 @@ pub struct Check {
 }
 pub fn begin(db: &mut Connection, id: &str, lease: &str, context: &str) -> Result<Check> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    tx.execute("UPDATE subscription_checks SET context_hash=?3,baseline=0,progress='{}' WHERE identity=?1 AND lease_owner=?2 AND context_hash<>?3",params![id,lease,context])?;
+    let existing_hash: String = tx.query_row(
+        "SELECT context_hash FROM subscription_checks WHERE identity=? AND lease_owner=?",
+        params![id, lease],
+        |r| r.get(0),
+    )?;
+    if existing_hash != context {
+        let migrating_to_v2 = context.starts_with("v2:") && !existing_hash.starts_with("v2:");
+        if migrating_to_v2 {
+            // Preserve established baseline once when upgrading from legacy version/proxy-sensitive hashes.
+            tx.execute(
+                "UPDATE subscription_checks SET context_hash=?3 WHERE identity=?1 AND lease_owner=?2",
+                params![id, lease, context],
+            )?;
+        } else {
+            tx.execute(
+                "UPDATE subscription_checks SET context_hash=?3,baseline=0,progress='{}' WHERE identity=?1 AND lease_owner=?2",
+                params![id, lease, context],
+            )?;
+        }
+    }
     let (baseline,count,progress):(bool,usize,String)=tx.query_row("SELECT baseline,seen_count,progress FROM subscription_checks WHERE identity=? AND lease_owner=?",params![id,lease],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
     let seen: HashSet<String> = tx
         .prepare("SELECT content_id FROM subscription_seen WHERE identity=?")?
@@ -131,6 +164,18 @@ pub fn commit(
     now: i64,
     hours: i64,
 ) -> Result<bool> {
+    commit_with_interval_ms(db, t, lease, check, complete, now, hours * 3_600_000)
+}
+
+pub fn commit_with_interval_ms(
+    db: &mut Connection,
+    t: &Target,
+    lease: &str,
+    check: Check,
+    complete: bool,
+    now: i64,
+    interval_ms: i64,
+) -> Result<bool> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let notify:Option<bool>=tx.query_row("SELECT s.notify FROM subscription_checks c JOIN subscriptions s USING(identity) WHERE identity=? AND lease_owner=? AND lease_until>=? AND s.enabled=1", params![t.id,lease,now],|r|r.get(0)).optional()?;
     let Some(notify) = notify else {
@@ -145,21 +190,30 @@ pub fn commit(
     if items.len() > 20000 {
         return Err(Error::Invalid);
     }
+    let next_interval = interval_ms.clamp(60_000, 86_400_000);
     if complete {
         for item in items.into_values() {
             let fresh = tx.execute(
                 "INSERT OR IGNORE INTO subscription_seen VALUES(?,?)",
                 params![t.id, item.id],
             )?;
-            if fresh == 0 || !check.baseline {
-                continue;
-            }
             let key = format!(
                 "{:x}",
                 Sha256::digest(serde_json::to_vec(&[&t.source, &item.kind, &item.id])?)
             );
+            if fresh == 0 || !check.baseline {
+                // Backfill cover/summary/title metadata onto any existing event row missing them without touching unread state.
+                if !item.cover.is_empty() || !item.summary.is_empty() || !item.author.is_empty() {
+                    let route_json = serde_json::to_string(&item)?;
+                    let _ = tx.execute(
+                        "UPDATE subscription_events SET route=?1, title=CASE WHEN ?2<>'' AND (title='' OR title LIKE '@%') THEN ?2 ELSE title END WHERE event_key=?3 AND (route NOT LIKE '%\"cover\"%' OR route NOT LIKE '%\"summary\"%')",
+                        params![route_json, item.title, key],
+                    );
+                }
+                continue;
+            }
             let nid = u32::from_str_radix(&key[..7], 16).map_err(|_| Error::Invalid)? + 20000;
-            tx.execute("INSERT INTO subscription_events(event_key,source,content_id,identity,title,route,created_at,notification_id,notify) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(event_key) DO UPDATE SET notify=max(notify,excluded.notify)",
+            tx.execute("INSERT INTO subscription_events(event_key,source,content_id,identity,title,route,created_at,notification_id,notify) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(event_key) DO UPDATE SET notify=max(notify,excluded.notify), route=excluded.route",
                 params![key,t.source,item.id,t.id,item.title,serde_json::to_string(&item)?,now,nid,notify])?;
             tx.execute(
                 "INSERT OR IGNORE INTO subscription_event_targets VALUES(?,?)",
@@ -167,7 +221,7 @@ pub fn commit(
             )?;
         }
         tx.execute("UPDATE subscription_checks SET baseline=1,seen_count=(SELECT count(*) FROM subscription_seen WHERE identity=?1),last_success=?2,next_due=?3,failures=0,error_code='',progress='{}',lease_owner='',lease_until=0 WHERE identity=?1",
-            params![t.id,now,now+hours*3600000])?;
+            params![t.id,now,now+next_interval])?;
     } else {
         let progress = Progress {
             cursor: check.progress.cursor,
@@ -188,8 +242,33 @@ pub fn fail(db: &Connection, id: &str, lease: &str, now: i64, code: &str) -> Res
     Ok(())
 }
 pub fn target_view(db: &Connection) -> Result<Vec<Value>> {
-    let mut q=db.prepare("SELECT identity,source,label,enabled,error_code,dimension,target,notify,baseline,last_success FROM subscriptions JOIN subscription_checks USING(identity) ORDER BY created_at,identity")?;
-    let targets=q.query_map([],|r|Ok(json!({"id":r.get::<_,String>(0)?,"source":r.get::<_,String>(1)?,"label":r.get::<_,String>(2)?,"enabled":r.get::<_,bool>(3)?,"error":r.get::<_,String>(4)?,"dimension":r.get::<_,String>(5)?,"target":r.get::<_,String>(6)?,"notify":r.get::<_,bool>(7)?,"baseline":r.get::<_,bool>(8)?,"lastSuccess":r.get::<_,i64>(9)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut q = db.prepare(
+        "SELECT identity,source,label,enabled,error_code,dimension,target,notify,baseline,last_success,next_due,failures,seen_count,progress
+         FROM subscriptions JOIN subscription_checks USING(identity)
+         ORDER BY created_at,identity",
+    )?;
+    let targets = q
+        .query_map([], |r| {
+            let progress: String = r.get(13)?;
+            let scanning = progress.trim().len() > 2;
+            Ok(json!({
+                "id": r.get::<_, String>(0)?,
+                "source": r.get::<_, String>(1)?,
+                "label": r.get::<_, String>(2)?,
+                "enabled": r.get::<_, bool>(3)?,
+                "error": r.get::<_, String>(4)?,
+                "dimension": r.get::<_, String>(5)?,
+                "target": r.get::<_, String>(6)?,
+                "notify": r.get::<_, bool>(7)?,
+                "baseline": r.get::<_, bool>(8)?,
+                "lastSuccess": r.get::<_, i64>(9)?,
+                "nextDue": r.get::<_, i64>(10)?,
+                "failures": r.get::<_, i64>(11)?,
+                "seenCount": r.get::<_, i64>(12)?,
+                "scanning": scanning,
+            }))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(targets)
 }
 pub fn view(db: &Connection) -> Result<Value> {
@@ -202,29 +281,72 @@ pub fn event_page(
     after_key: &str,
     limit: u32,
 ) -> Result<Vec<Value>> {
+    let (items, _) = event_page_filtered(db, after_time, after_key, false, None, limit)?;
+    Ok(items)
+}
+
+pub fn event_page_filtered(
+    db: &Connection,
+    after_time: Option<i64>,
+    after_key: &str,
+    unread_only: bool,
+    event_id: Option<&str>,
+    limit: u32,
+) -> Result<(Vec<Value>, bool)> {
+    let capped = limit.clamp(1, 500);
     let mut query = db.prepare(
-        "SELECT event_key,title,unread,source,route,created_at FROM subscription_events
-         WHERE ?1 IS NULL OR created_at < ?1 OR (created_at = ?1 AND event_key > ?2)
-         ORDER BY created_at DESC,event_key LIMIT ?3",
+        "SELECT event_key,title,unread,source,route,created_at,identity FROM subscription_events
+         WHERE (?1 = 0 OR unread = 1)
+           AND (?2 IS NULL OR event_key = ?2)
+           AND (?3 IS NULL OR created_at < ?3 OR (created_at = ?3 AND event_key > ?4))
+         ORDER BY created_at DESC,event_key LIMIT ?5",
     )?;
-    let rows = query.query_map(params![after_time, after_key, limit.clamp(1, 500)], |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            row.get::<_, String>(1)?,
-            row.get::<_, bool>(2)?,
-            row.get::<_, String>(3)?,
-            row.get::<_, String>(4)?,
-            row.get::<_, i64>(5)?,
-        ))
-    })?;
-    rows.map(|row| {
-        let (key, title, unread, source, raw, created) = row?;
-        Ok(
-            json!({"key":key, "title":title, "unread":unread, "source":source,
-                  "route":serde_json::from_str::<Item>(&raw)?, "createdAt":created}),
-        )
-    })
-    .collect()
+    let rows = query.query_map(
+        params![
+            if unread_only { 1 } else { 0 },
+            event_id,
+            after_time,
+            after_key,
+            capped + 1
+        ],
+        |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, bool>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, String>(4)?,
+                row.get::<_, i64>(5)?,
+                row.get::<_, String>(6)?,
+            ))
+        },
+    )?;
+    let mut collected = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+    let has_next = collected.len() > capped as usize;
+    if has_next {
+        collected.truncate(capped as usize);
+    }
+    let mut target_stmt =
+        db.prepare("SELECT identity FROM subscription_event_targets WHERE event_key=?1")?;
+    let mut out = Vec::with_capacity(collected.len());
+    for (key, title, unread, source, raw, created, primary_identity) in collected {
+        let mut targets: Vec<String> = target_stmt
+            .query_map([&key], |r| r.get::<_, String>(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        if targets.is_empty() && !primary_identity.is_empty() {
+            targets.push(primary_identity);
+        }
+        out.push(json!({
+            "key": key,
+            "title": title,
+            "unread": unread,
+            "source": source,
+            "route": serde_json::from_str::<Item>(&raw)?,
+            "createdAt": created,
+            "targets": targets,
+        }));
+    }
+    Ok((out, has_next))
 }
 pub fn claim_notification(db: &Connection, now: i64) -> Result<Option<Value>> {
     Ok(db.query_row("UPDATE subscription_events SET next_attempt=?1+300000 WHERE event_key=(SELECT e.event_key FROM subscription_events e WHERE delivered=0 AND notify=1 AND next_attempt<=?1 AND EXISTS(SELECT 1 FROM subscription_event_targets t JOIN subscriptions s USING(identity) WHERE t.event_key=e.event_key AND s.enabled=1 AND s.notify=1) ORDER BY created_at,event_key LIMIT 1) RETURNING event_key,title,notification_id,next_attempt",[now],|r|Ok(json!({"key":r.get::<_,String>(0)?,"title":r.get::<_,String>(1)?,"id":r.get::<_,i32>(2)?,"claim":r.get::<_,i64>(3)?}))).optional()?)

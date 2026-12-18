@@ -9,7 +9,6 @@ import WebKit
 #endif
 
 @MainActor struct IsolatedSitePage: PlatformWebView {
-  @Environment(\.siteProxyAddress) private var proxyAddress
   let policy: SitePagePolicy
   var originalSite: String? = nil
   var verification: VerificationWindow? = nil
@@ -24,7 +23,7 @@ import WebKit
     }
   }
   #if os(iOS)
-    func makeUIView(context: Context) -> WKWebView { context.coordinator.open(proxyAddress: proxyAddress) }
+    func makeUIView(context: Context) -> WKWebView { context.coordinator.open() }
     func updateUIView(_ view: WKWebView, context: Context) {
       context.coordinator.setSuspended(suspended, view)
     }
@@ -32,7 +31,7 @@ import WebKit
       coordinator.close(view)
     }
   #else
-    func makeNSView(context: Context) -> WKWebView { context.coordinator.open(proxyAddress: proxyAddress) }
+    func makeNSView(context: Context) -> WKWebView { context.coordinator.open() }
     func updateNSView(_ view: WKWebView, context: Context) {
       context.coordinator.setSuspended(suspended, view)
     }
@@ -65,7 +64,7 @@ import WebKit
       self.controls = controls
       self.state = state
     }
-    func open(proxyAddress: String) -> WKWebView {
+    func open() -> WKWebView {
       let config = WKWebViewConfiguration()
       if case .game(let game) = policy, #available(iOS 17, macOS 14, *),
         let id = game.websiteDataIdentifier
@@ -76,13 +75,6 @@ import WebKit
         config.websiteDataStore = SiteBrowserCookies.store(for: originalSite)
       } else {
         config.websiteDataStore = .nonPersistent()
-      }
-      if case .verification = policy {
-        guard let proxy = SiteBrowserProxy(proxyAddress) else {
-          Task { @MainActor in if active { state(false, true) } }
-          return WKWebView(frame: .zero, configuration: config)
-        }
-        proxy.apply(to: config)
       }
       #if os(iOS)
         config.allowsInlineMediaPlayback = true
@@ -172,7 +164,6 @@ import WebKit
       decisionHandler(permit ? .allow : .cancel)
     }
     func webView(_ view: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-      verification?.navigationStarted()
       controls?.detach(view)
       state(false, false)
     }

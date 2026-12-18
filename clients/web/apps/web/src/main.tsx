@@ -1,16 +1,5 @@
 // 启动 Web 应用并订阅实例事件。验证完成由发起页面重读，避免全局刷新取消重试。
-import {
-  StrictMode,
-  Suspense,
-  lazy,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type FormEvent,
-} from 'react';
+import { Component, StrictMode, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ConfirmProvider, StatusMessage, ToastHost, applySeedTheme } from '@hentai-park/design-system';
 import { chapterIdentityKey, workIdentityKey } from '@hentai-park/domain-model';
@@ -19,7 +8,9 @@ import './styles.css';
 import './controls.css';
 import './desktop.css';
 import './refactor-ux.css';
+import './arco-tauri.css';
 import appIcon from './app-icon.png';
+import { TauriWindowControls, isTauriEnvironment, tauriWindowAction } from './tauri-bridge.js';
 import { allPages, api, request, subscribeEvents, type Session } from './api.js';
 import {
   AppNavigate,
@@ -53,7 +44,9 @@ import {
   useThemeMode,
 } from './native.js';
 import { PageHeader, errorMessage, useAsync, useServerVersion } from './page-ui.js';
+import { BrowseHubPage } from './pages/browse-hub-page.js';
 import { DiscoverPage } from './pages/discover-page.js';
+import { SubscriptionsPage } from './subscriptions-page.js';
 import { CommentLinkDestination } from './content-controls.js';
 import { PreferenceSettingsContext as PreferenceContext, PreferencesProvider, usePreferences } from './preferences.js';
 
@@ -70,7 +63,6 @@ const WorkPage = lazy(() => import('./pages/work-page.js').then((m) => ({ defaul
 const ReaderPage = lazy(() => import('./pages/reader-page.js').then((m) => ({ default: m.ReaderPage })));
 const AlbumPage = lazy(() => import('./pages/album-page.js').then((m) => ({ default: m.AlbumPage })));
 const RankingsPage = lazy(() => import('./rankings.js').then((m) => ({ default: m.RankingsPage })));
-const SubscriptionsPage = lazy(() => import('./subscriptions-page.js').then((m) => ({ default: m.SubscriptionsPage })));
 const ChannelPage = lazy(() => import('./extended-pages.js').then((m) => ({ default: m.ChannelPage })));
 const GameDownloadRecovery = lazy(() => import('./extended-pages.js').then((m) => ({ default: m.GameDownloadRecovery })));
 const PostPage = lazy(() => import('./extended-pages.js').then((m) => ({ default: m.PostPage })));
@@ -192,7 +184,7 @@ function SessionGate() {
         <section className="session-panel">
           <div className="session-brand">
             <img src={appIcon} alt="" />
-            <strong>HentaiPark</strong>
+            <strong>PulpPark</strong>
           </div>
           <h1>{ageConfirmed === false ? t('年龄与隐私确认') : t('正在读取实例设置')}</h1>
           <p>{t('本实例包含仅供成年人浏览的内容。收藏、进度与后台任务由整个单用户实例共享；图片反搜上传仅用于本次查询。')}</p>
@@ -229,7 +221,7 @@ function SessionGate() {
       <section className="session-panel">
         <div className="session-brand">
           <img src={appIcon} alt="" />
-          <strong>HentaiPark</strong>
+          <strong>PulpPark</strong>
         </div>
         <h1>{session ? t('登录实例') : t('正在连接实例')}</h1>
         <p>{t('当前页面地址会保留，认证后继续。')}</p>
@@ -324,7 +316,7 @@ function WebOnboarding({ initial, session, onComplete }: { initial: Record<strin
         <div className="onboarding-body" key={step}>
           <div className="session-brand">
             <img src={appIcon} alt="" />
-            <strong>HentaiPark</strong>
+            <strong>PulpPark</strong>
           </div>
           <nav className="onboarding-steps" aria-label={t('设置分组')}>
             <span aria-current={step === 'privacy' ? 'step' : undefined}>{t('隐私与安全')}</span>
@@ -463,10 +455,13 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
 
   const [location, setLocation] = useState(currentRoute());
   const shared = useSharedState();
+  const subVersion = useServerVersion(['subscription.updated', 'subscription.contentSeen', 'backup.restored']);
+  const subSummary = useAsync(() => api.subscriptions({ limit: 1 }), [], undefined, { refreshKey: subVersion });
+  const unreadSubscriptions = Number(subSummary.data?.unreadCount ?? 0);
+  const pendingDownloads = Object.values(shared.downloads).filter((task) => !['completed', 'cancelled'].includes(task.status)).length;
   const theme = useThemeMode();
   const themePreference = useRef<unknown>(preferences.settings.theme);
   themePreference.current = preferences.settings.theme;
-  const [mobileOpen, setMobileOpen] = useState(false);
   const [navigationCollapsed, setNavigationCollapsed] = useState(() => {
     try {
       return localStorage.getItem('hp:desktop-navigation-collapsed') === 'true';
@@ -509,7 +504,7 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
     // granted browser notifications receives only a generic message, so work
     // titles and source names cannot leak to a lock screen.
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
-    try { new Notification('HentaiPark', { body: t('订阅有新内容'), tag: 'hentai-park-subscriptions' }); } catch { /* browser denied the optional API */ }
+    try { new Notification('PulpPark', { body: t('订阅有新内容'), tag: 'pulp-park-subscriptions' }); } catch { /* browser denied the optional API */ }
   }, [notice, shared.incognito, shared.notificationsEnabled]);
 
   useEffect(() => {
@@ -518,28 +513,32 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
     return () => window.removeEventListener('hp:sync-error', handler);
   }, []);
 
+  // Progressive enhancement fallback for scroll-state topbar auto-hide (Firefox/Safari).
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && mobileOpen) {
-        setMobileOpen(false);
-        document.getElementById('navigation-toggle')?.focus();
-      }
+    if (typeof window === 'undefined' || typeof CSS === 'undefined' || CSS.supports('container-type', 'scroll-state')) return;
+    const bar = document.querySelector<HTMLElement>('.topbar');
+    if (!bar) return;
+    let lastY = window.scrollY;
+    const onScroll = () => {
+      const y = Math.max(0, Math.min(window.scrollY, document.documentElement.scrollHeight - window.innerHeight));
+      if (y === lastY) return;
+      bar.classList.toggle('is-hidden', y > lastY && y > bar.offsetHeight);
+      lastY = y;
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [mobileOpen]);
-
-  useEffect(() => {
-    if (mobileOpen) document.querySelector<HTMLAnchorElement>('#mobile-navigation nav a')?.focus();
-  }, [mobileOpen]);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      bar.classList.remove('is-hidden');
+    };
+  }, []);
 
   const currentPath = location.split('?')[0]!.split('#')[0]!;
   const isConsuming = /^\/(?:read|watch)\//.test(currentPath);
   const isKeepAliveRoot =
     currentPath === '/' ||
-    currentPath === '/discover' ||
+    currentPath === '/subscriptions' ||
     currentPath === '/library' ||
-    currentPath === '/downloads' ||
+    currentPath === '/browse' ||
     currentPath === '/settings';
 
   useScrollRestoration(location, shared.incognito, !isConsuming && !isKeepAliveRoot);
@@ -724,16 +723,14 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
   }, []);
 
   const rootDestinations = useRef<Record<string, string>>({});
-  if (
-    currentPath === '/discover' ||
-    currentPath === '/' ||
-    currentPath.startsWith('/domain/') ||
-    (currentPath === '/subscriptions' && new URLSearchParams(window.location.search).get('view') !== 'updates')
-  ) {
-    rootDestinations.current['/discover'] = location;
+  if (currentPath === '/' || currentPath === '/subscriptions') {
+    rootDestinations.current['/subscriptions'] = location;
   }
-  if (currentPath === '/library' || currentPath === '/downloads') {
-    rootDestinations.current[currentPath] = location;
+  if (currentPath === '/library' || currentPath === '/history' || currentPath === '/downloads' || currentPath === '/tavern') {
+    rootDestinations.current['/library'] = location;
+  }
+  if (currentPath === '/browse') {
+    rootDestinations.current['/browse'] = location;
   }
 
   const previousPath = useRef(window.location.pathname);
@@ -758,18 +755,50 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
       window.history.pushState({ hpFrom: currentRoute() }, '', to);
     }
     setLocation(to);
-    setMobileOpen(false);
   }, []);
 
-  const active = window.location.pathname.startsWith('/offline/')
-    ? '/downloads'
-    : window.location.pathname.startsWith('/search')
-      ? '/search'
-      : routes.find((route) => window.location.pathname.startsWith(route.path))?.path ?? '/discover';
+  useEffect(() => {
+    const onShortcut = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
+        if (event.isComposing || document.querySelector('dialog[open]')) return;
+        event.preventDefault();
+        const searchInput = document.querySelector<HTMLInputElement>('.search-box input');
+        if (searchInput) {
+          searchInput.focus();
+          searchInput.select();
+        } else {
+          navigate('/search');
+        }
+      }
+    };
+    window.addEventListener('keydown', onShortcut);
+    return () => window.removeEventListener('keydown', onShortcut);
+  }, [navigate]);
+
+  const active =
+    currentPath === '/' || currentPath.startsWith('/subscriptions')
+      ? '/subscriptions'
+      : currentPath === '/library' ||
+          currentPath === '/history' ||
+          currentPath === '/downloads' ||
+          currentPath.startsWith('/offline/') ||
+          currentPath === '/tavern'
+        ? '/library'
+        : currentPath === '/settings' || currentPath === '/logs' || currentPath === '/licenses'
+          ? '/settings'
+          : '/browse';
 
   const rootNavigation =
-    /^\/(?:discover|domain(?:\/[^/?#]+)?|library|downloads|settings)?(?:[?#]|$)/.test(location) &&
-    !(window.location.pathname === '/settings' && new URLSearchParams(window.location.search).has('section'));
+    /^\/(?:subscriptions|library|history|downloads|tavern|browse|discover|sites|sources|domain(?:\/[^/?#]+)?|settings)?(?:[?#]|$)/.test(
+      location,
+    ) && !(window.location.pathname === '/settings' && new URLSearchParams(window.location.search).has('section'));
+
+  const primaryNavRoutes: Route[] = [
+    { path: '/subscriptions', label: '订阅', href: rootDestinations.current['/subscriptions'] ?? '/subscriptions', badge: unreadSubscriptions || undefined },
+    { path: '/library', label: '书架', href: rootDestinations.current['/library'] ?? '/library', badge: pendingDownloads || undefined },
+    { path: '/browse', label: '来源', href: rootDestinations.current['/browse'] ?? '/browse' },
+    { path: '/settings', label: '设置', href: '/settings' },
+  ];
 
   return (
     <AppNavigate.Provider value={navigate}>
@@ -782,48 +811,28 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
               className={'app-shell' + (rootNavigation ? ' has-root-navigation' : '') + (isConsuming ? ' is-consuming' : '')}
             >
               <aside
-                onBlur={(event) => {
-                  if (mobileOpen && event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) {
-                    setMobileOpen(false);
-                  }
-                }}
-                id="mobile-navigation"
-                className={'sidebar ' + (mobileOpen ? 'mobile-open' : '')}
+                id="primary-navigation"
+                className="sidebar"
                 aria-label={t('主导航')}
               >
-                {mobileOpen ? (
-                  <button
-                    className="chip nav-close"
-                    onClick={() => {
-                      setMobileOpen(false);
-                      document.getElementById('navigation-toggle')?.focus();
-                    }}
-                  >
-                    {t('关闭导航')}
-                  </button>
-                ) : null}
-                <a className="brand" href="/discover" onClick={(event) => navigateClick(event, navigate, '/discover')}>
+                <a className="brand" href="/subscriptions" onClick={(event) => navigateClick(event, navigate, '/subscriptions')}>
                   <span className="brand-mark">
                     <img src={appIcon} alt="" />
                   </span>
                   <span className="brand-copy">
-                    <strong>HentaiPark</strong>
-                    <small>{t('内容管理工作台')}</small>
+                    <strong>PulpPark</strong>
+                    <small>{t('允许起飞')}</small>
                   </span>
                 </a>
                 <nav>
-                  {[
-                    { label: '主导航', paths: ['/discover', '/library', '/downloads', '/settings'] },
-                    { label: '更多', paths: ['/search', '/tavern', '/sites', '/history', '/subscriptions', '/sources'] },
-                  ].map((group) => (
-                    <section className="navigation-group" key={group.label}>
-                      <span className="nav-heading">{t(group.label)}</span>
-                      {group.paths.map((path) => {
-                        const route = routes.find((item) => item.path === path)!;
-                        return <NavLink key={path} route={route} active={active === path} navigate={navigate} />;
-                      })}
-                    </section>
-                  ))}
+                  <section className="navigation-group">
+                    {primaryNavRoutes.slice(0, 3).map((route) => (
+                      <NavLink key={route.path} route={route} active={active === route.path} navigate={navigate} />
+                    ))}
+                  </section>
+                  <section className="navigation-group navigation-group-secondary">
+                    <NavLink route={primaryNavRoutes[3]!} active={active === '/settings'} navigate={navigate} />
+                  </section>
                 </nav>
                 <div className="sidebar-footer desktop-preferences">
                   <div className="desktop-theme-options" role="group" aria-label={t('主题')}>
@@ -857,32 +866,25 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
                   <button
                     type="button"
                     className="desktop-navigation-toggle"
-                    aria-controls="mobile-navigation"
+                    aria-controls="primary-navigation"
                     aria-expanded={!navigationCollapsed}
                     aria-label={t(navigationCollapsed ? '展开' : '收起') + ' ' + t('主导航')}
                     title={t(navigationCollapsed ? '展开' : '收起') + ' ' + t('主导航')}
                     onClick={toggleNavigation}
                   >
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
                       <rect x="3" y="4" width="18" height="16" rx="2" />
                       <path d="M9 4v16" />
                       <path d={navigationCollapsed ? 'm13 9 3 3-3 3' : 'm16 9-3 3 3 3'} />
                     </svg>
                   </button>
-                  <button
-                    id="navigation-toggle"
-                    className="mobile-menu"
-                    type="button"
-                    aria-label={mobileOpen ? t('关闭导航') : t('打开导航')}
-                    aria-expanded={mobileOpen}
-                    aria-controls="mobile-navigation"
-                    onClick={() => setMobileOpen(!mobileOpen)}
-                  >
-                    <svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-                      <path d="M4 6h16M4 12h16M4 18h16" />
-                    </svg>
-                  </button>
                   <LocationTrail location={location} navigate={navigate} />
+                  <div
+                    className="topbar-drag-spacer"
+                    data-tauri-drag-region=""
+                    aria-hidden="true"
+                    onDoubleClick={() => void tauriWindowAction('toggleMaximize')}
+                  />
                   <div className="top-actions">
                     <a
                       className="workspace-search"
@@ -891,31 +893,11 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
                       aria-label={t('全局搜索')}
                     >
                       <NavigationIcon name="/search" />
-                      <span>{t('搜索')}</span>
+                      <span className="workspace-search-text">{t('搜索作品、标签或番号')}</span>
+                      <kbd className="workspace-search-kbd" aria-hidden="true">Ctrl K</kbd>
                     </a>
                     <GlobalStatus syncError={syncError} navigate={navigate} />
-                    <a
-                      className="chip top-preference"
-                      href="/settings?section=appearance"
-                      onClick={(event) => navigateClick(event, navigate, '/settings?section=appearance')}
-                    >
-                      {languageNames[language]}
-                    </a>
-                    <button
-                      className="icon-button top-preference"
-                      aria-label={t('切换主题')}
-                      onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
-                    >
-                      {theme === 'light' ? t('深色') : t('浅色')}
-                    </button>
-                    <a
-                      className="avatar top-preference"
-                      aria-label={t('打开设置')}
-                      href="/settings"
-                      onClick={(event) => navigateClick(event, navigate, '/settings')}
-                    >
-                      {t('设置')}
-                    </a>
+                    <TauriWindowControls />
                   </div>
                 </header>
 
@@ -950,8 +932,8 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
               </div>
               {rootNavigation ? (
                 <MobileNav
-                  destinations={rootDestinations.current}
-                  active={active === '/subscriptions' ? '/discover' : active}
+                  routes={primaryNavRoutes}
+                  active={active}
                   navigate={navigate}
                 />
               ) : null}
@@ -1007,9 +989,14 @@ function LocationTrail({ location, navigate }: { location: string; navigate: (ur
   );
   return (
     <nav className="breadcrumbs" aria-label={t('当前位置')}>
-      {path !== '/discover' && path !== '/' ? (
+      {['sites', 'discover', 'sources', 'domain', 'source', 'work', 'read', 'watch', 'channel', 'post', 'album', 'rankings', 'search', 'reverse-search'].includes(parts[1] ?? '') ? (
         <span className="breadcrumb-parent">
-          {link('/discover', '发现')}
+          {link('/browse', '来源')}
+          <span aria-hidden="true">/</span>
+        </span>
+      ) : ['history', 'downloads', 'tavern', 'offline'].includes(parts[1] ?? '') ? (
+        <span className="breadcrumb-parent">
+          {link('/library', '书架')}
           <span aria-hidden="true">/</span>
         </span>
       ) : null}
@@ -1031,7 +1018,7 @@ function LocationTrail({ location, navigate }: { location: string; navigate: (ur
           <span aria-hidden="true">/</span>
         </span>
       ) : null}
-      <strong aria-current="page">{t(path === '/' ? '发现' : label)}</strong>
+      <strong aria-current="page">{t(path === '/' ? '订阅' : label)}</strong>
     </nav>
   );
 }
@@ -1063,18 +1050,30 @@ function GlobalStatus({ syncError, navigate }: { syncError: string; navigate: (t
   const pending = Object.values(shared.downloads).filter((task) => !['completed', 'cancelled'].includes(task.status)).length;
   return (
     <>
+      {shared.incognito ? (
+        <a
+          className="chip top-status-pill top-incognito-pill"
+          href="/settings?section=privacy"
+          onClick={(event) => navigateClick(event, navigate, '/settings?section=privacy')}
+        >
+          <span className="status-dot status-dot-warning" aria-hidden="true" />
+          <span>{t('无痕模式')}</span>
+        </a>
+      ) : null}
       {unread > 0 ? (
         <a
-          className="chip"
+          className="chip top-status-pill"
           href="/subscriptions?view=updates"
           onClick={(event) => navigateClick(event, navigate, '/subscriptions?view=updates')}
         >
-          {t('更新')} {unread}
+          <span className="status-dot status-dot-accent" aria-hidden="true" />
+          <span>{t('更新')} {unread}</span>
         </a>
       ) : null}
       {pending > 0 ? (
-        <a className="chip" href="/downloads" onClick={(event) => navigateClick(event, navigate, '/downloads')}>
-          {t('下载')} {pending}
+        <a className="chip top-status-pill" href="/downloads" onClick={(event) => navigateClick(event, navigate, '/downloads')}>
+          <span className="status-dot status-dot-success" aria-hidden="true" />
+          <span>{t('下载')} {pending}</span>
         </a>
       ) : null}
       {navigator.onLine && syncError ? (
@@ -1100,6 +1099,11 @@ function NavLink({ route, active, navigate }: { route: Route; active: boolean; n
         <NavigationIcon name={route.path} />
       </span>
       <span className="nav-label">{t(route.label)}</span>
+      {route.badge ? (
+        <span className="nav-badge" aria-label={String(route.badge)}>
+          {route.badge > 99 ? '99+' : route.badge}
+        </span>
+      ) : null}
     </a>
   );
 }
@@ -1107,23 +1111,18 @@ function NavLink({ route, active, navigate }: { route: Route; active: boolean; n
 function MobileNav({
   active,
   navigate,
-  destinations,
+  routes: items,
 }: {
   active: string;
   navigate: (to: string) => void;
-  destinations: Record<string, string>;
+  routes: Route[];
 }) {
   return (
     <nav className="mobile-nav" aria-label={t('移动端导航')}>
-      {[
-        { path: '/discover', label: '发现' },
-        { path: '/library', label: '收藏' },
-        { path: '/downloads', label: '下载' },
-        { path: '/settings', label: '我的' },
-      ].map((route) => (
+      {items.map((route) => (
         <NavLink
           key={route.path}
-          route={{ ...route, href: destinations[route.path] ?? route.path }}
+          route={route}
           active={active === route.path}
           navigate={navigate}
         />
@@ -1145,34 +1144,34 @@ function RouterSwitch({
   const params = new URLSearchParams(search?.split('#')[0]);
   const query = params.get('q') ?? '';
 
-  const isDiscoverRoot = path === '/' || path === '/discover';
+  const isSubscriptionsRoot = path === '/' || path === '/subscriptions';
   const isLibraryRoot = path === '/library';
-  const isDownloadsRoot = path === '/downloads';
+  const isBrowseRoot = path === '/browse';
   const isSettingsRoot = path === '/settings';
 
   const [mountedRoots, setMountedRoots] = useState(() => ({
-    discover: isDiscoverRoot,
+    subscriptions: isSubscriptionsRoot,
     library: isLibraryRoot,
-    downloads: isDownloadsRoot,
+    browse: isBrowseRoot,
     settings: isSettingsRoot,
   }));
 
   useEffect(() => {
     setMountedRoots((prev) => ({
-      discover: prev.discover || isDiscoverRoot,
+      subscriptions: prev.subscriptions || isSubscriptionsRoot,
       library: prev.library || isLibraryRoot,
-      downloads: prev.downloads || isDownloadsRoot,
+      browse: prev.browse || isBrowseRoot,
       settings: prev.settings || isSettingsRoot,
     }));
-  }, [isDiscoverRoot, isLibraryRoot, isDownloadsRoot, isSettingsRoot]);
+  }, [isSubscriptionsRoot, isLibraryRoot, isBrowseRoot, isSettingsRoot]);
 
-  const isAnyRoot = isDiscoverRoot || isLibraryRoot || isDownloadsRoot || isSettingsRoot;
+  const isAnyRoot = isSubscriptionsRoot || isLibraryRoot || isBrowseRoot || isSettingsRoot;
 
   return (
     <>
-      {mountedRoots.discover ? (
-        <KeepAliveView active={isDiscoverRoot} storageKey="/discover" incognito={incognito}>
-          <DiscoverPage navigate={navigate} />
+      {mountedRoots.subscriptions ? (
+        <KeepAliveView active={isSubscriptionsRoot} storageKey="/subscriptions" incognito={incognito}>
+          <SubscriptionsPage navigate={navigate} />
         </KeepAliveView>
       ) : null}
       {mountedRoots.library ? (
@@ -1186,11 +1185,9 @@ function RouterSwitch({
           </Suspense>
         </KeepAliveView>
       ) : null}
-      {mountedRoots.downloads ? (
-        <KeepAliveView active={isDownloadsRoot} storageKey="/downloads" incognito={incognito}>
-          <Suspense fallback={<StatusMessage title={t('正在加载')} />}>
-            <DownloadsPage active={isDownloadsRoot} navigate={navigate} />
-          </Suspense>
+      {mountedRoots.browse ? (
+        <KeepAliveView active={isBrowseRoot} storageKey="/browse" incognito={incognito}>
+          <BrowseHubPage navigate={navigate} />
         </KeepAliveView>
       ) : null}
       {mountedRoots.settings ? (
@@ -1209,6 +1206,10 @@ function RouterSwitch({
             <GameDownloadRecovery />
           ) : path === '/sites' ? (
             <DiscoverPage sitesOnly navigate={navigate} />
+          ) : path === '/discover' ? (
+            <DiscoverPage navigate={navigate} />
+          ) : path === '/downloads' ? (
+            <DownloadsPage active navigate={navigate} />
           ) : path === '/history' ? (
             <LibraryPage view={params.get('mode') === 'continue' ? 'continue' : 'history'} category="" navigate={navigate} />
           ) : path.startsWith('/domain/') ? (
@@ -1272,8 +1273,6 @@ function RouterSwitch({
               parts={path.split('/').slice(2)}
               navigate={navigate}
             />
-          ) : path === '/subscriptions' ? (
-            <SubscriptionsPage navigate={navigate} />
           ) : path.startsWith('/channel/') ? (
             <ChannelPage
               source={decodeURIComponent(path.split('/')[2] ?? '')}
@@ -1294,7 +1293,7 @@ function RouterSwitch({
           ) : (
             <>
               <PageHeader title={t('页面不存在')} description={t('请检查链接，或返回发现继续浏览。')} />
-              <a href="/discover" onClick={(event) => navigateClick(event, navigate, '/discover')}>
+              <a href="/browse" onClick={(event) => navigateClick(event, navigate, '/browse')}>
                 {t('返回发现')}
               </a>
             </>
@@ -1305,9 +1304,65 @@ function RouterSwitch({
   );
 }
 
+class AppErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state: { error: Error | null } = { error: null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  componentDidMount() {
+    window.addEventListener('popstate', this.reset);
+  }
+
+  componentWillUnmount() {
+    window.removeEventListener('popstate', this.reset);
+  }
+
+  reset = () => {
+    if (this.state.error) this.setState({ error: null });
+  };
+
+  render() {
+    if (!this.state.error) return this.props.children;
+    const message = this.state.error.message || String(this.state.error);
+    return (
+      <main className="session-gate">
+        <section className="session-panel">
+          <div className="session-brand">
+            <img src={appIcon} alt="" />
+            <strong>PulpPark</strong>
+          </div>
+          <h1>{t('操作未完成，请重试。')}</h1>
+          <p style={{ overflowWrap: 'anywhere' }}>{message}</p>
+          <div className="action-row">
+            <button type="button" className="primary-link" onClick={this.reset}>
+              {t('重试')}
+            </button>
+            <button
+              type="button"
+              className="chip"
+              onClick={() => {
+                window.history.pushState(null, '', '/');
+                this.setState({ error: null });
+              }}
+            >
+              {t('返回首页')}
+            </button>
+            <button type="button" className="chip" onClick={() => window.location.reload()}>
+              {t('刷新')}
+            </button>
+          </div>
+        </section>
+      </main>
+    );
+  }
+}
+
 if (
   typeof navigator !== 'undefined' &&
   'serviceWorker' in navigator &&
+  !isTauriEnvironment() &&
   !((import.meta as ImportMeta & { env?: { DEV?: boolean } }).env?.DEV)
 ) {
   window.addEventListener('load', () => {
@@ -1317,10 +1372,12 @@ if (
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <ConfirmProvider translate={t}>
-      <ConnectionNotice />
-      <SessionGate />
-      <ToastHost />
-    </ConfirmProvider>
+    <AppErrorBoundary>
+      <ConfirmProvider translate={t}>
+        <ConnectionNotice />
+        <SessionGate />
+        <ToastHost />
+      </ConfirmProvider>
+    </AppErrorBoundary>
   </StrictMode>,
 );

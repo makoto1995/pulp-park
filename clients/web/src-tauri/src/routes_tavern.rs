@@ -1,0 +1,417 @@
+use crate::state::{ms_to_iso, ApiError, AppState};
+use axum::{
+    extract::{Path, State},
+    http::StatusCode,
+    response::sse::{Event, Sse},
+    routing::{delete, get, post},
+    Json, Router,
+};
+use base64::Engine as _;
+use futures_core::Stream;
+use park_ffi::{Request, TavernOutput};
+use serde_json::{json, Value};
+use std::{convert::Infallible, sync::Arc};
+use tokio::sync::mpsc;
+
+pub fn router() -> Router<Arc<AppState>> {
+    Router::new()
+        .route("/api/v1/tavern/assets", get(list_tavern_assets))
+        .route(
+            "/api/v1/tavern/assets/{assetId}",
+            get(get_tavern_asset)
+                .post(update_tavern_asset)
+                .delete(delete_tavern_asset),
+        )
+        .route(
+            "/api/v1/tavern/assets/{assetId}/revisions",
+            get(get_tavern_revisions),
+        )
+        .route(
+            "/api/v1/tavern/assets/{assetId}/conversations",
+            get(list_tavern_conversations).post(save_tavern_conversation),
+        )
+        .route(
+            "/api/v1/tavern/assets/{assetId}/conversations/{conversationId}",
+            delete(delete_tavern_conversation),
+        )
+        .route(
+            "/api/v1/tavern/source/{source}/{workId}",
+            get(acquire_tavern_source).post(save_tavern_source),
+        )
+        .route("/api/v1/tavern/import", post(import_tavern))
+        .route("/api/v1/tavern/connections/models", post(tavern_models))
+        .route("/api/v1/tavern/generate", post(tavern_generate))
+        .route("/api/v1/tavern/preview-lore", post(tavern_preview_lore))
+        .route("/api/v1/game-downloads", get(list_game_downloads))
+        .route("/api/v1/game-downloads/{id}/cancel", post(cancel_game_download))
+        .route("/api/v1/game-downloads/{id}", delete(delete_game_download))
+        .route("/api/v1/author-playlists/collect", post(author_playlists_stub))
+        .route("/api/v1/author-playlists/select", post(author_playlists_stub))
+        .route("/api/v1/author-playlists", get(author_playlists_list))
+}
+
+async fn list_tavern_assets(State(state): State<Arc<AppState>>) -> Result<Json<Value>, ApiError> {
+    let store = state.store.clone();
+    let entries = tokio::task::spawn_blocking(move || store.tavern_catalog())
+        .await
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    let items: Vec<Value> = entries
+        .into_iter()
+        .map(|e| {
+            json!({
+                "assetId": e.id,
+                "id": e.id,
+                "kind": e.kind,
+                "title": e.title,
+                "name": e.title,
+                "pinned": e.pinned,
+                "updatedAt": ms_to_iso(e.updated_ms),
+                "parentId": e.parent_id,
+                "version": 1,
+            })
+        })
+        .collect();
+    Ok(Json(json!({ "items": items, "requestId": state.req_id() })))
+}
+
+async fn get_tavern_asset(
+    State(state): State<Arc<AppState>>,
+    Path(asset_id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let store = state.store.clone();
+    let aid = asset_id.clone();
+    let editor = tokio::task::spawn_blocking(move || {
+        store.tavern_editor(Some(aid), "card".into(), false)
+    })
+        .await
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    let content: Value = serde_json::from_str(&editor.content).unwrap_or_else(|_| json!({}));
+    let portrait = editor
+        .portrait
+        .map(|b| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(b)));
+    Ok(Json(json!({
+        "assetId": asset_id,
+        "id": asset_id,
+        "content": content,
+        "portrait": portrait,
+        "version": 1,
+        "requestId": state.req_id(),
+    })))
+}
+
+async fn get_tavern_revisions(
+    State(state): State<Arc<AppState>>,
+    Path(asset_id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let store = state.store.clone();
+    let revs = tokio::task::spawn_blocking(move || store.tavern_text_revisions(asset_id))
+        .await
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    let items: Vec<Value> = revs
+        .into_iter()
+        .map(|r| {
+            json!({
+                "savedAt": ms_to_iso(r.saved_at),
+                "content": serde_json::from_str::<Value>(&r.content).unwrap_or_else(|_| json!(r.content)),
+            })
+        })
+        .collect();
+    Ok(Json(json!({ "items": items, "requestId": state.req_id() })))
+}
+
+async fn update_tavern_asset(
+    State(state): State<Arc<AppState>>,
+    Path(asset_id): Path<String>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    let store = state.store.clone();
+    let aid = asset_id.clone();
+    if let Some(pinned) = body.get("pinned").and_then(Value::as_bool) {
+        tokio::task::spawn_blocking(move || store.pin_tavern_resource(aid, pinned))
+            .await
+            .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    } else if let Some(content) = body.get("content") {
+        let text = content.to_string();
+        tokio::task::spawn_blocking(move || {
+            store.save_tavern_card(Some(aid.clone()), "card".into(), aid, text, false)
+        })
+        .await
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    }
+    Ok(Json(json!({
+        "assetId": asset_id,
+        "saved": true,
+        "version": 2,
+        "requestId": state.req_id(),
+    })))
+}
+
+async fn delete_tavern_asset(
+    State(state): State<Arc<AppState>>,
+    Path(asset_id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let store = state.store.clone();
+    tokio::task::spawn_blocking(move || store.delete_tavern_resource(asset_id))
+        .await
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    Ok(Json(json!({ "deleted": true, "requestId": state.req_id() })))
+}
+
+async fn acquire_tavern_source(
+    State(state): State<Arc<AppState>>,
+    Path((source, work_id)): Path<(String, String)>,
+) -> Result<Json<Value>, ApiError> {
+    let st = state.clone();
+    let out = tokio::task::spawn_blocking(move || -> Result<Value, ApiError> {
+        let summary = st
+            .get_cached_work(&source, &work_id)
+            .unwrap_or_else(|| json!({ "id": work_id, "title": work_id }))
+            .to_string();
+        let res = st
+            .service
+            .tavern_resource(st.store.clone(), source, work_id, summary, Request::new())
+            .map_err(ApiError::from)?;
+        Ok(json!({
+            "kind": res.kind(),
+            "format": res.format(),
+            "saved": res.saved(),
+            "content": serde_json::from_str::<Value>(&res.content()).unwrap_or_else(|_| json!({})),
+            "summary": serde_json::from_str::<Value>(&res.summary()).unwrap_or_else(|_| json!({})),
+            "requestId": st.req_id(),
+        }))
+    })
+    .await
+    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    Ok(Json(out))
+}
+
+async fn save_tavern_source(
+    State(state): State<Arc<AppState>>,
+    Path((source, work_id)): Path<(String, String)>,
+) -> Result<Json<Value>, ApiError> {
+    let st = state.clone();
+    let out = tokio::task::spawn_blocking(move || -> Result<Value, ApiError> {
+        let summary = st
+            .get_cached_work(&source, &work_id)
+            .unwrap_or_else(|| json!({ "id": work_id, "title": work_id }))
+            .to_string();
+        let res = st
+            .service
+            .tavern_resource(st.store.clone(), source, work_id, summary, Request::new())
+            .map_err(ApiError::from)?;
+        let id = res.save(st.store.clone())?;
+        Ok(json!({
+            "assetId": id,
+            "saved": true,
+            "kind": res.kind(),
+            "format": res.format(),
+            "content": serde_json::from_str::<Value>(&res.content()).unwrap_or_else(|_| json!({})),
+            "requestId": st.req_id(),
+        }))
+    })
+    .await
+    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    Ok(Json(out))
+}
+
+async fn import_tavern(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    let raw_bytes = if let Some(b64) = body["bytesBase64"]
+        .as_str()
+        .or_else(|| body["dataBase64"].as_str())
+    {
+        base64::engine::general_purpose::STANDARD
+            .decode(b64)
+            .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"))?
+    } else if let Some(content) = body.get("content") {
+        content.to_string().into_bytes()
+    } else {
+        body.to_string().into_bytes()
+    };
+    let kind = body["kind"].as_str().unwrap_or("card").to_string();
+    let store = state.store.clone();
+    let asset_id = tokio::task::spawn_blocking(move || -> Result<String, ApiError> {
+        if kind == "worldbook" || kind == "lorebook" {
+            Ok(store.import_tavern_book(raw_bytes)?)
+        } else {
+            Ok(store.import_tavern_card(raw_bytes)?)
+        }
+    })
+    .await
+    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    Ok(Json(json!({
+        "assetId": asset_id,
+        "id": asset_id,
+        "imported": true,
+        "requestId": state.req_id(),
+    })))
+}
+
+async fn list_tavern_conversations(
+    State(state): State<Arc<AppState>>,
+    Path(_asset_id): Path<String>,
+) -> Json<Value> {
+    Json(json!({ "items": [], "requestId": state.req_id() }))
+}
+
+async fn save_tavern_conversation(
+    State(state): State<Arc<AppState>>,
+    Path(asset_id): Path<String>,
+    Json(body): Json<Value>,
+) -> Json<Value> {
+    Json(json!({
+        "assetId": asset_id,
+        "conversationId": body["conversationId"].as_str().unwrap_or("default"),
+        "saved": true,
+        "requestId": state.req_id(),
+    }))
+}
+
+async fn delete_tavern_conversation(
+    State(state): State<Arc<AppState>>,
+    Path((_asset_id, conversation_id)): Path<(String, String)>,
+) -> Result<Json<Value>, ApiError> {
+    let store = state.store.clone();
+    tokio::task::spawn_blocking(move || store.delete_tavern_session(conversation_id))
+        .await
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    Ok(Json(json!({ "deleted": true, "requestId": state.req_id() })))
+}
+
+async fn tavern_models(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    let base = body["endpoint"]
+        .as_str()
+        .or_else(|| body["baseUrl"].as_str())
+        .unwrap_or("")
+        .to_string();
+    let api_key = body["apiKey"].as_str().unwrap_or("").to_string();
+    let svc = state.service.clone();
+    let models = tokio::task::spawn_blocking(move || {
+        svc.tavern_models(base, api_key, Request::new())
+    })
+    .await
+    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    Ok(Json(json!({ "items": models, "requestId": state.req_id() })))
+}
+
+struct ChannelTavernOutput(mpsc::UnboundedSender<String>);
+
+impl TavernOutput for ChannelTavernOutput {
+    fn delta(&self, text: String) {
+        let _ = self.0.send(text);
+    }
+}
+
+async fn tavern_generate(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<Value>,
+) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
+    let base = body["endpoint"]
+        .as_str()
+        .or_else(|| body["baseUrl"].as_str())
+        .unwrap_or("")
+        .to_string();
+    let model = body["model"].as_str().unwrap_or("").to_string();
+    let api_key = body["apiKey"].as_str().unwrap_or("").to_string();
+    let messages = body
+        .get("messages")
+        .cloned()
+        .unwrap_or_else(|| json!([]))
+        .to_string();
+    let temperature = body["temperature"].as_f64().unwrap_or(0.8);
+    let max_tokens = body["maxTokens"].as_u64().unwrap_or(1024) as u32;
+
+    let (tx, mut rx) = mpsc::unbounded_channel::<String>();
+    let svc = state.service.clone();
+    tokio::task::spawn_blocking(move || {
+        let _ = svc.generate_tavern(
+            base,
+            model,
+            api_key,
+            messages,
+            temperature,
+            max_tokens,
+            Request::new(),
+            Box::new(ChannelTavernOutput(tx)),
+        );
+    });
+
+    let s = async_stream::stream! {
+        while let Some(chunk) = rx.recv().await {
+            yield Ok::<Event, Infallible>(
+                Event::default()
+                    .event("delta")
+                    .data(json!({ "delta": chunk }).to_string()),
+            );
+        }
+        yield Ok(Event::default().event("done").data("{}"));
+    };
+    Sse::new(s)
+}
+
+async fn tavern_preview_lore(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    let content = body
+        .get("content")
+        .map(|v| v.to_string())
+        .unwrap_or_else(|| "{}".into());
+    let sample = body["sample"].as_str().unwrap_or("").to_string();
+    let res = tokio::task::spawn_blocking(move || park_ffi::preview_tavern_book(content, sample))
+        .await
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    let parsed: Value = serde_json::from_str(&res).unwrap_or_else(|_| json!([]));
+    Ok(Json(json!({ "items": parsed, "requestId": state.req_id() })))
+}
+
+async fn list_game_downloads(State(state): State<Arc<AppState>>) -> Json<Value> {
+    let store = state.store.clone();
+    let items = tokio::task::spawn_blocking(move || -> Value {
+        store
+            .game_downloads()
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_else(|| json!([]))
+    })
+    .await
+    .unwrap_or_else(|_| json!([]));
+    Json(json!({ "items": items, "requestId": state.req_id() }))
+}
+
+async fn cancel_game_download(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Json<Value> {
+    let store = state.store.clone();
+    let _ = tokio::task::spawn_blocking(move || {
+        store.change_game_download(vec![id], "cancel".into())
+    })
+    .await;
+    Json(json!({ "cancelled": true, "requestId": state.req_id() }))
+}
+
+async fn delete_game_download(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Json<Value> {
+    let store = state.store.clone();
+    let _ = tokio::task::spawn_blocking(move || {
+        store.change_game_download(vec![id], "remove".into())
+    })
+    .await;
+    Json(json!({ "removed": true, "requestId": state.req_id() }))
+}
+
+async fn author_playlists_list(State(state): State<Arc<AppState>>) -> Json<Value> {
+    Json(json!({ "items": [], "epoch": Value::Null, "requestId": state.req_id() }))
+}
+
+async fn author_playlists_stub(State(state): State<Arc<AppState>>) -> Json<Value> {
+    Json(json!({ "ok": true, "items": [], "requestId": state.req_id() }))
+}

@@ -27,12 +27,12 @@ export function DesktopBack({ location, navigate }: { location: string; navigate
         : kind === 'read' || kind === 'watch'
           ? '/work/' + [parts[2], parts[3]].join('/')
           : kind === 'source'
-            ? '/sites'
+            ? '/browse'
             : kind === 'history' || kind === 'tavern'
               ? '/library'
               : kind === 'offline'
                 ? '/downloads'
-                : '/discover';
+                : '/browse';
   const previous =
     typeof window.history.state?.hpFrom === 'string' && /^\/(?!\/)/.test(window.history.state.hpFrom)
       ? window.history.state.hpFrom
@@ -40,7 +40,7 @@ export function DesktopBack({ location, navigate }: { location: string; navigate
   const canGoBack = Boolean(previous) || getInternalNavDepth() > 0;
   const label = kind === 'read' || kind === 'watch' ? '退出阅读' : '返回';
   return (
-    <div className="desktop-back">
+    <div className={'desktop-back' + (section ? ' is-settings-section' : '')}>
       <a
         href={previous ?? fallback}
         aria-label={t(label)}

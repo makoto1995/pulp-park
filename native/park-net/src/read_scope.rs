@@ -6,7 +6,7 @@ use url::Url;
 
 enum Observed {
     Empty,
-    One(Url, Method, CancellationToken),
+    One(Url, CancellationToken),
     Ineligible,
 }
 
@@ -61,22 +61,9 @@ mod tests {
             .unwrap();
         let replay = observed.replay(&page).unwrap();
         assert!(replay.is_replay());
-        assert!(replay
-            .browser_read(&page, &Method::HEAD, false, &session)
-            .is_err());
-        assert!(observed
-            .replay(&page)
-            .unwrap()
-            .browser_read(&page.join("/other").unwrap(), &Method::GET, false, &session)
-            .is_err());
-        let replay = observed.replay(&page).unwrap();
         replay
-            .browser_read(&page, &Method::GET, false, &session)
+            .browser_read(&page, &Method::HEAD, false, &session)
             .unwrap();
-        assert!(replay
-            .browser_read(&page, &Method::GET, false, &session)
-            .is_err());
-        let replay = observed.replay(&page).unwrap();
         assert!(replay
             .browser_read(&other, &Method::GET, false, &session)
             .is_err());
@@ -155,10 +142,10 @@ mod tests {
     }
 }
 
-/// 原读取可在相同地址和方法上切换传输。确认后仅允许一次相同请求，不能改写目标或跟随跳转。
+/// 首次读取只记录网络操作的来源。手动确认后的读取在发出每一跳前执行同一约束。
 pub struct ReadScope {
     observed: Mutex<Observed>,
-    required: Option<(Url, Method, CancellationToken)>,
+    required: Option<(Url, CancellationToken)>,
     single_get: bool,
     home_feed: bool,
     // Only an explicitly read-only query may be resumed. Never retain its raw body.
@@ -217,7 +204,7 @@ impl ReadScope {
             return None;
         }
         let state = self.observed.lock().ok()?;
-        let Observed::One(url, method, generation) = &*state else {
+        let Observed::One(url, generation) = &*state else {
             return None;
         };
         if generation.is_cancelled()
@@ -226,7 +213,7 @@ impl ReadScope {
             return None;
         }
         Some(Self {
-            required: Some((url.clone(), method.clone(), generation.clone())),
+            required: Some((url.clone(), generation.clone())),
             home_feed: confirmation.is_none(),
             single_get: self.single_get,
             expected_query: *self.query.lock().ok()?,
@@ -235,7 +222,7 @@ impl ReadScope {
     }
 
     pub fn active(&self) -> bool {
-        self.required.as_ref().is_none_or(|(_, _, token)| {
+        self.required.as_ref().is_none_or(|(_, token)| {
             !token.is_cancelled()
                 && self
                     .observed
@@ -301,7 +288,7 @@ impl ReadScope {
             }
             *query = Some(fingerprint);
         }
-        self.record_read(url, &Method::POST, epoch)
+        self.record_origin(url, epoch)
     }
 
     pub fn side_effect(&self) -> Result<(), Error> {
@@ -324,41 +311,31 @@ impl ReadScope {
         if !matches!(request.method, Method::GET | Method::HEAD)
             || (self.single_get && request.method != Method::GET)
             || request.body.is_some()
-            || request.connect_address.is_some()
             || !public_https(&request.url)
         {
             return self.side_effect();
         }
-        self.record_read(&request.url, &request.method, generation)
+        self.record_origin(&request.url, generation)
     }
 
-    fn record_read(
-        &self,
-        url: &Url,
-        method: &Method,
-        generation: &CancellationToken,
-    ) -> Result<(), Error> {
+    fn record_origin(&self, url: &Url, generation: &CancellationToken) -> Result<(), Error> {
         if !self.active() || generation.is_cancelled() {
             return Err(Error::Cancelled);
         }
-        if self
-            .required
-            .as_ref()
-            .is_some_and(|(expected, verb, _)| expected != url || verb != method)
-        {
+        if self.required.as_ref().is_some_and(|(expected, _)| {
+            if self.single_get {
+                expected != url
+            } else {
+                expected.origin() != url.origin()
+            }
+        }) {
             return self.side_effect();
         }
         let mut state = self.observed.lock().map_err(|_| Error::Blocked)?;
         match &*state {
-            Observed::Empty => {
-                *state = Observed::One(url.clone(), method.clone(), generation.clone());
-            }
-            Observed::One(previous, verb, token)
-                if self.single_get
-                    || self.is_replay()
-                    || previous != url
-                    || verb != method
-                    || token.is_cancelled() =>
+            Observed::Empty => *state = Observed::One(url.clone(), generation.clone()),
+            Observed::One(previous, token)
+                if self.single_get || previous.origin() != url.origin() || token.is_cancelled() =>
             {
                 *state = Observed::Ineligible;
                 if self.is_replay() {

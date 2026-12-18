@@ -1,7 +1,7 @@
 {
-  "name": "HentaiPark",
-  "short_name": "HentaiPark",
-  "description": "HentaiPark Web · 浏览、阅读与管理多站点内容",
+  "name": "PulpPark",
+  "short_name": "PulpPark",
+  "description": "PulpPark · 浏览、阅读与管理多站点内容",
   "start_url": "/discover",
   "scope": "/",
   "display": "standalone",

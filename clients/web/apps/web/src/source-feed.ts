@@ -19,7 +19,7 @@ export function appendPage(previous: Feed | undefined, page: Page, cursor: strin
   matches: (work: ApiWork) => boolean, manual: boolean): Feed {
   const visited = new Set(previous?.visited);
   if (cursor) visited.add(cursor);
-  if (page.page.nextCursor && visited.has(page.page.nextCursor)) throw new Error(t('分页链接重复，请重试重新加载。'));
+  if (page.page?.nextCursor && visited.has(page.page.nextCursor)) throw new Error(t('分页链接重复，请重试重新加载。'));
   const seen = new Set(previous?.seen);
   const visible: ApiWork[] = [];
   const accept = (work: ApiWork) => {
@@ -38,7 +38,7 @@ export function appendPage(previous: Feed | undefined, page: Page, cursor: strin
     else sections[i] = {...sections[i], items: [...sections[i].items, ...items]};
   }
   const items = [...(previous?.items ?? []), ...page.items.filter(accept)];
-  return { items, sections, visited, seen, cursor: page.page.nextCursor,
+  return { items, sections, visited, seen, cursor: page.page?.nextCursor ?? null,
     aspect: previous?.aspect ?? (visible.length ? computeBatchAspect(visible) : undefined),
     empty: visible.length ? 0 : 1 + (manual ? 0 : previous?.empty ?? 0) };
 }

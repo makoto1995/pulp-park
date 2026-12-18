@@ -36,7 +36,30 @@ export function useAsync<T>(load: (signal: AbortSignal) => Promise<T>, deps: Rea
   return state;
 }
 
-export function PageHeader({ title, description, children }: { title: string; description?: string; children?: ReactNode }) { return <section className="page-header"><div><h1>{title}</h1>{description ? <p>{description}</p> : null}</div>{children ? <div className="page-header-actions">{children}</div> : null}</section>; }
+export function PageHeader({
+  title,
+  description,
+  leading,
+  children,
+}: {
+  title: string;
+  description?: string;
+  leading?: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <section className="page-header">
+      <div className="page-header-main">
+        {leading ? <div className="page-header-leading">{leading}</div> : null}
+        <div className="page-header-copy">
+          <h1>{title}</h1>
+          {description ? <p>{description}</p> : null}
+        </div>
+      </div>
+      {children ? <div className="page-header-actions">{children}</div> : null}
+    </section>
+  );
+}
 /** 有明确读取上下文时就地重试，避免同时刷新页面上不相关的数据。 */
 export function StateView({ loading, error, empty, emptyDetail, emptyAction, skeleton = 'none', children, read }: {
   loading?: boolean; error?: unknown; empty?: boolean; emptyDetail?: string; emptyAction?: ReactNode;

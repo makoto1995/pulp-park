@@ -48,6 +48,7 @@ session.*.json
 
 # 用户数据、备份与网络抓包
 *.parkbak
+*.hpenc
 *.har
 *.pcap
 *.pcapng
@@ -113,6 +114,15 @@ docs/superpowers/
 /clients/web/cache/
 /clients/web/coverage/
 /clients/web/test/
+/clients/web/src-tauri/target/
+/clients/web/src-tauri/gen/android/app/src/main/jniLibs/
+/clients/web/src-tauri/gen/android/app/src/main/assets/
+/clients/web/src-tauri/gen/android/app/build/
+/clients/web/src-tauri/gen/android/build/
+/clients/web/src-tauri/gen/android/buildSrc/build/
+/clients/web/src-tauri/gen/android/buildSrc/.gradle/
+/clients/web/src-tauri/gen/android/.gradle/
+/clients/web/src-tauri/gen/android/app/tauri.properties
 
 # Windows build outputs, synced shared assets and local runtime data
 /clients/windows/**/bin/

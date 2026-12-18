@@ -14,6 +14,7 @@ import { interceptRequests } from './interception.js';
 import type { BrowserCookie } from './index.js';
 import { createBrowserTunnel } from './browser-tunnel.js';
 import { getSourceUserAgent } from './user-agent.js';
+import { resolveBrowserExecutablePath } from './browser-executable.js';
 
 export interface GuardedContextOptions {
   domains: string[];
@@ -31,6 +32,8 @@ export interface GuardedContextOptions {
   /** Server-derived per-game profile path; never accepted from a client request. */
   userDataDirectory?: string;
   executablePath?: string;
+  headless?: boolean;
+  onWindowClosed?: () => void;
   signal?: AbortSignal;
   allowPopups?: boolean;
   allowDeclaredWebSockets?: boolean;
@@ -43,6 +46,7 @@ export interface GuardedPageContext {
   context: BrowserContext;
   page: Page;
   readonly activePage: Page;
+  readonly isClosed: boolean;
   readonly lastError?: PluginError;
   resetError(): void;
   close(): Promise<void>;
@@ -134,6 +138,13 @@ const CHROMIUM_STEALTH_ARGS = [
   '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
 ];
 
+const CHROMIUM_WINDOW_ARGS = [
+  '--no-first-run',
+  '--no-default-browser-check',
+  '--disable-sync',
+  '--window-size=1100,760',
+];
+
 // 在共享锁内复核实例和租约，避免已排队的空闲回收误关后来复用或替换的浏览器。
 async function closeIdleBrowser(key: string, entry: SharedBrowserEntry) {
   if (sharedBrowsers.get(key) !== entry || entry.refs !== 0) return;
@@ -153,12 +164,12 @@ export function closeIdleSharedBrowsers() {
   });
 }
 
-async function acquireSharedBrowser(executablePath?: string): Promise<{
+async function acquireSharedBrowser(executablePath: string): Promise<{
   browser: Browser;
   tunnel: Awaited<ReturnType<typeof createBrowserTunnel>>;
   release: () => Promise<void>;
 }> {
-  const key = executablePath ?? process.env.PLAYWRIGHT_EXECUTABLE_PATH ?? 'default';
+  const key = executablePath;
   return withSharedLock(async () => {
     let entry = sharedBrowsers.get(key);
     if (entry && !entry.browser.isConnected()) {
@@ -172,7 +183,7 @@ async function acquireSharedBrowser(executablePath?: string): Promise<{
       try {
         const browser = await chromium.launch({
           headless: true,
-          executablePath: executablePath ?? process.env.PLAYWRIGHT_EXECUTABLE_PATH,
+          executablePath,
           proxy: { server: tunnel.server, bypass: '<-loopback>' },
           args: [...CHROMIUM_STEALTH_ARGS, '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'],
         });
@@ -224,10 +235,18 @@ export async function createGuardedContext(options: GuardedContextOptions): Prom
   let dedicatedBrowser: Browser | undefined;
   let context: BrowserContext | undefined;
   let closed = false;
+  let windowClosed = false;
   let lastError: PluginError | undefined;
   let closing: Promise<void> | undefined;
   const controllers = new Set<AbortController>();
   const popupStack: Page[] = [];
+  const headless = options.headless !== false;
+
+  const notifyWindowClosed = () => {
+    if (closed || windowClosed) return;
+    windowClosed = true;
+    options.onWindowClosed?.();
+  };
 
   const close = () => {
     if (closing) return closing;
@@ -277,22 +296,46 @@ export async function createGuardedContext(options: GuardedContextOptions): Prom
       throw failure('CONFIG');
     }
 
+    const executablePath = await resolveBrowserExecutablePath(options.executablePath, () =>
+      chromium.executablePath(),
+    );
+    if (!executablePath) {
+      throw Object.assign(new Error('Playwright browser executable is missing'), {
+        name: 'BrowserWorkerError',
+        code: 'ENVIRONMENT',
+      });
+    }
+
     let tunnel: Awaited<ReturnType<typeof createBrowserTunnel>> | undefined;
     if (options.browserNetwork) {
       if (options.transport) throw failure('CONFIG');
-      if (!options.userDataDirectory) {
-        sharedLease = await acquireSharedBrowser(options.executablePath);
+      if (!options.userDataDirectory && headless) {
+        sharedLease = await acquireSharedBrowser(executablePath);
         tunnel = sharedLease.tunnel;
       } else {
         dedicatedTunnel = await createBrowserTunnel();
         tunnel = dedicatedTunnel;
+        if (!options.userDataDirectory) {
+          dedicatedBrowser = await chromium.launch({
+            headless: false,
+            executablePath,
+            proxy: { server: tunnel.server, bypass: '<-loopback>' },
+            args: [
+              ...CHROMIUM_STEALTH_ARGS,
+              ...CHROMIUM_WINDOW_ARGS,
+              '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
+            ],
+          });
+          dedicatedBrowser.on('disconnected', notifyWindowClosed);
+        }
       }
     } else if (!options.userDataDirectory) {
       dedicatedBrowser = await chromium.launch({
-        headless: true,
-        executablePath: options.executablePath ?? process.env.PLAYWRIGHT_EXECUTABLE_PATH,
-        args: CHROMIUM_STEALTH_ARGS,
+        headless,
+        executablePath,
+        args: headless ? CHROMIUM_STEALTH_ARGS : [...CHROMIUM_STEALTH_ARGS, ...CHROMIUM_WINDOW_ARGS],
       });
+      if (!headless) dedicatedBrowser.on('disconnected', notifyWindowClosed);
     }
 
     if (closed) {
@@ -341,7 +384,7 @@ export async function createGuardedContext(options: GuardedContextOptions): Prom
         : { args: CHROMIUM_STEALTH_ARGS };
       context = await chromium.launchPersistentContext(options.userDataDirectory, {
         headless: true,
-        executablePath: options.executablePath ?? process.env.PLAYWRIGHT_EXECUTABLE_PATH,
+        executablePath,
         ...launchNetwork,
         serviceWorkers: 'block',
         acceptDownloads: false,
@@ -354,8 +397,7 @@ export async function createGuardedContext(options: GuardedContextOptions): Prom
       context = await hostBrowser.newContext({
         serviceWorkers: 'block',
         acceptDownloads: false,
-        viewport: { width: 960, height: 540 },
-        deviceScaleFactor: 1,
+        ...(headless ? { viewport: { width: 960, height: 540 }, deviceScaleFactor: 1 } : { viewport: null }),
         storageState: storage,
         userAgent: getSourceUserAgent(),
       });
@@ -511,6 +553,9 @@ export async function createGuardedContext(options: GuardedContextOptions): Prom
     };
 
     const page = await context.newPage();
+    if (!headless) {
+      page.once('close', notifyWindowClosed);
+    }
     page.on('popup', (popup) => {
       if (!options.allowPopups) {
         void popup.close().catch(() => {});
@@ -521,7 +566,9 @@ export async function createGuardedContext(options: GuardedContextOptions): Prom
         const idx = popupStack.indexOf(popup);
         if (idx >= 0) popupStack.splice(idx, 1);
       });
-      void popup.setViewportSize({ width: 960, height: 540 }).catch(() => {});
+      if (headless) {
+        void popup.setViewportSize({ width: 960, height: 540 }).catch(() => {});
+      }
       void attachInterception(popup).catch(() => {
         void popup.close().catch(() => {});
       });
@@ -539,6 +586,9 @@ export async function createGuardedContext(options: GuardedContextOptions): Prom
           if (!p.isClosed()) return p;
         }
         return page;
+      },
+      get isClosed() {
+        return closed || windowClosed || page.isClosed();
       },
       get lastError() {
         return lastError;

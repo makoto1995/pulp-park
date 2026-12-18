@@ -421,11 +421,11 @@ export function RankingsPage({ search, navigate }: { search: string; navigate: (
             {t('返回榜单首页')}
           </a>
         ) : null}
-        {results.data?.page.nextCursor ? (
+        {results.data?.page?.nextCursor ? (
           <a
             className="chip"
             href={target(results.data.page.nextCursor)}
-            onClick={(event) => jump(event, target(results.data!.page.nextCursor!), navigate)}
+            onClick={(event) => jump(event, target(results.data!.page!.nextCursor!), navigate)}
           >
             {t('下一页榜单')}
           </a>

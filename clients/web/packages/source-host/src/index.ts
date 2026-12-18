@@ -1082,10 +1082,7 @@ export class SourceHost {
         const initial = await this.browserCookies(manifest.key);
         const result = await this.browserExecutor.request({ source: manifest.key, manifest, request, cookies: initial });
         if (request.signal?.aborted) throw runnerError(toAbortError(request.signal));
-        if (result.cookies && result.status >= 200 && result.status < 300) {
-          await validateNetworkUrl(result.url, manifest.domains);
-          await this.syncBrowserCookies(manifest, state, result.cookies, initial, request.signal);
-        }
+        if (result.cookies) await this.syncBrowserCookies(manifest, state, result.cookies, initial, request.signal);
         return { status: result.status, headers: result.headers, body: result.body, url: result.url };
       },
     };
@@ -1645,19 +1642,6 @@ export class SourceHost {
     return action;
   }
 
-  assertInstallOrigin(source: string, origin?: SourceRegistryRecord['origin']) {
-    const previous = this.registry.get(source);
-    if (!previous) return;
-    // Bundled and legacy official packages have no origin metadata.
-    const old = previous.origin;
-    if ((!old || old.official === true) && (!origin || origin.official === true)) return;
-    if (old && origin && !old.official && !origin.official) {
-      if (old.repository && old.repository === origin.repository) return;
-      if (!old.repository && !origin.repository && old.url && old.url === origin.url) return;
-    }
-    throw new HostError('BLOCKED', 'source ownership change requires uninstall');
-  }
-
   async install(
     source: string,
     packagePath: string,
@@ -1681,7 +1665,6 @@ export class SourceHost {
   ) {
     const m = this.loadManifest(manifestInput);
     if (m.key !== source) throw new HostError('INVALID_MANIFEST', 'source key mismatch');
-    this.assertInstallOrigin(source, origin);
     if (!expectedSha256 || !/^[a-f0-9]{64}$/.test(expectedSha256)) {
       throw new HostError('INVALID_MANIFEST', 'trusted checksum required');
     }
@@ -1715,12 +1698,12 @@ export class SourceHost {
         sha256: digest,
         enabled: previous ? previous.enabled : true,
         updatedAt: new Date().toISOString(),
-        ...(origin ? { origin: structuredClone(origin) } : {}),
       },
     });
     await this.journal.flush();
     try {
       await this.dispose(source);
+      if (origin) record.next!.origin = structuredClone(origin);
       this.registry.upsert(record.next!);
       await this.registry.flush();
       this.index.add({
@@ -1849,7 +1832,6 @@ export class SourceHost {
           r.manifest.imageNetwork?.mode === 'browser' &&
           imageOrigin?.origin === target.origin &&
           hostAllowed(imageOrigin.hostname, r.manifest.domains);
-        const initial = imageSession ? await this.browserCookies(source) : [];
         const result = await this.browserExecutor.request({
           source,
           manifest: r.manifest,
@@ -1861,19 +1843,18 @@ export class SourceHost {
             signal: options.signal,
             mode: 'browser',
           },
-          cookies: initial,
+          cookies: imageSession ? await this.browserCookies(source) : [],
           resource: true,
           image: options.image === true,
           session: resource?.session === true,
         });
-        if (options.signal?.aborted) throw runnerError(toAbortError(options.signal));
+        if (imageSession && result.cookies) {
+          await this.syncBrowserCookies(r.manifest, await this.privateState(source), result.cookies);
+        }
         await validateNetworkUrl(result.url, resource?.session || options.image ? undefined : domains);
         const bytes = Buffer.from(result.body, 'base64');
         if (options.image && result.status >= 200 && result.status < 300 && options.method !== 'HEAD') {
           const decoded = decodeImage(bytes, r.manifest.imageDecrypt);
-          if (imageSession && result.cookies && new URL(result.url).origin === imageOrigin?.origin) {
-            await this.syncBrowserCookies(r.manifest, await this.privateState(source), result.cookies, initial, options.signal);
-          }
           this.browserImageRoutes.add(routeKey);
           const outHeaders = new Headers(result.headers);
           outHeaders.set('content-type', decoded.mime);
@@ -2074,7 +2055,7 @@ export class SourceHost {
           signal,
         );
       } catch (error) {
-        throw toPluginError(error);
+        throw error instanceof HostError ? error : runnerError(toPluginError(error));
       } finally {
         this.releaseRunnerSlot(entry);
       }
@@ -2164,7 +2145,7 @@ export class SourceHost {
           signal,
         );
       } catch (error) {
-        throw toPluginError(error);
+        throw error instanceof HostError ? error : runnerError(toPluginError(error));
       } finally {
         this.releaseRunnerSlot(entry);
       }
@@ -2342,6 +2323,8 @@ export class SourceHost {
         ...(typeof result?.configured === 'boolean' ? { configured: operation === 'logout' ? false : result.configured } : {}),
         ...(typeof result?.name === 'string' ? { name: result.name.slice(0, 256) } : {}),
       };
+    } catch (error) {
+      throw error instanceof HostError ? error : runnerError(toPluginError(error));
     } finally {
       await client.close();
     }
@@ -2699,7 +2682,19 @@ async function atomicWrite(filePath: string, data: string | Uint8Array) {
   const temporary = `${filePath}.${randomUUID()}.tmp`;
   try {
     await writeFile(temporary, data, { encoding: typeof data === 'string' ? 'utf8' : undefined, flush: true });
-    await rename(temporary, filePath);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await rename(temporary, filePath);
+        break;
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (process.platform === 'win32' && (code === 'EPERM' || code === 'EBUSY') && attempt < 3) {
+          await new Promise((resolve) => setTimeout(resolve, 40 * (attempt + 1)));
+          continue;
+        }
+        throw error;
+      }
+    }
   } catch (error) {
     await unlink(temporary).catch(() => {});
     throw error;

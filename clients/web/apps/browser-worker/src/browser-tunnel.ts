@@ -1,6 +1,14 @@
 import http from 'node:http';
-import type net from 'node:net';
-import {connectPinnedTunnel,isPrivateAddress} from '@hentai-park/source-host';
+import net from 'node:net';
+import {connectPinnedTunnel,hasHttpProxy,isPrivateAddress} from '@hentai-park/source-host';
+
+function isApprovedRemoteProxy(target:URL,address:string){
+  if(!hasHttpProxy()||address!=='proxy-remote')return false;
+  const host=target.hostname.toLowerCase();
+  if(!host||host==='localhost'||host.endsWith('.local'))return false;
+  const bare=host.replace(/^\[|\]$/g,'');
+  return net.isIP(bare)?!isPrivateAddress(bare):true;
+}
 
 /** TLS-transparent browser egress. Only hosts/IPs approved at Fetch interception can connect. */
 export async function createBrowserTunnel(){
@@ -21,7 +29,7 @@ export async function createBrowserTunnel(){
   await new Promise<void>((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',()=>{server.removeListener('error',reject);resolve();});});
   const address=server.address();if(!address||typeof address==='string')throw Error('browser tunnel unavailable');
   return {server:'http://127.0.0.1:'+address.port,
-    approve(target:URL,addresses:Array<{address:string;family:number}>){if(target.protocol!=='https:'||target.port||!addresses.length||addresses.some(value=>isPrivateAddress(value.address)))throw Error('invalid pinned destination');approved.set(target.host,{target,address:addresses[0]!});},
+    approve(target:URL,addresses:Array<{address:string;family:number}>){if(target.protocol!=='https:'||target.port||!addresses.length||addresses.some(value=>!isApprovedRemoteProxy(target,value.address)&&isPrivateAddress(value.address)))throw Error('invalid pinned destination');approved.set(target.host,{target,address:addresses[0]!});},
     async close(){controller.abort();approved.clear();for(const socket of sockets)socket.destroy();await new Promise<void>(resolve=>server.close(()=>resolve()));}
   };
 }

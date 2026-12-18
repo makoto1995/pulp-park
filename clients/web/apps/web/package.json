@@ -13,6 +13,7 @@
     "@hentai-park/design-system": "workspace:*",
     "@hentai-park/domain-model": "workspace:*",
     "@hentai-park/source-contract": "workspace:*",
+    "@tauri-apps/api": "^2.13.0",
     "hls.js": "1.7.4",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"

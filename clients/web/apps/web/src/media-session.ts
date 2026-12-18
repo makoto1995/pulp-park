@@ -15,7 +15,7 @@ export function ownMediaControls(actions: Partial<Record<MediaSessionAction, () 
     try { session.metadata = null; } catch { /* Optional metadata API. */ }
   };
   releaseCurrent = release;
-  try { session.metadata = new MediaMetadata({title:'HentaiPark'}); } catch { /* Optional metadata API. */ }
+  try { session.metadata = new MediaMetadata({title:'PulpPark'}); } catch { /* Optional metadata API. */ }
   for (const key of Object.keys(actions) as MediaSessionAction[]) {
     try {
       session.setActionHandler(key, actions[key]!);

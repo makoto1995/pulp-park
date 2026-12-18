@@ -845,9 +845,7 @@ export class MediaProxy {
       this.fetchImpl === fetch && response.url
         ? (await this.validate(response.url, grant.scope === 'session' || grant.image ? undefined : grant.domains)).href
         : canonical;
-    const isKnownPlaylist = this.playlists.get(token)?.has(canonical)
-      || /mpegurl/i.test(response.headers.get('content-type') ?? '')
-      || /\.m3u8(?:\?|$)/i.test(canonical);
+    const isKnownPlaylist = this.playlists.get(token)?.has(canonical) ?? false;
     const decodedResponse =
       method === 'HEAD'
         ? response
@@ -860,7 +858,7 @@ export class MediaProxy {
       /^binary\/octet-stream\b/i,
       'application/octet-stream',
     );
-    const playlist = isKnownPlaylist || /mpegurl/i.test(type);
+    const playlist = isKnownPlaylist || /mpegurl/i.test(type) || /\.m3u8(?:\?|$)/i.test(canonical);
     if (
       response.ok &&
       !playlist &&

@@ -1,6 +1,6 @@
 // 按站点、分区与筛选条件加载列表，验证后的重试保留已读页及滚动位置。
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { AdaptiveSheet, StatusMessage, confirmAction, showToast } from '@hentai-park/design-system';
+import { AdaptiveSheet, SegmentedTabs, StatusMessage, confirmAction, showToast } from '@hentai-park/design-system';
 import { useSourceFeed } from '../source-feed.js';
 import { allPages, api, type ApiWork, type Source } from '../api.js';
 import { navigateClick } from '../app/app-context.js';
@@ -22,7 +22,14 @@ import { SourceManagement } from '../source-management.js';
 // 仅为当前目录请求失败的分页提供原地验证与恢复。
 import { ReadVerification } from '../source-login-controls.js';
 import { SourcePackageControls } from '../source-packages-controls.js';
+import { SourceAvatar, summarizeSourceCapabilities } from '../home-source.js';
 import { WorkCard, WorkGrid } from '../shared/work-card.js';
+import {
+  QuickSubscribeButton,
+  buildFeedCondition,
+  hasUpdateDimension,
+  splitFilterPayload,
+} from '../subscription-condition.js';
 
 /** Parses pasted Cookie strings (`k=v; k2=v2`), `Cookie:` HTTP headers, Netscape cookies, or JSON into a clean Record. */
 export function parsePastedCredentials(raw: string): Record<string, string> | null {
@@ -812,6 +819,7 @@ export function SourcesPage({ navigate }: { navigate: (to: string) => void }) {
   const version = useServerVersion();
   const state = useAsync(() => allPages(api.sources), [version], undefined, { cacheKey: 'source-catalog' });
   const [source, setSource] = useState('');
+  const [filterText, setFilterText] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [review, setReview] = useState<ReviewSource>();
@@ -878,30 +886,71 @@ export function SourcesPage({ navigate }: { navigate: (to: string) => void }) {
     }
   };
 
+  const filteredSources = (state.data ?? []).filter((item) => {
+    const q = filterText.trim().toLocaleLowerCase();
+    if (!q) return true;
+    const manifest = (item.manifest ?? {}) as Record<string, unknown>;
+    const name = pluginText(manifest, String(manifest.name ?? item.source));
+    const desc = summarizeSourceCapabilities(manifest, t);
+    return [item.source, name, desc].join(' ').toLocaleLowerCase().includes(q);
+  });
+
   return (
-    <>
-      <PageHeader title={t('站点')} description={t('安装包、权限与版本由服务端索引校验。')} />
-      <MaintenanceStatus />
-      <SourcePackageControls onInstalled={() => window.dispatchEvent(new Event('hp:invalidate'))} />
+    <div className="sources-manage-page">
+      <PageHeader title={t('来源')} description={t('安装包、权限与版本由服务端索引校验。')} />
+      <SegmentedTabs
+        ariaLabel={t('来源')}
+        value="manage"
+        onChange={(next) => {
+          if (next === 'sites') navigate('/sites');
+          else if (next === 'feed') navigate('/discover');
+          else if (next === 'manage') navigate('/sources');
+        }}
+        items={[
+          { value: 'sites', label: t('站点目录') },
+          { value: 'feed', label: t('推荐') },
+          { value: 'manage', label: t('管理') },
+        ]}
+      />
+
+      <div className="sources-manage-toolbar">
+        <input
+          type="search"
+          className="library-compact-search"
+          value={filterText}
+          onChange={(event) => setFilterText(event.target.value)}
+          placeholder={t('筛选站点')}
+          aria-label={t('筛选站点')}
+        />
+        <span className="muted">
+          {filteredSources.length} / {state.data?.length ?? 0}
+        </span>
+      </div>
+
       <details className="browse-tools">
-        <summary>{t('安装站点标识')}</summary>
-        <form className="form-row" onSubmit={(e) => void prepare(e)}>
-          <input
-            aria-label={t('安装站点标识')}
-            disabled={busy}
-            value={source}
-            onChange={(event) => {
-              setSource(event.target.value);
-              setReview(undefined);
-            }}
-            required
-            placeholder={t('官方索引中的站点标识')}
-          />
-          <button className="primary-link" disabled={busy || !source.trim()}>
-            {t('安装站点')}
-          </button>
-        </form>
+        <summary>{t('安装与更新插件')}</summary>
+        <div className="sources-install-tools">
+          <MaintenanceStatus />
+          <SourcePackageControls onInstalled={() => window.dispatchEvent(new Event('hp:invalidate'))} />
+          <form className="form-row" onSubmit={(e) => void prepare(e)}>
+            <input
+              aria-label={t('安装站点标识')}
+              disabled={busy}
+              value={source}
+              onChange={(event) => {
+                setSource(event.target.value);
+                setReview(undefined);
+              }}
+              required
+              placeholder={t('官方索引中的站点标识')}
+            />
+            <button className="primary-link" disabled={busy || !source.trim()}>
+              {t('安装站点')}
+            </button>
+          </form>
+        </div>
       </details>
+
       {review ? (
         <SourcePackageReview
           item={review}
@@ -915,21 +964,49 @@ export function SourcesPage({ navigate }: { navigate: (to: string) => void }) {
         />
       ) : null}
       {message ? <p role="status">{message}</p> : null}
-      <StateView loading={state.loading} error={state.error} empty={!state.loading && !state.error && !state.data?.length}>
-        <ul className="chapter-list">
-          {state.data?.map((item) => {
-            const href = '/source/' + encodeURIComponent(item.source);
-            const name = String(item.manifest?.name ?? item.source);
+      <StateView loading={state.loading} error={state.error} empty={!state.loading && !state.error && !filteredSources.length}>
+        <ul className="sources-manage-list">
+          {filteredSources.map((item) => {
+            const manageHref = '/source/' + encodeURIComponent(item.source) + '?tab=manage';
+            const browseHref = '/source/' + encodeURIComponent(item.source);
+            const manifest = (item.manifest ?? {}) as Record<string, unknown>;
+            const name = pluginText(manifest, String(manifest.name ?? item.source));
+            const desc = summarizeSourceCapabilities(manifest, t);
             return (
-              <li key={item.source}>
-                <a href={href} onClick={(event) => navigateClick(event, navigate, href)}>
-                  {name}
-                </a>
-                <div className="action-row" style={{ margin: 0 }}>
-                  <span className="chapter-state">
-                    {item.installed === false ? t('未安装') : item.enabled ? t('已启用') : t('已停用')} ·{' '}
-                    {String(item.manifest?.version ?? '')}
-                  </span>
+              <li key={item.source} className="sources-manage-row">
+                <div className="source-directory-card-main">
+                  <SourceAvatar
+                    sourceKey={item.source}
+                    name={name}
+                    category={String(manifest.category ?? '')}
+                    brandColor={manifest.color}
+                    size="md"
+                  />
+                  <div className="source-directory-card-copy">
+                    <strong>{name}</strong>
+                    <small>
+                      {desc} · {item.installed === false ? t('未安装') : item.enabled ? t('已启用') : t('已停用')}
+                      {manifest.version ? ` · ${String(manifest.version)}` : ''}
+                    </small>
+                  </div>
+                </div>
+                <div className="action-row sources-manage-actions">
+                  <a
+                    className="chip"
+                    href={manageHref}
+                    onClick={(event) => navigateClick(event, navigate, manageHref)}
+                  >
+                    {t('设置')}
+                  </a>
+                  {item.installed !== false && item.enabled ? (
+                    <a
+                      className="chip"
+                      href={browseHref}
+                      onClick={(event) => navigateClick(event, navigate, browseHref)}
+                    >
+                      {t('站点主页')}
+                    </a>
+                  ) : null}
                   {item.installed !== false ? (
                     <button
                       type="button"
@@ -946,7 +1023,7 @@ export function SourcesPage({ navigate }: { navigate: (to: string) => void }) {
           })}
         </ul>
       </StateView>
-    </>
+    </div>
   );
 }
 
@@ -974,6 +1051,7 @@ export function SourcePage({
     return () => window.removeEventListener('hp:browse-invalidated', invalidate);
   }, [source]);
   const browseParams = new URLSearchParams(window.location.search);
+  const manageMode = browseParams.get('tab') === 'manage' || window.location.hash === '#source-management';
   const browseLink = browseParams.get('link') ?? undefined;
   const browseCursor = browseParams.get('cursor') ?? undefined;
   const initialBrowseView = browseParams.get('view');
@@ -993,7 +1071,7 @@ export function SourcePage({
 
   const isShortVideoList = state.data?.manifest?.category === 'shortvideo' && (initialBrowseView === 'list' || layoutOverride === 'list');
   const sourceInfo = state.data;
-  const canLoadFeed = !suppressFeed && sourceInfo?.enabled === true && sourceInfo.installed !== false &&
+  const canLoadFeed = !manageMode && !suppressFeed && sourceInfo?.enabled === true && sourceInfo.installed !== false &&
     (sourceInfo.manifest?.capabilities as Record<string, unknown> | undefined)?.feed === true &&
     (sourceInfo.manifest?.category !== 'shortvideo' || isShortVideoList);
 
@@ -1142,6 +1220,18 @@ export function SourcePage({
     (item: { key?: string }) => item.key === activeFeed,
   ) as { options?: unknown[]; commonFilters?: Record<string, unknown> } | undefined;
   const hasBrowseFilters = Boolean(selectedFeed?.options?.length || Object.keys(selectedFeed?.commonFilters ?? {}).length);
+  const canSubscribeFeed = Boolean(
+    !manageMode &&
+      activeFeed &&
+      !browseLink &&
+      hasUpdateDimension(manifest, 'feed'),
+  );
+  const currentFeedSub = canSubscribeFeed
+    ? (() => {
+        const { values, common } = splitFilterPayload(browseFilters);
+        return buildFeedCondition(manifest, activeFeed, values, common);
+      })()
+    : undefined;
 
   useEffect(() => {
     document
@@ -1153,7 +1243,7 @@ export function SourcePage({
   const ungrouped = feed.data?.items ?? [];
   const effectiveLayout = layoutOverride ?? (manifest.browseLayout === 'list' ? 'list' : 'grid');
 
-  if (!suppressFeed && details?.enabled && manifest.category === 'shortvideo' && !isShortVideoList) {
+  if (!manageMode && !suppressFeed && details?.enabled && manifest.category === 'shortvideo' && !isShortVideoList) {
     return (
       <ShortVideoPage
         source={source}
@@ -1166,48 +1256,16 @@ export function SourcePage({
 
   return (
     <>
-      {suppressFeed ? (
-        <p>
-          <button className="chip" disabled={!prefs.ready} onClick={() => setLoadRequested(true)}>
-            {t('加载站点作品')}
-          </button>
-        </p>
-      ) : null}
-
-      <div className="source-quick-actions" role="toolbar" aria-label={t('站点工具')}>
-        {hasBrowseFilters ? (
-          <button type="button" className="chip" onClick={() => setFilterDrawerOpen(true)}>
-            {t('目录筛选与排序')}
-          </button>
-        ) : null}
-        {capabilities.search === true || capabilities.metadataSearch === true ? (
-          <a
-            className="chip"
-            href={'/search?source=' + encodeURIComponent(source)}
-            onClick={(event) => navigateClick(event, navigate, event.currentTarget.getAttribute('href')!)}
-          >
-            {t('站内搜索')}
-          </a>
-        ) : null}
-        <button
-          type="button"
-          className={`chip ${effectiveLayout === 'grid' ? 'active' : ''}`}
-          aria-pressed={effectiveLayout === 'grid'}
-          onClick={() => changeView('grid')}
-        >
-          {t('卡片视图')}
-        </button>
-        <button
-          type="button"
-          className={`chip ${effectiveLayout === 'list' ? 'active' : ''}`}
-          aria-pressed={effectiveLayout === 'list'}
-          onClick={() => changeView('list')}
-        >
-          {t('列表视图')}
-        </button>
-      </div>
-
       <PageHeader
+        leading={
+          <SourceAvatar
+            sourceKey={source}
+            name={pluginText(manifest, String(manifest.name ?? source))}
+            category={String(manifest.category ?? '')}
+            brandColor={manifest.color}
+            size="lg"
+          />
+        }
         title={pluginText(manifest, String(manifest.name ?? source))}
         description={t(categoryLabels[String(manifest.category ?? '')] ?? '内容站点') + ' · ' + t(manifest.metadataOnly ? '资料站点' : '站点主页')}
       >
@@ -1216,23 +1274,76 @@ export function SourcePage({
             {t('短视频')}
           </button>
         ) : null}
-        <button
-          className="chip"
-          onClick={() => {
-            const panel = document.getElementById('source-management') as HTMLDetailsElement | null;
-            if (panel) {
-              panel.open = true;
-              panel.querySelector('summary')?.focus();
-              panel.scrollIntoView({ block: 'start' });
-            }
-          }}
-        >
-          {t('更多')}
-        </button>
       </PageHeader>
 
-      {sourceInfo?.enabled && browseLink && browseParams.get('authorQueue')==='1' && browseParams.get('author') ? <CollectAuthorQueue source={source} url={browseLink} author={browseParams.get('author')!}/> : null}
-      {result ? (
+      <SegmentedTabs
+        ariaLabel={t('站点')}
+        value={manageMode ? 'manage' : 'browse'}
+        onChange={(next) => {
+          const base = '/source/' + encodeURIComponent(source);
+          navigate(next === 'manage' ? base + '?tab=manage' : base);
+        }}
+        items={[
+          { value: 'browse', label: t('站点主页') },
+          { value: 'manage', label: t('账号与站点设置') },
+        ]}
+      />
+
+      {!manageMode && suppressFeed ? (
+        <p>
+          <button className="chip" disabled={!prefs.ready} onClick={() => setLoadRequested(true)}>
+            {t('加载站点作品')}
+          </button>
+        </p>
+      ) : null}
+
+      {!manageMode ? (
+        <div className="source-quick-actions" role="toolbar" aria-label={t('站点工具')}>
+          {currentFeedSub ? (
+            <QuickSubscribeButton
+              source={source}
+              dimension={currentFeedSub.dimension}
+              target={currentFeedSub.target}
+              label={currentFeedSub.label}
+              buttonLabel={t('订阅当前条件')}
+              subscribedLabel={t('已订阅此条件')}
+            />
+          ) : null}
+          {hasBrowseFilters ? (
+            <button type="button" className="chip" onClick={() => setFilterDrawerOpen(true)}>
+              {t('目录筛选与排序')}
+            </button>
+          ) : null}
+          {capabilities.search === true || capabilities.metadataSearch === true ? (
+            <a
+              className="chip"
+              href={'/search?source=' + encodeURIComponent(source)}
+              onClick={(event) => navigateClick(event, navigate, event.currentTarget.getAttribute('href')!)}
+            >
+              {t('站内搜索')}
+            </a>
+          ) : null}
+          <button
+            type="button"
+            className={`chip ${effectiveLayout === 'grid' ? 'active' : ''}`}
+            aria-pressed={effectiveLayout === 'grid'}
+            onClick={() => changeView('grid')}
+          >
+            {t('卡片视图')}
+          </button>
+          <button
+            type="button"
+            className={`chip ${effectiveLayout === 'list' ? 'active' : ''}`}
+            aria-pressed={effectiveLayout === 'list'}
+            onClick={() => changeView('list')}
+          >
+            {t('列表视图')}
+          </button>
+        </div>
+      ) : null}
+
+      {!manageMode && sourceInfo?.enabled && browseLink && browseParams.get('authorQueue')==='1' && browseParams.get('author') ? <CollectAuthorQueue source={source} url={browseLink} author={browseParams.get('author')!}/> : null}
+      {!manageMode && result ? (
         <>
           {feeds.length ? (
             <nav className="feed-tabs" aria-label={t('站点分区')}>
@@ -1282,7 +1393,8 @@ export function SourcePage({
 
       {message ? <p role="status">{message}</p> : null}
 
-      <StateView loading={state.loading && !details} error={state.error} empty={false}>
+      {!manageMode ? (
+        <StateView loading={state.loading && !details} error={state.error} empty={false}>
         {result ? (
           <>
             <div className="action-row">
@@ -1411,12 +1523,14 @@ export function SourcePage({
             ) : null}
           </>
         ) : null}
-      </StateView>
+        </StateView>
+      ) : null}
 
-      {result ? (
-        <details id="source-management" className="browse-tools source-management-tools">
-          <summary>{t('账号与站点设置')}</summary>
-          <SourceStatus source={result[0]} manifest={manifest} />
+      {manageMode ? (
+        <StateView loading={state.loading && !result} error={result ? undefined : state.error} empty={false}>
+          {result ? (
+            <section id="source-management" className="source-management-tools">
+              <SourceStatus source={result[0]} manifest={manifest} />
           <div className="action-row">
             <button
               className="secondary-link"
@@ -1519,8 +1633,10 @@ export function SourcePage({
             </form>
           ) : null}
 
-          {details?.installed !== false ? <SourceManagement key={source} source={source} manifest={manifest} enabled={details?.enabled === true} /> : null}
-        </details>
+              {details?.installed !== false ? <SourceManagement key={source} source={source} manifest={manifest} enabled={details?.enabled === true} /> : null}
+            </section>
+          ) : null}
+        </StateView>
       ) : null}
     </>
   );

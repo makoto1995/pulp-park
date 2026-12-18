@@ -1,17 +1,17 @@
 /* Rule34Video：静态 KVS 数据，拒绝执行播放器脚本。 */
 Park.register({
   i18n: {
-    "zh-Hant": {"同人动画与游戏角色短片，支持评分榜、搜索和多清晰度 MP4": "同人動畫與遊戲角色短片，支援評分榜、搜尋和多畫質 MP4"},
-    "ja": {"同人动画与游戏角色短片，支持评分榜、搜索和多清晰度 MP4": "同人アニメ・ゲームキャラクター動画。評価順・検索・複数画質の MP4 に対応"},
-    "ko": {"同人动画与游戏角色短片，支持评分榜、搜索和多清晰度 MP4": "동인 애니메이션과 게임 캐릭터 영상; 평점순, 검색 및 다양한 MP4 화질 지원"},
-    "en": {"同人动画与游戏角色短片，支持评分榜、搜索和多清晰度 MP4": "Fan animations and game character clips with ratings, search and multiple MP4 qualities"},
-    "es": {"同人动画与游戏角色短片，支持评分榜、搜索和多清晰度 MP4": "Animaciones de fans y personajes de videojuegos, con clasificación, búsqueda y varias calidades MP4"},
-    "ru": {"同人动画与游戏角色短片，支持评分榜、搜索和多清晰度 MP4": "Фанатская анимация и ролики с игровыми персонажами: рейтинг, поиск и MP4 разного качества"},
-    "ar": {"同人动画与游戏角色短片，支持评分榜、搜索和多清晰度 MP4": "رسوم المعجبين ومقاطع شخصيات الألعاب مع التقييم والبحث وجودات MP4 متعددة"},
+    "zh-Hant": {"同人动画与游戏角色短片（R34Video），支持评分榜、搜索和多清晰度 MP4": "同人動畫與遊戲角色短片（R34Video），支援評分榜、搜尋和多畫質 MP4"},
+    "ja": {"同人动画与游戏角色短片（R34Video），支持评分榜、搜索和多清晰度 MP4": "同人アニメ・ゲームキャラクター動画（R34Video）。評価順・検索・複数画質の MP4 に対応"},
+    "ko": {"同人动画与游戏角色短片（R34Video），支持评分榜、搜索和多清晰度 MP4": "동인 애니메이션과 게임 캐릭터 영상(R34Video); 평점순, 검색 및 다양한 MP4 화질 지원"},
+    "en": {"同人动画与游戏角色短片（R34Video），支持评分榜、搜索和多清晰度 MP4": "Fan animations and game character clips (R34Video) with ratings, search and multiple MP4 qualities"},
+    "es": {"同人动画与游戏角色短片（R34Video），支持评分榜、搜索和多清晰度 MP4": "Animaciones de fans y personajes de videojuegos (R34Video), con clasificación, búsqueda y varias calidades MP4"},
+    "ru": {"同人动画与游戏角色短片（R34Video），支持评分榜、搜索和多清晰度 MP4": "Фанатская анимация и ролики с игровыми персонажами (R34Video): рейтинг, поиск и MP4 разного качества"},
+    "ar": {"同人动画与游戏角色短片（R34Video），支持评分榜、搜索和多清晰度 MP4": "رسوم المعجبين ومقاطع شخصيات الألعاب (R34Video) مع التقييم والبحث وجودات MP4 متعددة"},
   },
-  key: 'rule34video', name: 'Rule34Video', version: '0.0.12', minAppVersion: '0.13.6', type: 'video', category: 'anime',
+  key: 'rule34video', name: 'Rule34Video', version: '0.0.13', minAppVersion: '0.13.6', type: 'video', category: 'anime',
   language: 'en', color: '#88AA44', homepage: 'https://rule34video.com',
-  description: '同人动画与游戏角色短片，支持评分榜、搜索和多清晰度 MP4',
+  description: '同人动画与游戏角色短片（R34Video），支持评分榜、搜索和多清晰度 MP4',
   domains: ['rule34video.com'], network: {mode: 'native', vpnHint: true},
   media: {mode: 'native', scope: 'session', origin: 'https://rule34video.com'},
   imageHeaders: {Referer: 'https://rule34video.com/'},
@@ -160,9 +160,13 @@ Park.register({
     const out = [], seen = new Set();
     for (const [key, value] of values) {
       if (key.endsWith('_text')) continue;
-      const u = this.publicUrl(value), quality = parseInt(values.get(key + '_text') || '', 10);
-      if (!u || !/\/get_file\/.+\.mp4\/?$/i.test(u.pathname) || !Number.isInteger(quality) || quality < 1 || quality > 4320 || seen.has(quality)) continue;
-      seen.add(quality); out.push({quality, label: quality + 'P', format: 'mp4', url: u.href, headers: {Referer: referer}});
+      const u = this.publicUrl(value);
+      const rawText = String(values.get(key + '_text') || '').trim();
+      let quality = /^4k\b/i.test(rawText) ? 2160 : /^2k\b/i.test(rawText) ? 1440 : parseInt(rawText, 10);
+      if (!u || !/\/get_file\/.+\.mp4\/?$/i.test(u.pathname) || !Number.isInteger(quality) || quality < 144 || quality > 4320 || seen.has(quality)) continue;
+      seen.add(quality);
+      const label = quality >= 2160 ? '4K (2160P)' : quality + 'P';
+      out.push({quality, label, format: 'mp4', url: u.href, headers: {Referer: referer}});
     }
     out.sort((a, b) => b.quality - a.quality);
     const best = out.find(x => x.quality <= 720) || out[out.length - 1];

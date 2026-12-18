@@ -4,7 +4,7 @@ use crate::{
 };
 use http::{header, HeaderMap, Method};
 use park_net::{Request, Session, Transport};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -141,6 +141,59 @@ impl ImageNetworkSpec {
     }
 }
 
+fn parse_fallback_hosts(value: &serde_json::Value) -> Result<BTreeMap<String, Vec<String>>, Error> {
+    if value.is_null() {
+        return Ok(BTreeMap::new());
+    }
+    let Some(map) = value.as_object() else {
+        return Err(Error::Unavailable);
+    };
+    if map.len() > 64 {
+        return Err(Error::Limit);
+    }
+    let mut out = BTreeMap::new();
+    for (raw_from, raw_hosts) in map {
+        let from = raw_from.trim().to_ascii_lowercase();
+        let from_url = Url::parse(&format!("https://{from}")).map_err(|_| Error::Unavailable)?;
+        if from.is_empty()
+            || from_url.host_str() != Some(from.as_str())
+            || from_url.port().is_some()
+            || !park_net::public_https(&from_url)
+        {
+            return Err(Error::Unavailable);
+        }
+        let Some(items) = raw_hosts.as_array() else {
+            return Err(Error::Unavailable);
+        };
+        if items.len() > 16 {
+            return Err(Error::Limit);
+        }
+        let mut targets = Vec::new();
+        for item in items {
+            let Some(host_str) = item.as_str() else {
+                return Err(Error::Unavailable);
+            };
+            let host = host_str.trim().to_ascii_lowercase();
+            let candidate =
+                Url::parse(&format!("https://{host}")).map_err(|_| Error::Unavailable)?;
+            if host.is_empty()
+                || candidate.host_str() != Some(host.as_str())
+                || candidate.port().is_some()
+                || !park_net::public_https(&candidate)
+            {
+                return Err(Error::Unavailable);
+            }
+            if host != from && !targets.contains(&host) {
+                targets.push(host);
+            }
+        }
+        if !targets.is_empty() {
+            out.insert(from, targets);
+        }
+    }
+    Ok(out)
+}
+
 pub struct RemoteImages {
     pool: Arc<ImagePool>,
     transport: Arc<Transport>,
@@ -153,6 +206,7 @@ pub struct RemoteImages {
     browser: Option<Arc<dyn BrowserFetcher>>,
     image_network: Option<ImageNetworkSpec>,
     browser_routes: Arc<Mutex<HashSet<(String, String)>>>,
+    fallback_hosts: BTreeMap<String, Vec<String>>,
 }
 impl RemoteImages {
     pub fn new(
@@ -209,6 +263,37 @@ impl RemoteImages {
         image_network: &serde_json::Value,
         browser_routes: Arc<Mutex<HashSet<(String, String)>>>,
     ) -> Result<Arc<Self>, Error> {
+        Self::new_with_browser_and_fallbacks(
+            pool,
+            transport,
+            sessions,
+            source,
+            domains,
+            cache,
+            decryption,
+            user_agent,
+            browser,
+            image_network,
+            browser_routes,
+            &serde_json::Value::Null,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_with_browser_and_fallbacks(
+        pool: Arc<ImagePool>,
+        transport: Arc<Transport>,
+        sessions: &park_net::Sessions,
+        source: &str,
+        domains: Vec<String>,
+        cache: PathBuf,
+        decryption: &serde_json::Value,
+        user_agent: Option<&str>,
+        browser: Option<Arc<dyn BrowserFetcher>>,
+        image_network: &serde_json::Value,
+        browser_routes: Arc<Mutex<HashSet<(String, String)>>>,
+        fallback_hosts: &serde_json::Value,
+    ) -> Result<Arc<Self>, Error> {
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let mut session = sessions
@@ -231,7 +316,26 @@ impl RemoteImages {
             cipher: ImageCipher::parse(decryption)?,
             browser,
             browser_routes,
+            fallback_hosts: parse_fallback_hosts(fallback_hosts)?,
         }))
+    }
+
+    fn fallback_urls_for(&self, url: &Url) -> Vec<String> {
+        let Some(host) = url.host_str() else {
+            return Vec::new();
+        };
+        let Some(targets) = self.fallback_hosts.get(&host.to_ascii_lowercase()) else {
+            return Vec::new();
+        };
+        let mut out = Vec::with_capacity(targets.len());
+        for target in targets {
+            let mut candidate = url.clone();
+            if candidate.set_host(Some(target)).is_ok() && park_net::public_image_https(&candidate)
+            {
+                out.push(candidate.into());
+            }
+        }
+        out
     }
 
     pub fn browser_session_for(&self, address: &str) -> Option<String> {
@@ -267,7 +371,12 @@ impl RemoteImages {
         }
         let host = url.host_str().ok_or(Error::Unavailable)?.to_owned();
         let browser_session = self.browser_session_for(address);
-        let asset = serde_json::json!({"url":address});
+        let fallbacks = self.fallback_urls_for(&url);
+        let asset = if fallbacks.is_empty() {
+            serde_json::json!({"url": address})
+        } else {
+            serde_json::json!({"url": address, "fallbacks": fallbacks})
+        };
         Ok(self.schedule(
             address,
             0,
@@ -706,5 +815,57 @@ mod tests {
         )
         .unwrap();
         assert_eq!(*browser.last_credentials.lock().unwrap(), Some(false));
+    }
+
+    #[test]
+    fn fallback_hosts_validate_and_expand_urls() {
+        let valid = parse_fallback_hosts(&serde_json::json!({
+            "PIC.HFDQCN.CN": ["new.hfdqcn.cn", "image.hfdqcn.cn", "pic.hfdqcn.cn"],
+        }))
+        .unwrap();
+        assert_eq!(
+            valid.get("pic.hfdqcn.cn"),
+            Some(&vec!["new.hfdqcn.cn".to_owned(), "image.hfdqcn.cn".to_owned()])
+        );
+        assert!(parse_fallback_hosts(&serde_json::json!({
+            "pic.hfdqcn.cn": ["127.0.0.1"],
+        }))
+        .is_err());
+        assert!(parse_fallback_hosts(&serde_json::json!({
+            "pic.hfdqcn.cn": ["new.hfdqcn.cn:8443"],
+        }))
+        .is_err());
+        assert!(parse_fallback_hosts(&serde_json::json!({
+            "localhost": ["new.hfdqcn.cn"],
+        }))
+        .is_err());
+
+        let dir = tempfile::tempdir().unwrap();
+        let sessions = Arc::new(park_net::Sessions::new(dir.path()));
+        let loader = RemoteImages::new_with_browser_and_fallbacks(
+            ImagePool::new(2, 2),
+            Arc::new(Transport::new(None, Transport::public_roots()).unwrap()),
+            &sessions,
+            "huangguo",
+            vec!["huangguoai.com".into()],
+            dir.path().to_path_buf(),
+            &serde_json::Value::Null,
+            None,
+            None,
+            &serde_json::Value::Null,
+            Arc::new(Mutex::new(HashSet::new())),
+            &serde_json::json!({
+                "pic.hfdqcn.cn": ["new.hfdqcn.cn", "image.hfdqcn.cn"],
+            }),
+        )
+        .unwrap();
+        let url = Url::parse("https://pic.hfdqcn.cn/upload_01/a.jpeg?auth_key=123").unwrap();
+        assert_eq!(
+            loader.fallback_urls_for(&url),
+            vec![
+                "https://new.hfdqcn.cn/upload_01/a.jpeg?auth_key=123".to_owned(),
+                "https://image.hfdqcn.cn/upload_01/a.jpeg?auth_key=123".to_owned(),
+            ]
+        );
     }
 }

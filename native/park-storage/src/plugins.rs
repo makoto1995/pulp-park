@@ -155,6 +155,84 @@ pub fn seed(
     }
     Ok(())
 }
+
+fn parse_semver_tuple(raw: &str) -> Option<(u64, u64, u64)> {
+    let core = raw.split(['-', '+']).next()?.trim();
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next()?.parse().ok()?;
+    let patch = parts.next()?.parse().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some((major, minor, patch))
+}
+
+fn semver_gt(candidate: &str, current: &str) -> bool {
+    match (parse_semver_tuple(candidate), parse_semver_tuple(current)) {
+        (Some(a), Some(b)) => a > b,
+        _ => false,
+    }
+}
+
+/// 升级已登记且 `origin == "builtin"` 的内置插件到安装包中的更高版本；
+/// 保留原有启用状态、排序、自定义分类、账号状态与 Cookie，不动用户卸载或手动安装的插件。
+pub fn upgrade_builtin(
+    root: &Path,
+    index: &Value,
+    mut asset: impl FnMut(&str) -> Option<Vec<u8>>,
+) -> Result<usize> {
+    use sha2::{Digest, Sha256};
+    if pending(root)? || !root.join("sources.json").is_file() {
+        return Ok(0);
+    }
+    let mut list = registry(root)?;
+    let dir = directory(root)?;
+    let mut upgraded = 0usize;
+    for entry in index["sources"].as_array().ok_or(Error::InvalidJournal)? {
+        let key = entry["key"]
+            .as_str()
+            .filter(|k| valid_key(k))
+            .ok_or(Error::InvalidJournal)?;
+        let version = entry["version"].as_str().ok_or(Error::InvalidJournal)?;
+        let name = format!("{key}.js");
+        if entry["file"] != name {
+            return Err(Error::InvalidJournal);
+        }
+        let existing = list["sources"]
+            .as_array()
+            .and_then(|rows| rows.iter().find(|r| r["key"] == key))
+            .cloned();
+        let Some(mut row) = existing else {
+            continue;
+        };
+        if row["origin"].as_str() != Some("builtin") {
+            continue;
+        }
+        let current_ver = row["version"].as_str().unwrap_or("0.0.0");
+        if !semver_gt(version, current_ver) {
+            continue;
+        }
+        let Some(bytes) = asset(&name) else {
+            continue;
+        };
+        if bytes.is_empty() || bytes.len() > 4 * 1024 * 1024 {
+            return Err(Error::InvalidJournal);
+        }
+        put(&dir, &name, Some(&bytes))?;
+        let sha = format!("{:x}", Sha256::digest(&bytes));
+        if let Some(obj) = row.as_object_mut() {
+            obj.insert("version".into(), json!(version));
+            obj.insert("sha256".into(), json!(sha));
+        }
+        replace_record(&mut list, key, Some(&row), None)?;
+        upgraded += 1;
+    }
+    if upgraded > 0 {
+        put_json(root, "sources.json", &list)?;
+    }
+    Ok(upgraded)
+}
 fn replace_record(
     registry: &mut Value,
     key: &str,

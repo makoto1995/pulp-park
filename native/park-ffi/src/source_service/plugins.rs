@@ -76,8 +76,7 @@ pub struct PluginOffer {
 impl PluginOffer {
     pub fn description(&self) -> String {
         match &self.preview {
-            Some(p)=>json!({"manifest":p.manifest,"existing":p.existing,"url":p.url,"sha256":p.sha256,"origin":self.origin,
-                "resetPrivateState":p.resets_private_state(&self.origin)}).to_string(),
+            Some(p)=>json!({"manifest":p.manifest,"existing":p.existing,"url":p.url,"sha256":p.sha256,"origin":self.origin}).to_string(),
             None=>json!({"existing":self.removed,"withdrawn":true,"personal":self.origin=="url"}).to_string()
         }
     }
@@ -358,7 +357,6 @@ impl SourceService {
         let p = self
             .catalog
             .preview(bytes, String::new(), None, api(), &app, budget(&request))?;
-        p.validate_origin("url")?;
         Ok(Arc::new(PluginOffer {
             preview: Some(p),
             removed: None,
@@ -401,8 +399,14 @@ impl SourceService {
         if expected_key.is_some_and(|key| p.manifest["key"] != key) {
             return Err(SourceFailure::Unsupported);
         }
+        if let Some(old) = p.existing.as_ref().filter(|_| repository_url.is_some()) {
+            if park_storage::plugins::is_official(old)
+                || release(value(old, "version")?)? > release(value(&p.manifest, "version")?)?
+            {
+                return Err(SourceFailure::Unsupported);
+            }
+        }
         p.repository_url = repository_url;
-        p.validate_origin("url")?;
         Ok(Arc::new(PluginOffer {
             preview: Some(p),
             removed: None,
@@ -565,7 +569,6 @@ impl SourceService {
             return Err(SourceFailure::Unsupported);
         }
         p.repository_url = change.old["repositoryUrl"].as_str().map(str::to_owned);
-        p.validate_origin(if official { "official" } else { "url" })?;
         Ok(Arc::new(PluginOffer {
             preview: Some(p),
             removed: None,
@@ -622,7 +625,6 @@ impl SourceService {
         if !official {
             preview.repository_url = old["repositoryUrl"].as_str().map(str::to_owned);
         }
-        preview.validate_origin(origin)?;
         Ok(Arc::new(PluginOffer {
             preview: Some(preview),
             removed: None,

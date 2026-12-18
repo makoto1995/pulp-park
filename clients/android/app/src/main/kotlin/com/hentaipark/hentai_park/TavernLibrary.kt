@@ -57,15 +57,6 @@ internal class DraftWriter(initial:String, private val write:(String,String)->Un
     fun close(after:()->Unit={}) { changes.close();worker.invokeOnCompletion {after()} }
 }
 
-internal fun decodeTavernPortrait(raw: ByteArray, maxSize: Int): androidx.compose.ui.graphics.ImageBitmap? {
-    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeByteArray(raw, 0, raw.size, options)
-    options.inJustDecodeBounds = false
-    options.inSampleSize = 1
-    while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > maxSize) options.inSampleSize *= 2
-    return BitmapFactory.decodeByteArray(raw, 0, raw.size, options)?.asImageBitmap()
-}
-
 internal fun readTavernFile(context: android.content.Context, uri: android.net.Uri): ByteArray {
     val bytes = java.io.ByteArrayOutputStream()
     requireNotNull(context.contentResolver.openInputStream(uri)).use { input ->
@@ -472,7 +463,12 @@ private fun TavernCardEditor(store: ProgressStore, prefs: ReaderPreferences, uid
             val bytes = portrait
             val preview by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, bytes) {
                 value = bytes?.let { raw -> withContext(Dispatchers.Default) {
-                    decodeTavernPortrait(raw, 400)
+                    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(raw,0,raw.size,options)
+                    options.inJustDecodeBounds = false
+                    options.inSampleSize = 1
+                    while (maxOf(options.outWidth,options.outHeight) / options.inSampleSize > 400) options.inSampleSize *= 2
+                    BitmapFactory.decodeByteArray(raw,0,raw.size,options)?.asImageBitmap()
                 } }
             }
             preview?.let { Image(it,prefs.tr("头像"),Modifier.size(80.dp,100.dp)) }

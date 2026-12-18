@@ -4,8 +4,9 @@ import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { EmptyState, StatusMessage, showToast } from '@hentai-park/design-system';
 import { workIdentityKey, type WorkTag } from '@hentai-park/domain-model';
 import { api, type ApiChapter } from '../api.js';
-import { SourceNames, navigateClick } from '../app/app-context.js';
+import { SourceCatalog, SourceNames, navigateClick } from '../app/app-context.js';
 import { mediaLabels } from '../browse-ui.js';
+import { SourceAvatar } from '../home-source.js';
 import { CategoryEditor, ChapterDownloads } from '../collection-controls.js';
 import { WorkDetails, WorkFacts } from '../content-controls.js';
 import { CoverImage } from '../cover-image.js';
@@ -16,6 +17,7 @@ import { TranslateText } from '../language-tools.js';
 import { useBackDismissable } from '../native.js';
 import { StateView, errorMessage, useAsync, useServerVersion } from '../page-ui.js';
 import { FavoriteButton } from '../shared/favorite-button.js';
+import { QuickSubscribeButton, hasUpdateDimension } from '../subscription-condition.js';
 import { TagPackReminder } from '../tag-pack-reminder.js';
 import { useOpenedSubscription } from '../subscription-navigation.js';
 import {
@@ -87,8 +89,10 @@ export function WorkPage({
   renderArticleReader: (parts: string[]) => ReactNode;
 }) {
   const sourceNames = useContext(SourceNames);
+  const sourceCatalog = useContext(SourceCatalog);
   const source = decodeURIComponent(parts[0] ?? '');
   const id = decodeURIComponent(parts[1] ?? '');
+  const sourceRecord = sourceCatalog.data?.find((item) => item.source === source);
   const [readRetry, retryRead] = useState<{ error: unknown }>();
   const interrupted = useRef<{
     error: unknown;
@@ -397,12 +401,25 @@ export function WorkPage({
 
               <div className="work-overview-content">
                 <h1>{work.title}</h1>
-                <p className="chapter-state" style={{ overflowWrap: 'anywhere' }}>
-                  {t('来源：')}
-                  {sourceNames[work.source] ?? work.source}
-                  {t(' · 编号：')}
-                  {typeof work.workCode === 'string' && work.workCode ? work.workCode : work.workId}
-                </p>
+                <div className="work-identity-strip">
+                  <a
+                    className="work-source-pill"
+                    href={'/source/' + encodeURIComponent(work.source)}
+                    onClick={(event) => navigateClick(event, navigate, '/source/' + encodeURIComponent(work.source))}
+                  >
+                    <SourceAvatar
+                      sourceKey={work.source}
+                      name={sourceNames[work.source] ?? work.source}
+                      category={String(sourceRecord?.manifest?.category ?? work.category ?? '')}
+                      brandColor={sourceRecord?.manifest?.color}
+                      size="sm"
+                    />
+                    <span>{sourceNames[work.source] ?? work.source}</span>
+                  </a>
+                  <span className="work-code-pill">
+                    {typeof work.workCode === 'string' && work.workCode ? work.workCode : work.workId}
+                  </span>
+                </div>
                 {Array.isArray(work.actors) && work.actors.length ? (
                   <p>
                     {t('出演：')}
@@ -439,7 +456,21 @@ export function WorkPage({
                     </a>
                   ) : null}
                   {!work.capabilities.metadataOnly ? (
-                    <FavoriteButton key={workIdentityKey({ source, id })} work={work} className="secondary-link" navigate={navigate} disabled={busy} />
+                    <>
+                      <FavoriteButton key={workIdentityKey({ source, id })} work={work} className="secondary-link" navigate={navigate} disabled={busy} />
+                      {chapters.length > 0 && hasUpdateDimension(sourceRecord?.manifest, 'work') ? (
+                        <QuickSubscribeButton
+                          source={source}
+                          dimension="work"
+                          target={id}
+                          label={work.title || id}
+                          buttonLabel={t('追更连载')}
+                          subscribedLabel={t('已追更')}
+                          className="secondary-link"
+                          disabled={busy}
+                        />
+                      ) : null}
+                    </>
                   ) : (
                     <span>{t('资料条目 · 仅供查询原站信息')}</span>
                   )}
@@ -485,13 +516,13 @@ export function WorkPage({
               ) : null}
 
               {hasMultipleNamespaces ? (
-                <div style={{ display: 'grid', gap: 12, marginBlock: 16 }}>
+                <div className="detail-tag-groups">
                   {[...groupedTags.entries()].map(([ns, tags]) => (
-                    <div key={ns} style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
-                      <small className="muted" style={{ minWidth: 72, fontWeight: 600 }}>
+                    <div key={ns} className="detail-tag-group-row">
+                      <small className="detail-tag-namespace">
                         {t(NAMESPACE_LABELS[ns] ?? ns)}
                       </small>
-                      <div className="tag-row" style={{ margin: 0, flex: 1 }}>
+                      <div className="tag-row">
                         {tags.map(renderTag)}
                       </div>
                     </div>

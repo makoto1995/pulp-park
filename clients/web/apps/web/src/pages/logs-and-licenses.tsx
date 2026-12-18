@@ -85,11 +85,10 @@ export function LogsPage({ navigate }: { navigate: (to: string) => void }) {
 }
 
 const OPEN_SOURCE_COMPONENTS = [
-  { name: 'HentaiPark', license: 'AGPL-3.0-only', note: 'Main application & Web workspace' },
+  { name: 'PulpPark (Inspired by twobirdsfly/Hentai-Park)', license: 'AGPL-3.0-only', note: 'Unified Tauri v2 & Rust application' },
   { name: 'React & React DOM', license: 'MIT', note: 'UI component runtime' },
-  { name: 'Fastify', license: 'MIT', note: 'HTTP server & API routing' },
-  { name: 'QuickJS (quickjs-emscripten)', license: 'MIT', note: 'Isolated source plugin JS runtime' },
-  { name: 'Playwright Core', license: 'Apache-2.0', note: 'Headless browser verification & media gateway' },
+  { name: 'Tauri v2 & Axum', license: 'MIT / Apache-2.0', note: 'Cross-platform desktop/mobile shell & local HTTP server' },
+  { name: 'QuickJS (rquickjs)', license: 'MIT', note: 'Isolated source plugin JS runtime' },
   { name: 'hls.js', license: 'Apache-2.0', note: 'HTTP Live Streaming media source engine' },
 ];
 
@@ -106,11 +105,17 @@ export function LicensesPage({ navigate }: { navigate: (to: string) => void }) {
         </a>
       </PageHeader>
       <section className="settings-panel">
-        <h2>HentaiPark · AGPL-3.0-only</h2>
+        <h2>PulpPark · AGPL-3.0-only</h2>
         <p style={{ lineHeight: 1.7 }}>
           {t(
-            'HentaiPark 采用 GNU Affero General Public License v3.0 (AGPL-3.0-only) 许可发布。修改或通过网络提供本软件服务时，须按许可证要求公开完整对应源代码并保留原始版权及许可声明。',
+            'PulpPark 采用 GNU Affero General Public License v3.0 (AGPL-3.0-only) 许可发布。修改或通过网络提供本软件服务时，须按许可证要求公开完整对应源代码并保留原始版权及许可声明。',
           )}
+        </p>
+        <p style={{ lineHeight: 1.7, opacity: 0.82 }}>
+          Inspired by{' '}
+          <a href="https://github.com/twobirdsfly/Hentai-Park" target="_blank" rel="noreferrer">
+            twobirdsfly/Hentai-Park
+          </a>
         </p>
       </section>
       <section className="settings-panel">

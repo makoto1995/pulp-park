@@ -21,7 +21,7 @@ export function MediaSurface({children,settings,audio=false,title,artwork,subtit
   const update=()=>{setPlaying(!element.paused&&!element.ended);setPosition((targetRef.current ?? element.currentTime) || 0);setDuration(Number.isFinite(element.duration)?element.duration:0);setVolume(element.muted?0:element.volume);if(element instanceof HTMLVideoElement)setRatio(element.videoHeight?element.videoWidth/element.videoHeight:undefined);};
   const settled=()=>{targetRef.current=null;setTarget(null);update();};
   const failed=()=>{targetRef.current=null;setTarget(null);update();};
-  const events=['timeupdate','durationchange','loadedmetadata','play','pause','ended','volumechange','emptied'];events.forEach(name=>element.addEventListener(name,update));element.addEventListener('seeked',settled);element.addEventListener('error',failed);update();
+  const events=['timeupdate','durationchange','loadedmetadata','loadeddata','resize','play','pause','ended','volumechange','emptied'];events.forEach(name=>element.addEventListener(name,update));element.addEventListener('seeked',settled);element.addEventListener('error',failed);update();
   return()=>{events.forEach(name=>element.removeEventListener(name,update));element.removeEventListener('seeked',settled);element.removeEventListener('error',failed);targetRef.current=null;element.controls=true;clearTimeout(hold.current);if(previousRate.current!==undefined)element.playbackRate=previousRate.current;};
  },[media,native]);
  useEffect(()=>{const cancel=()=>{cancelTap();cancelHold();};window.addEventListener('blur',cancel);document.addEventListener('visibilitychange',cancel);return()=>{cancel();window.removeEventListener('blur',cancel);document.removeEventListener('visibilitychange',cancel);};},[media]);

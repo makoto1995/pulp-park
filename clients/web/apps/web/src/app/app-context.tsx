@@ -1,7 +1,6 @@
 import { createContext, useEffect, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react';
 import type { WorkTag } from '@hentai-park/domain-model';
 import type { ApiWork, Source } from '../api.js';
-import { onScrollIntent } from '../native.js';
 
 export const AppNavigate = createContext<(to: string, replace?: boolean) => void>((to) => {
   window.location.assign(to);
@@ -33,17 +32,18 @@ export const settingsSectionTitles = {
   about: '关于',
 } as const;
 
-export type Route = { path: string; label: string; href?: string };
+export type Route = { path: string; label: string; href?: string; badge?: number };
 export const routes: Route[] = [
+  { path: '/subscriptions', label: '订阅' },
+  { path: '/library', label: '书架' },
+  { path: '/browse', label: '来源' },
+  { path: '/settings', label: '设置' },
   { path: '/discover', label: '发现' },
   { path: '/search', label: '搜索' },
-  { path: '/library', label: '收藏' },
   { path: '/downloads', label: '下载' },
-  { path: '/subscriptions', label: '订阅' },
   { path: '/history', label: '历史' },
   { path: '/tavern', label: '酒馆' },
-  { path: '/sites', label: '内容站点' },
-  { path: '/settings', label: '设置' },
+  { path: '/sites', label: '站点目录' },
   { path: '/sources', label: '站点管理' },
 ];
 
@@ -131,6 +131,7 @@ export function KeepAliveView({
       return 0;
     }
   })());
+  const wasActive = useRef(active);
   const restoring = useRef(false);
 
   // Capture scrollY synchronously on user scroll while active — BEFORE display:none collapses the DOM to 0.
@@ -167,28 +168,21 @@ export function KeepAliveView({
   }, [active, storageKey, incognito]);
 
   useLayoutEffect(() => {
-    if (!active) return;
-    const target = savedScroll.current;
-    // Returning to a shelf can precede the async cards that give it its height.
-    // Keep the original target until it is reachable or the user takes over.
-    restoring.current = true;
-    const restore = () => {
-      if (!restoring.current) return;
+    if (!wasActive.current && active) {
+      const target = savedScroll.current;
+      restoring.current = true;
       window.scrollTo({ top: target, behavior: 'auto' });
-      if (Math.abs(window.scrollY - target) < 1) finish();
-    };
-    const observer = new ResizeObserver(restore);
-    const finish = () => {
-      restoring.current = false;
-      observer.disconnect();
-      stopListening();
-      clearTimeout(timeout);
-    };
-    const stopListening = onScrollIntent(finish);
-    const timeout = setTimeout(finish, 3000);
-    observer.observe(document.body);
-    restore();
-    return finish;
+      const raf = requestAnimationFrame(() => {
+        window.scrollTo({ top: target, behavior: 'auto' });
+        restoring.current = false;
+      });
+      wasActive.current = active;
+      return () => {
+        cancelAnimationFrame(raf);
+        restoring.current = false;
+      };
+    }
+    wasActive.current = active;
   }, [active]);
 
   return (

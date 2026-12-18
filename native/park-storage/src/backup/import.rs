@@ -6,6 +6,7 @@ use crate::{
     cookies::{self, Files},
     recovery::{valid_key, Partition},
 };
+use flate2::read::MultiGzDecoder;
 use rusqlite::{params, Transaction};
 use serde_json::{json, Value};
 use std::{
@@ -34,7 +35,7 @@ impl DecodedBackup {
             return Err(Error::Cancelled);
         }
         let compressed = CancelRead::new(stream, &cancelled);
-        let decoded = CancelRead::new(super::envelope::decode(compressed), &cancelled);
+        let decoded = CancelRead::new(MultiGzDecoder::new(compressed), &cancelled);
         let parsed = serde_json::from_reader(std::io::BufReader::new(decoded));
         if cancelled() {
             return Err(Error::Cancelled);

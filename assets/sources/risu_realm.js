@@ -58,33 +58,33 @@
     if (url.hostname !== 'realm.risuai.net') return null;
     const match = /^\/character\/([A-Fa-f0-9-]{16,100})\/?$/.exec(url.pathname);
     if (!match) return null;
-    // 新版把整卡链接放在标题和封面旁边。只接受一条链接对应一个标题的父节点。
-    let card = link;
-    if (!link.querySelector('h2')) {
-      card = link.parentElement;
-      if (!card || card.querySelectorAll('a[href^="/character/"]').length !== 1 ||
-          card.querySelectorAll('h2').length !== 1) return null;
-    }
-    const title = Park.html.text(card.querySelector('h2'));
+    const card = link.querySelector('h2') ? link : (link.parentElement || link);
+    const title = Park.html.text(card.querySelector('h2')) || String(link.getAttribute('aria-label') || '').trim();
     if (!title) return null;
     const tags = tagsOf(card);
-    const body = Park.html.text(card);
+    const body = Park.html.text(card.querySelector('p')) || Park.html.text(card);
     const isNsfw = explicit(body) || tags.includes('nsfw');
     const kind = requestedKind === 'lorebook' ||
       (requestedKind === 'all' && tags.includes('lorebooks')) ? 'lorebook' : 'character';
-    const author = [...card.querySelectorAll('a[href]')]
-      .map((link) => {
+    let author = [...card.querySelectorAll('a[href]')]
+      .map((node) => {
         try {
-          const linkUrl = new URL(link.getAttribute('href'), base);
-          return linkUrl.pathname.startsWith('/creator/') ? Park.html.text(link) : '';
+          const linkUrl = new URL(node.getAttribute('href'), base);
+          return linkUrl.pathname.startsWith('/creator/') ? Park.html.text(node) : '';
         } catch (_) { return ''; }
       })
       .find((value) => value) || '';
+    if (!author) {
+      for (const span of card.querySelectorAll('span')) {
+        const m = /^By\s+(.+)$/i.exec(Park.html.text(span).trim());
+        if (m && m[1].trim()) { author = m[1].trim(); break; }
+      }
+    }
     return {
       id: kind + ':' + match[1].toLowerCase(),
       title,
       url: url.href,
-      subtitle: body.slice(0, 512).replace(/[\uD800-\uDBFF]$/, ''),
+      subtitle: body.slice(0, 512),
       cover: safeImage(imageValue(card.querySelector('img')), base),
       authors: author.replace(/^By\s+/i, '').trim() ? [author.replace(/^By\s+/i, '').trim()] : [],
       tags,
@@ -217,7 +217,7 @@
     },
     key: 'risu_realm',
     name: 'RisuRealm',
-    version: '0.0.7',
+    version: '0.0.6',
     minAppVersion: '0.14.0',
     type: 'tavern',
     category: 'tavern',

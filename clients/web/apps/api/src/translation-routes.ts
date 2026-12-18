@@ -32,11 +32,24 @@ export class ContentTranslator {
       this.finish(job,undefined,error);
     }).finally(()=>{this.active--;this.pump();});}}
   private async load(text:string,locale:string,signal?:AbortSignal){
-    const target=new URL('https://translate.googleapis.com/translate_a/single');for(const [key,value]of Object.entries({client:'gtx',sl:'auto',tl:targetCode(locale),dt:'t',q:text}))target.searchParams.set(key,value);
-    const response=await this.transfer(target.href,['translate.googleapis.com'],{signal:AbortSignal.any([AbortSignal.timeout(12000),...(signal?[signal]:[])])});if(!response.ok){await response.body?.cancel();throw Object.assign(fail(response.status===429?'RATE_LIMITED':'NETWORK',response.status===429?429:502),{details:{upstreamStatus:response.status,reason:response.status===429?'UPSTREAM_RATE_LIMITED':'UPSTREAM_HTTP'}});}
-    const reader=response.body?.getReader(),chunks:Uint8Array[]=[];let size=0;try{if(reader)for(;;){const result=await reader.read();if(result.done)break;size+=result.value.length;if(size>512000)throw fail('PARSE',502);chunks.push(result.value);}}finally{await reader?.cancel().catch(()=>{});}
-    let data:unknown;try{data=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw fail('PARSE',502);}if(!Array.isArray(data)||!Array.isArray(data[0]))throw fail('PARSE',502);
-    const translated=data[0].map(part=>Array.isArray(part)&&typeof part[0]==='string'?part[0]:'').join('').trim();if(!translated)throw fail('PARSE',502);return translated;
+    const tl=targetCode(locale);
+    const attempts:[string,string[],Record<string,string>][]=[
+      ['https://translate.googleapis.com/translate_a/single',['translate.googleapis.com'],{client:'dict-chrome-ex',sl:'auto',tl,dt:'t',q:text}],
+      ['https://clients5.google.com/translate_a/t',['clients5.google.com'],{client:'dict-chrome-ex',sl:'auto',tl,q:text}],
+      ['https://translate.googleapis.com/translate_a/single',['translate.googleapis.com'],{client:'gtx',sl:'auto',tl,dt:'t',q:text}],
+    ];
+    let lastStatus=502;
+    for(const [endpoint,domains,params] of attempts){
+      const target=new URL(endpoint);for(const [key,value]of Object.entries(params))target.searchParams.set(key,value);
+      const response=await this.transfer(target.href,domains,{signal:AbortSignal.any([AbortSignal.timeout(12000),...(signal?[signal]:[])])});
+      if(!response.ok){await response.body?.cancel();lastStatus=response.status;if(response.status===429||response.status>=500)continue;throw Object.assign(fail('NETWORK',502),{details:{upstreamStatus:response.status,reason:'UPSTREAM_HTTP'}});}
+      const reader=response.body?.getReader(),chunks:Uint8Array[]=[];let size=0;try{if(reader)for(;;){const result=await reader.read();if(result.done)break;size+=result.value.length;if(size>512000)throw fail('PARSE',502);chunks.push(result.value);}}finally{await reader?.cancel().catch(()=>{});}
+      let data:unknown;try{data=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw fail('PARSE',502);}if(!Array.isArray(data)||!Array.isArray(data[0]))throw fail('PARSE',502);
+      const first=data[0] as unknown[];
+      const translated=(first.every(part=>Array.isArray(part))?first.map(part=>Array.isArray(part)&&typeof part[0]==='string'?part[0]:'').join(''):(typeof first[0]==='string'?first[0]:'')).trim();
+      if(!translated)throw fail('PARSE',502);return translated;
+    }
+    throw Object.assign(fail(lastStatus===429?'RATE_LIMITED':'NETWORK',lastStatus===429?429:502),{details:{upstreamStatus:lastStatus,reason:lastStatus===429?'UPSTREAM_RATE_LIMITED':'UPSTREAM_HTTP'}});
   }
 }
 export function registerTranslationRoutes(router:FastifyInstance,db:DatabaseSync,signal:(request:FastifyRequest)=>AbortSignal|undefined){

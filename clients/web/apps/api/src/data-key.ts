@@ -120,7 +120,7 @@ export async function loadVolumeKey(root:string,downloads:string,database:string
   try{
     const file=await realpath(path);
     const info=await stat(file);
-    if(!info.isFile()||info.size!==32||info.nlink!==1) throw Error();
+    if(!info.isFile()||info.size!==32||(process.platform!=='win32'&&info.nlink!==1)) throw Error();
     for(const dir of [root,downloads]){
       const canonical=await realpath(dir).catch(error=>{if(missing(error))return resolve(dir);throw error;});
       const rel=relative(canonical,file);

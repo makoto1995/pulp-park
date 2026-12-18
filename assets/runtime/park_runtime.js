@@ -280,7 +280,7 @@
         if (!hasHeader(o.headers, 'content-type')) o.headers['Content-Type'] = 'application/x-www-form-urlencoded';
         delete o.form;
       }
-      // 默认采用原生请求优先；可判定的拦截由请求层回退到浏览器。
+      // 统一采用原生请求优先；可判定的拦截由请求层回退到浏览器。
       // 需要浏览器验证、年龄确认或动态页面的源仍可显式声明 mode: 'browser'。
       o.mode = o.mode || defaults.mode || 'auto';
       const method = String(o.method).toUpperCase();
@@ -300,11 +300,6 @@
         throw new ParkError(ErrorCode.CONFIG, '浏览器网络不支持禁用重定向');
       }
       o.origin = o.origin || ((o.mode === 'browser' || o.mode === 'auto') && url.site(source, o.url)?.origin) || defaults.origin || '';
-      // 仅当宿主支持隔离文档时，明确标注的同源公开 GET 才选择文档读取。
-      if (o.document === true && method === 'GET' && canBrowserFallback(o) &&
-          !o.url.includes('#') && (!defaults.origin || o.origin === defaults.origin) &&
-          (!o.responseType || o.responseType === 'text') && !Object.keys(o.headers).length &&
-          native().preferDocumentNavigation === true) o.mode = 'browser';
       o.source = source.key;
       if (invocation !== undefined) o.invocation = invocation;
       let res;
@@ -522,11 +517,11 @@
     randomBytes: (length) => call('crypto', 'randomBytes', { length }),
   };
 
-  function createCookies(source, invocation) {
+  function createCookies(source) {
     return {
-      get: (url) => call('cookies', 'get', { url, source: source.key, invocation }),
-      set: (url, cookies) => call('cookies', 'set', { url, cookies, source: source.key, invocation }),
-      clear: (url) => call('cookies', 'clear', { url, source: source.key, invocation }),
+      get: (url) => call('cookies', 'get', { url, source: source.key }),
+      set: (url, cookies) => call('cookies', 'set', { url, cookies, source: source.key }),
+      clear: (url) => call('cookies', 'clear', { url, source: source.key }),
     };
   }
 
@@ -770,6 +765,7 @@
 
   /** Strips functions so that the manifest can cross the bridge as JSON. */
   function manifestOf(def) {
+    ensureUpdateSubscriptions(def);
     const pick = (obj) => JSON.parse(JSON.stringify(obj === undefined ? null : obj));
     return {
       apiVersion: def.apiVersion || API_VERSION,
@@ -792,6 +788,7 @@
       imageHeaders: def.imageHeaders || {},
       imageNetwork: def.imageNetwork ? pick(def.imageNetwork) : null,
       imageDecrypt: pick(def.imageDecrypt || {}),
+      imageFallbackHosts: pick(def.imageFallbackHosts || {}),
       network: pick(def.network || {}),
       media: pick(def.media || {}),
       chat: pick(def.chat || {}),
@@ -1081,6 +1078,292 @@
     };
   }
 
+  function canonicalPlainObject(obj) {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return {};
+    const out = {};
+    for (const key of Object.keys(obj).sort()) {
+      const val = obj[key];
+      if (val === undefined || val === null || val === '') continue;
+      if (Array.isArray(val)) {
+        const cleanArr = val.filter(v => v !== undefined && v !== null && v !== '');
+        if (cleanArr.length) out[key] = cleanArr;
+      } else if (typeof val === 'object') {
+        const nested = canonicalPlainObject(val);
+        if (Object.keys(nested).length) out[key] = nested;
+      } else {
+        out[key] = val;
+      }
+    }
+    return out;
+  }
+
+  function describeFilterValues(defs, values, common) {
+    const parts = [];
+    const defList = Array.isArray(defs) ? defs : [];
+    const valObj = values && typeof values === 'object' ? values : {};
+    for (const key of Object.keys(valObj)) {
+      const raw = valObj[key];
+      if (raw === undefined || raw === null || raw === '') continue;
+      const optDef = defList.find(d => d && d.key === key);
+      const valList = Array.isArray(optDef?.values) ? optDef.values : [];
+      if (Array.isArray(raw)) {
+        const labels = raw.map(v => {
+          const hit = valList.find(item => String(item.value) === String(v));
+          return hit ? String(hit.label || hit.value) : String(v);
+        });
+        if (labels.length) parts.push(labels.join('/'));
+      } else {
+        const hit = valList.find(item => String(item.value) === String(raw));
+        parts.push(hit ? String(hit.label || hit.value) : String(raw));
+      }
+    }
+    if (common && typeof common === 'object') {
+      for (const [k, v] of Object.entries(common)) {
+        if (!v || typeof v !== 'object') continue;
+        if (v.min !== undefined || v.max !== undefined) parts.push(`${k}:${v.min ?? ''}..${v.max ?? ''}`);
+        if (v.order) parts.push(`${k}:${v.order}`);
+      }
+    }
+    return parts;
+  }
+
+  function buildUpdateSubscriptions(def, rules) {
+    const baseRules = rules && typeof rules === 'object' ? rules : { dimensions: [] };
+    const rawDims = Array.isArray(baseRules.dimensions) ? baseRules.dimensions : [];
+    const isFeed = typeof def.feed === 'function' && Array.isArray(def.feeds) && def.feeds.length > 0;
+    const isSearch = typeof def.search === 'function';
+    const isDetail = typeof def.detail === 'function';
+    const isPosts = typeof def.subscription?.posts === 'function';
+    const dimensions = [];
+    const seenKeys = new Set();
+    const addDim = (d) => {
+      if (!d || typeof d.key !== 'string' || !d.key || seenKeys.has(d.key)) return;
+      if (d.key === 'posts' && !isPosts) return;
+      if (d.key === 'work' && !isDetail) return;
+      if (d.key === 'feed' && !isFeed) return;
+      if (!['posts', 'work', 'feed'].includes(d.key) && !isSearch) return;
+      seenKeys.add(d.key);
+      dimensions.push(d);
+    };
+    for (const d of rawDims) addDim(d);
+
+    const reverseOnly = typeof def.reverseSearch === 'function' &&
+      !(def.feeds && def.feeds.length) && !isSearch;
+    const eligibleForDefaults = def.metadataOnly !== true &&
+      def.rankingOnly !== true &&
+      !reverseOnly &&
+      def.category !== 'live';
+
+    if (eligibleForDefaults) {
+      if (isFeed) {
+        addDim({ key: 'feed', label: '栏目与筛选', hint: '选择站点栏目和筛选条件' });
+      }
+      if (isSearch) {
+        addDim({ key: 'search', label: '搜索关键词', hint: def.searchHint || '输入作品、标签或作者关键词' });
+        addDim({ key: 'filter', label: '搜索与筛选条件', hint: def.searchHint || '按关键词与筛选项组合追踪更新' });
+      }
+      if (isDetail && ['comic', 'novel'].includes(def.type)) {
+        addDim({ key: 'work', label: '连载追更', hint: '输入作品链接或作品 ID 追更最新章节' });
+      }
+    }
+
+    if (!dimensions.length) return null;
+
+    const bounded = value => {
+      const text = String(value || '').trim();
+      if (!text || text.length > 2048 || /[\u0000-\u001f]/.test(text)) throw Park.error('CONFIG', '订阅目标无效');
+      return text;
+    };
+    const code = value => bounded(value).toUpperCase().replace(/[_\s]/g, '-');
+    const mapWorkItem = i => {
+      const cover = String(i.cover || i.thumbnail || '').trim().slice(0, 2048);
+      const author = String(i.author || (Array.isArray(i.authors) ? i.authors[0] : '') || '').trim().slice(0, 256);
+      const summary = String(i.summary || i.subtitle || i.description || '').replace(/\s+/g, ' ').trim().slice(0, 280);
+      return { id: String(i.id), title: String(i.title || ''), workId: String(i.id), kind: 'work', ...(cover ? { cover } : {}), ...(author ? { author } : {}), ...(summary ? { summary } : {}) };
+    };
+
+    const parseFeedInput = (raw, sourceDef) => {
+      const text = bounded(raw);
+      let data;
+      if (text.startsWith('{')) {
+        try { data = JSON.parse(text); } catch (_) { throw Park.error('CONFIG', '订阅栏目条件无效'); }
+      } else {
+        data = { feed: text };
+      }
+      if (!data || typeof data !== 'object' || Array.isArray(data) || typeof data.feed !== 'string' || !data.feed.trim()) {
+        throw Park.error('CONFIG', '订阅栏目条件无效');
+      }
+      const feedKey = data.feed.trim();
+      const feedDef = (sourceDef.feeds || []).find(f => f && f.key === feedKey);
+      if (!feedDef) throw Park.error('CONFIG', '未知列表');
+      const opts = canonicalPlainObject(data.options);
+      const rawCommon = data.common && typeof data.common === 'object' && !Array.isArray(data.common) ? data.common : undefined;
+      const common = rawCommon && Object.keys(rawCommon).length
+        ? normalizeCommonFilters(rawCommon, feedDef.commonFilters || {})
+        : {};
+      const payload = { feed: feedKey };
+      if (Object.keys(opts).length) payload.options = opts;
+      if (Object.keys(common).length) payload.common = common;
+      return { feedKey, feedDef, options: opts, common, id: JSON.stringify(payload) };
+    };
+
+    const parseFilterInput = (raw, sourceDef) => {
+      const text = bounded(raw);
+      let data;
+      try { data = JSON.parse(text); } catch (_) { throw Park.error('CONFIG', '订阅筛选无效'); }
+      if (!data || typeof data !== 'object' || Array.isArray(data) ||
+          typeof data.keyword !== 'string' || !data.filters || typeof data.filters !== 'object' || Array.isArray(data.filters)) {
+        throw Park.error('CONFIG', '订阅筛选无效');
+      }
+      const keyword = data.keyword.trim();
+      const filters = canonicalPlainObject(data.filters);
+      const rawCommon = data.common && typeof data.common === 'object' && !Array.isArray(data.common) ? data.common : undefined;
+      const common = rawCommon && Object.keys(rawCommon).length
+        ? normalizeCommonFilters(rawCommon, sourceDef.searchCommonFilters || {})
+        : {};
+      if (!keyword && !Object.keys(filters).length && !Object.keys(common).length) {
+        throw Park.error('CONFIG', '请至少填写关键词或选择一个筛选条件');
+      }
+      const payload = { keyword, filters };
+      if (Object.keys(common).length) payload.common = common;
+      return { keyword, filters, common, id: JSON.stringify(payload) };
+    };
+
+    return {
+      dimensions,
+      query(target) {
+        const dimension = target.dimension;
+        if (!dimensions.some(d => d.key === dimension) || ['posts', 'work', 'feed'].includes(dimension)) {
+          throw Park.error('UNSUPPORTED', '不支持此订阅维度');
+        }
+        let keyword = bounded(target.target), filters = { ...(baseRules.searchFilters || {}) }, common;
+        if (dimension === 'series') { filters.category = keyword; keyword = ''; }
+        if (dimension === 'filter') {
+          const parsed = parseFilterInput(keyword, this);
+          keyword = parsed.keyword;
+          filters = { ...filters, ...parsed.filters };
+          if (Object.keys(parsed.common).length) common = parsed.common;
+        }
+        return common ? { keyword, filters, common } : { keyword, filters };
+      },
+      async normalize(dimension, input) {
+        if (!dimensions.some(d => d.key === dimension)) throw Park.error('UNSUPPORTED', '不支持此订阅维度');
+        let id = bounded(input);
+        if (dimension === 'posts') return this.subscription.normalize.call(this, id);
+        if (dimension === 'work') {
+          for (const pattern of this.linkPatterns || []) { const m = new RegExp(pattern).exec(id); if (m) { id = m[1]; break; } }
+          const detail = await this.detail(id);
+          if (!detail || !Array.isArray(detail.chapters) || !detail.chapters.length) throw Park.error('UNSUPPORTED', '此作品没有可订阅的连载章节');
+          return { id: String(detail.id || id), label: String(detail.title || id) };
+        }
+        if (dimension === 'feed') {
+          const parsed = parseFeedInput(id, this);
+          const feedTitle = String(parsed.feedDef.label || parsed.feedKey);
+          const extras = describeFilterValues(parsed.feedDef.options, parsed.options, parsed.common);
+          const label = extras.length ? `${feedTitle} · ${extras.join(' · ')}` : feedTitle;
+          return { id: parsed.id, label: label.slice(0, 128) };
+        }
+        if (dimension === 'code') {
+          id = code(id);
+          if (!/^[A-Z0-9]{2,16}-\d{2,8}$/.test(id)) throw Park.error('CONFIG', '请输入完整番号，例如 ABP-123');
+        }
+        if (dimension === 'series' && /^https:\/\//.test(id)) {
+          const url = new URL(id);
+          if (!(this.domains || []).some(domain => url.hostname === domain || url.hostname.endsWith('.' + domain)) || url.username || url.password) {
+            throw Park.error('CONFIG', '请使用详情页的系列链接');
+          }
+          id = url.pathname;
+        }
+        if (dimension === 'series' && (!baseRules.seriesPattern || !new RegExp(baseRules.seriesPattern).test(id))) {
+          throw Park.error('CONFIG', '请使用详情页的系列链接');
+        }
+        if (dimension === 'filter') {
+          const parsed = parseFilterInput(id, this);
+          const extras = describeFilterValues(this.searchFilters, parsed.filters, parsed.common);
+          const labelParts = [parsed.keyword, ...extras].filter(Boolean);
+          return { id: parsed.id, label: (labelParts.join(' · ') || parsed.id).slice(0, 128) };
+        }
+        return { id, label: id };
+      },
+      async check(target, options = {}) {
+        const dimension = target.dimension;
+        if (!dimensions.some(d => d.key === dimension)) throw Park.error('UNSUPPORTED', '不支持此订阅维度');
+        const cursor = options.cursor;
+        if (dimension === 'work') {
+          const detail = await this.detail(target.target);
+          if (!detail || !Array.isArray(detail.chapters) || !detail.chapters.length) throw Park.error('PARSE', '章节目录暂不可用');
+          if (detail.chapters.some(c => !c || c.id == null || !String(c.id).trim())) throw Park.error('PARSE', '章节编号无效');
+          const detailCover = String(detail.cover || detail.thumbnail || '').trim().slice(0, 2048);
+          const detailAuthor = String(detail.author || (Array.isArray(detail.authors) ? detail.authors[0] : '') || '').trim().slice(0, 256);
+          return { items: detail.chapters.map(c => ({ id: target.target + '\u001f' + String(c.id), title: String(detail.title || '') + ' · ' + String(c.title || c.id), workId: target.target, chapterId: String(c.id), kind: 'chapter', ...(detailCover ? { cover: detailCover } : {}), ...(detailAuthor ? { author: detailAuthor } : {}) })), hasNext: false };
+        }
+        if (dimension === 'posts') {
+          const page = await this.subscription.posts.call(this, target.target, { cursor });
+          if (!page || !Array.isArray(page.items) || page.items.some(p => !p || p.id == null || !String(p.id).trim())) throw Park.error('PARSE', '动态编号无效');
+          return {
+            ...page,
+            windowed: true,
+            items: page.items.map(p => {
+              const rawText = String(p.text || '').replace(/\s+/g, ' ').trim();
+              const rawTitle = String(p.title || '').trim();
+              const cleanTitle = (rawTitle && !(rawTitle.startsWith('@') && rawText)) ? rawTitle : (rawText.slice(0, 120) || rawTitle);
+              const mediaList = Array.isArray(p.media) ? p.media : [];
+              const mediaCover = mediaList.map(m => String((m && (m.preview || m.thumbnail || m.url)) || '').trim()).find(u => /^https?:\/\//i.test(u)) || '';
+              const cover = String(p.cover || p.thumbnail || mediaCover || '').trim().slice(0, 2048);
+              const author = String(p.author || '').trim().slice(0, 256);
+              const summary = rawText && rawText !== cleanTitle ? rawText.slice(0, 280) : '';
+              return { id: String(p.id), title: cleanTitle.slice(0, 512), kind: 'post', ...(cover ? { cover } : {}), ...(summary ? { summary } : {}), ...(author ? { author } : {}) };
+            }),
+          };
+        }
+        const position = cursor ? JSON.parse(cursor) : { page: 1 };
+        const pageNumber = position.page;
+        if (!Number.isInteger(pageNumber) || pageNumber < 1 || pageNumber > 10000) throw Park.error('CONFIG', '分页参数无效');
+        if (dimension === 'feed') {
+          const parsed = parseFeedInput(target.target, this);
+          const req = { page: pageNumber, cursor: position.sourceCursor, options: parsed.options };
+          if (Object.keys(parsed.common).length) req.common = parsed.common;
+          const page = await this.feed(parsed.feedKey, req);
+          if (!page) throw Park.error('PARSE', '订阅列表暂不可用');
+          let rawItems = Array.isArray(page.items) ? page.items : [];
+          if (!rawItems.length && Array.isArray(page.sections)) {
+            rawItems = page.sections.flatMap(s => (s && Array.isArray(s.items) ? s.items : []));
+          }
+          if (!Array.isArray(rawItems)) throw Park.error('PARSE', '订阅列表暂不可用');
+          const items = rawItems.filter(i => i && i.id != null && String(i.id).trim());
+          return {
+            windowed: true,
+            items: items.map(mapWorkItem),
+            hasNext: page.hasNext === true,
+            cursor: page.hasNext === true ? JSON.stringify({ page: pageNumber + 1, sourceCursor: page.cursor }) : null,
+          };
+        }
+        const { keyword, filters, common } = this.updateSubscriptions.query.call(this, target);
+        const searchReq = { keyword, page: pageNumber, cursor: position.sourceCursor, filters };
+        if (common && Object.keys(common).length) searchReq.common = common;
+        const page = await this.search(searchReq);
+        if (!page || !Array.isArray(page.items)) throw Park.error('PARSE', '订阅列表暂不可用');
+        if (page.items.some(i => !i || i.id == null || !String(i.id).trim())) throw Park.error('PARSE', '作品编号无效');
+        let items = page.items;
+        if (dimension === 'code') items = items.filter(i => code(i.id) === target.target || (String(i.title || '').toUpperCase().match(/[A-Z0-9]{2,16}[-_ ]\d{2,8}/g) || []).some(c => code(c) === target.target));
+        return {
+          windowed: true,
+          items: items.map(mapWorkItem),
+          hasNext: page.hasNext === true,
+          cursor: page.hasNext === true ? JSON.stringify({ page: pageNumber + 1, sourceCursor: page.cursor }) : null,
+        };
+      },
+    };
+  }
+
+  function ensureUpdateSubscriptions(def) {
+    if (!def || def.__updateSubFinalized) return def;
+    def.__updateSubFinalized = true;
+    const built = buildUpdateSubscriptions(def, def.__updateSubRules);
+    if (built) def.updateSubscriptions = built;
+    return def;
+  }
+
   const Park = {
     API_VERSION,
     ErrorCode,
@@ -1099,88 +1382,12 @@
       return new ParkError(code, message, extra);
     },
 
-    /** 源显式选择维度，框架只负责规范化协议和稳定 ID。 */
+    /** 源显式选择维度，框架负责规范化协议、稳定 ID 与通用条件维度补齐。 */
     enableUpdateSubscriptions(def, rules) {
-      const dimensions = rules.dimensions.filter(d => d.key === 'posts'
-        ? typeof def.subscription?.posts === 'function'
-        : d.key === 'work' ? typeof def.detail === 'function'
-        : typeof def.search === 'function');
-      if (!dimensions.length) return def;
-      const bounded = value => {
-        const text = String(value || '').trim();
-        if (!text || text.length > 2048 || /[\u0000-\u001f]/.test(text)) throw Park.error('CONFIG','订阅目标无效');
-        return text;
-      };
-      const code = value => bounded(value).toUpperCase().replace(/[_\s]/g,'-');
-      def.updateSubscriptions = {
-        dimensions,
-        query(target) {
-          const dimension=target.dimension;
-          if (!dimensions.some(d=>d.key===dimension) || ['posts','work'].includes(dimension)) throw Park.error('UNSUPPORTED','不支持此订阅维度');
-          let keyword=bounded(target.target),filters={...(rules.searchFilters||{})};
-          if(dimension==='series'){filters.category=keyword;keyword='';}
-          if(dimension==='filter'){
-            let data;try{data=JSON.parse(keyword);}catch{throw Park.error('CONFIG','订阅筛选无效');}
-            if(!data||typeof data.keyword!=='string'||!data.filters||typeof data.filters!=='object'||Array.isArray(data.filters))throw Park.error('CONFIG','订阅筛选无效');
-            keyword=data.keyword;filters={...filters,...data.filters};
-          }
-          return {keyword,filters};
-        },
-        async normalize(dimension, input) {
-          if (!dimensions.some(d => d.key === dimension)) throw Park.error('UNSUPPORTED','不支持此订阅维度');
-          let id = bounded(input);
-          if (dimension === 'posts') return this.subscription.normalize.call(this,id);
-          if (dimension === 'work') {
-            for (const pattern of this.linkPatterns || []) { const m = new RegExp(pattern).exec(id); if (m) {id=m[1];break;} }
-            const detail = await this.detail(id);
-            if (!detail || !Array.isArray(detail.chapters) || !detail.chapters.length) throw Park.error('UNSUPPORTED','此作品没有可订阅的连载章节');
-            return {id: String(detail.id || id), label: String(detail.title || id)};
-          }
-          if (dimension === 'code') {
-            id = code(id);
-            if (!/^[A-Z0-9]{2,16}-\d{2,8}$/.test(id)) throw Park.error('CONFIG','请输入完整番号，例如 ABP-123');
-          }
-          if(dimension==='series' && /^https:\/\//.test(id)) {
-            const url=new URL(id);
-            if(!(this.domains||[]).some(domain=>url.hostname===domain || url.hostname.endsWith('.'+domain)) || url.username || url.password) throw Park.error('CONFIG','请使用详情页的系列链接');
-            id=url.pathname;
-          }
-          if (dimension === 'series' && (!rules.seriesPattern || !new RegExp(rules.seriesPattern).test(id))) throw Park.error('CONFIG','请使用详情页的系列链接');
-          if (dimension === 'filter') {
-            let data; try {data=JSON.parse(id);} catch (_) {throw Park.error('CONFIG','订阅筛选无效');}
-            if (!data || typeof data.keyword !== 'string' || !data.filters || typeof data.filters !== 'object' || Array.isArray(data.filters)) throw Park.error('CONFIG','订阅筛选无效');
-            id=JSON.stringify({keyword:data.keyword,filters:data.filters});
-          }
-          return {id,label:id};
-        },
-        async check(target, options = {}) {
-          const dimension=target.dimension;
-          if (!dimensions.some(d=>d.key===dimension)) throw Park.error('UNSUPPORTED','不支持此订阅维度');
-          const cursor=options.cursor;
-          if (dimension === 'work') {
-            const detail=await this.detail(target.target);
-            if (!detail || !Array.isArray(detail.chapters) || !detail.chapters.length) throw Park.error('PARSE','章节目录暂不可用');
-            if(detail.chapters.some(c=>!c || c.id==null || !String(c.id).trim())) throw Park.error('PARSE','章节编号无效');
-            return {items:detail.chapters.map(c=>({id:target.target+'\u001f'+String(c.id),title:String(detail.title||'')+' · '+String(c.title||c.id),workId:target.target,chapterId:String(c.id),kind:'chapter'})),hasNext:false};
-          }
-          if (dimension === 'posts') {
-            const page=await this.subscription.posts.call(this,target.target,{cursor});
-            if(!page || !Array.isArray(page.items) || page.items.some(p=>!p || p.id==null || !String(p.id).trim())) throw Park.error('PARSE','动态编号无效');
-            return {...page,windowed:true,items:page.items.map(p=>({id:String(p.id),title:String(p.title||p.text||'').slice(0,512),kind:'post'}))};
-          }
-          const position=cursor ? JSON.parse(cursor) : {page:1};
-          const pageNumber=position.page;
-          if (!Number.isInteger(pageNumber) || pageNumber<1 || pageNumber>10000) throw Park.error('CONFIG','分页参数无效');
-          const {keyword,filters}=this.updateSubscriptions.query.call(this,target);
-          const page=await this.search({keyword,page:pageNumber,cursor:position.sourceCursor,filters});
-          if (!page || !Array.isArray(page.items)) throw Park.error('PARSE','订阅列表暂不可用');
-          if(page.items.some(i=>!i || i.id==null || !String(i.id).trim())) throw Park.error('PARSE','作品编号无效');
-          let items=page.items;
-          if (dimension==='code') items=items.filter(i=>code(i.id)===target.target || (String(i.title||'').toUpperCase().match(/[A-Z0-9]{2,16}[-_ ]\d{2,8}/g)||[]).some(c=>code(c)===target.target));
-          return {windowed:true,items:items.map(i=>({id:String(i.id),title:String(i.title||''),workId:String(i.id),kind:'work'})),hasNext:page.hasNext===true,cursor:page.hasNext===true?JSON.stringify({page:pageNumber+1,sourceCursor:page.cursor}):null};
-        },
-      };
-      return def;
+      if (!def) return def;
+      def.__updateSubRules = rules;
+      def.__updateSubFinalized = false;
+      return ensureUpdateSubscriptions(def);
     },
 
     /** Called by source scripts. Only the last registered definition per key is kept. */
@@ -1243,6 +1450,7 @@
       if (!entry) return { ok: false, error: { code: ErrorCode.CONFIG, message: '站点未加载' } };
       try {
         await entry.ready;
+        ensureUpdateSubscriptions(entry.def);
         // Namespaced methods ("account.login") still run with the source as `this`.
         let target = entry.def;
         for (const part of String(path).split('.')) target = target ? target[part] : undefined;
@@ -1407,10 +1615,8 @@
         // across awaits and nested source methods. Never use a global active ID.
         const http = invocation === undefined ? entry.def.http : createHttp(entry.def, invocation);
         const chatHttp = invocation === undefined ? entry.def.chatHttp : createChatHttp(entry.def, invocation);
-        const cookies = invocation === undefined ? entry.def.cookies : createCookies(entry.def, invocation);
         const receiver = invocation === undefined ? entry.def : new Proxy(entry.def, {
-          get: (def, property, receiver) => property === 'http' ? http : property === 'chatHttp' ? chatHttp :
-            property === 'cookies' ? cookies : Reflect.get(def, property, receiver),
+          get: (def, property, receiver) => property === 'http' ? http : property === 'chatHttp' ? chatHttp : Reflect.get(def, property, receiver),
           set: (def, property, value) => Reflect.set(def, property, value),
         });
         const value = await target.apply(receiver, args || []);

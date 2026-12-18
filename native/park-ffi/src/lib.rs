@@ -33,9 +33,3 @@ uniffi::setup_scaffolding!();
 pub fn document_confirmation_script() -> String {
     include_str!("confirmation.js").to_owned()
 }
-
-/// Shared top-level DOM check for automatic and interactive browser reads.
-#[uniffi::export]
-pub fn document_ready_script() -> String {
-    include_str!("verification-ready.js").to_owned()
-}

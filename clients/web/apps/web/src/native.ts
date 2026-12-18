@@ -55,7 +55,17 @@ export function resolveThemePreference(value: unknown): ThemeMode {
   if (value === 'dark') return 'dark';
   return typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
+function syncAndroidSystemBarTheme(next: ThemeMode) {
+  if (typeof window === 'undefined') return;
+  try {
+    const bridge = (window as unknown as { HentaiParkAndroid?: { setSystemBarTheme?: (dark: boolean) => void } }).HentaiParkAndroid;
+    bridge?.setSystemBarTheme?.(next === 'dark');
+  } catch {
+    /* Non-Android host */
+  }
+}
 export function setThemeMode(next: ThemeMode) {
+  syncAndroidSystemBarTheme(next);
   if (theme === next) return;
   theme = next;
   try {

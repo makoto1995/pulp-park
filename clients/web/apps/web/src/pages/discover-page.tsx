@@ -1,20 +1,20 @@
-import { useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { EmptyState, StatusMessage, confirmAction, showToast } from '@hentai-park/design-system';
+import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { AdaptiveSheet, EmptyState, SegmentedTabs, StatusMessage, confirmAction, showToast } from '@hentai-park/design-system';
 import { api, historyScopeKey, type ApiWork, type Source } from '../api.js';
-import { SourceCatalog, navigateClick } from '../app/app-context.js';
-import { FeatureIcon, categoryInScope, categoryLabels, domainHref, domainOrder } from '../browse-ui.js';
+import { SourceCatalog, SourceNames, navigateClick } from '../app/app-context.js';
+import { FeatureIcon, MediaPlaceholderIcon, categoryInScope, categoryLabels, domainHref, domainOrder, workCoverAspect } from '../browse-ui.js';
 import { refreshBrowseSessions } from '../browse-session-cache.js';
-import { clearCoverImages } from '../cover-image.js';
+import { CoverImage, clearCoverImages } from '../cover-image.js';
 import { HomeSourcePicker, useHomePreferences } from '../home-preferences.js';
 import { siteResponseTimes } from '../site-speed.js';
 import { HomeSource } from '../home-source.js';
 import { t } from '../i18n.js';
 import { PageHeader, errorMessage, useAsync, useServerVersion } from '../page-ui.js';
 import { usePreferences } from '../preferences.js';
-import { SearchBox } from '../shared/search-combobox.js';
 import { WorkCard } from '../shared/work-card.js';
 import { isWorkBlocked } from '@hentai-park/domain-model';
-import { DiscoveryTranslation, useDiscoveryTranslation } from '../discovery-translation.js';
+import { DiscoveryTitle, DiscoveryTranslation, useDiscoveryTranslation } from '../discovery-translation.js';
+import { useBackDismissable } from '../native.js';
 
 export function DiscoverPage({
   navigate,
@@ -81,6 +81,10 @@ export function DiscoverPage({
   const [hiddenHistory, setHiddenHistory] = useState<string[]>([]);
   const [removingHistory, setRemovingHistory] = useState<string>();
   const [refreshing, setRefreshing] = useState(false);
+  const [scopeOpen, setScopeOpen] = useState(false);
+  useBackDismissable(scopeOpen, () => setScopeOpen(false));
+  const sourceNames = useContext(SourceNames);
+  const hasNarrowScope = dimension !== 'all' || media !== 'all';
 
   useEffect(() => {
     if (prefs.ready) {
@@ -162,7 +166,7 @@ export function DiscoverPage({
   useEffect(() => {
     const track = continueTrack.current;
     if (!track) return;
-    const card = track.querySelector<HTMLElement>('.work-card, .continue-card');
+    const card = track.querySelector<HTMLElement>('.continue-mini-card, .work-card, .continue-card');
     let rafId: number | undefined;
     const updateEdges = () => {
       rafId = undefined;
@@ -242,23 +246,6 @@ export function DiscoverPage({
     () => selectedSources.filter((item) => item.manifest?.rankingOnly === true || item.manifest?.reverseSearchOnly === true),
     [selectedSources],
   );
-  const searchable = useMemo(
-    () =>
-      selectedSources.filter((item) => {
-        const cap = item.manifest?.capabilities as Record<string, unknown> | undefined;
-        return !item.manifest?.metadataOnly && cap?.search === true;
-      }),
-    [selectedSources],
-  );
-
-  const search = (query: string) => {
-    const next = new URLSearchParams({ q: query });
-    if (category) next.set('category', category);
-    if (dimension !== 'all' || media !== 'all') {
-      for (const item of searchable) next.append('sources', item.source);
-    }
-    navigate('/search?' + next);
-  };
 
   const refreshHome = async () => {
     if (refreshing || !prefs.ready || prefs.settings.dataSavingMode !== 'off') return;
@@ -283,17 +270,17 @@ export function DiscoverPage({
     (item) => (item.manifest?.capabilities as Record<string, unknown> | undefined)?.reverseSearch === true,
   );
 
+  const moreMenuId = useId();
   const domainNav = (
     <nav className="domain-nav" aria-label={t('内容领域')}>
-      {!category ? (
-        <a href="/subscriptions" onClick={(event) => navigateClick(event, navigate, '/subscriptions')}>
-          {t('订阅')}
-        </a>
-      ) : (
-        <a href={destination()} onClick={(event) => navigateClick(event, navigate, destination())}>
-          {t('全部')}
-        </a>
-      )}
+      <a
+        className={!category ? 'active' : ''}
+        aria-current={!category ? 'page' : undefined}
+        href={destination(undefined, sitesOnly)}
+        onClick={(event) => navigateClick(event, navigate, destination(undefined, sitesOnly))}
+      >
+        {t('全部')}
+      </a>
       {categories.map((value) => (
         <a
           key={value}
@@ -305,11 +292,6 @@ export function DiscoverPage({
           {t(categoryLabels[value] ?? value)}
         </a>
       ))}
-      {category ? (
-        <a href="/subscriptions" onClick={(event) => navigateClick(event, navigate, '/subscriptions')}>
-          {t('订阅')}
-        </a>
-      ) : null}
     </nav>
   );
 
@@ -345,111 +327,222 @@ export function DiscoverPage({
       </StatusMessage>
     ) : <p role="status">{t('加载中')}</p>;
   }
+  const hasMoreActions = !sitesOnly || rankSources.length > 0 || reverseAvailable;
   return (
     <DiscoveryTranslation.Provider value={sitesOnly ? null : translation}>
       <PageHeader
-        title={sitesOnly ? t('全部站点') : category ? t(categoryLabels[category] ?? category) : t('发现')}
-        description={category ? undefined : t('按内容领域发现，前往喜欢的站点继续浏览。')}
+        title={category ? t(categoryLabels[category] ?? category) : sitesOnly ? t('站点目录') : t('推荐')}
       >
-        {!sitesOnly ? (
-          <button type="button" className="chip" disabled={refreshing || !prefs.ready || prefs.settings.dataSavingMode !== 'off'} onClick={() => void refreshHome()}>
-            {refreshing ? t('正在刷新…') : t('刷新推荐')}
-          </button>
-        ) : null}
-        {!sitesOnly && <>
-          <button className="chip" disabled={!translation.ready} onClick={() => void translation.start()}>{t('翻译当前页面')}</button>
-          {translation.enabled && <button className="chip" onClick={translation.original}>{t('显示原文')}</button>}
-        </>}
-        {rankSources.length ? (
-          <a
-            className="feature-entry"
-            href={'/rankings' + (category ? '?category=' + encodeURIComponent(category) : '')}
-            onClick={(event) => navigateClick(event, navigate, event.currentTarget.getAttribute('href')!)}
-          >
-            <FeatureIcon name="rankings" />
-            <span>{t('排行榜')}</span>
-          </a>
-        ) : null}
-        {reverseAvailable ? (
-          <a
-            className="feature-entry"
-            href="/search?mode=reverse#reverse-search"
-            onClick={(event) => navigateClick(event, navigate, '/search?mode=reverse#reverse-search')}
-          >
-            <FeatureIcon name="reverse" />
-            <span>{t('图片反搜')}</span>
-          </a>
+        <button
+          type="button"
+          className={`chip ${hasNarrowScope ? 'active' : ''}`}
+          aria-haspopup="dialog"
+          aria-expanded={scopeOpen}
+          onClick={() => setScopeOpen(true)}
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+            <path d="M4 6h16M7 12h10M10 18h4" />
+          </svg>
+          <span>{t('筛选')}</span>
+          {hasNarrowScope ? (
+            <span className="filter-count-dot" aria-hidden="true">
+              {Number(dimension !== 'all') + Number(media !== 'all')}
+            </span>
+          ) : null}
+        </button>
+        {hasMoreActions ? (
+          <div className="popover-anchor-wrap">
+            <button
+              type="button"
+              className="chip"
+              aria-controls={moreMenuId}
+              {...({ popovertarget: moreMenuId, popovertargetaction: 'toggle' } as Record<string, string>)}
+            >
+              {t('更多')}
+            </button>
+            <div
+              id={moreMenuId}
+              className="native-popover-menu"
+              {...({ popover: 'auto' } as Record<string, string>)}
+            >
+              {!sitesOnly ? (
+                <>
+                  <button
+                    type="button"
+                    className="popover-menu-item"
+                    disabled={refreshing || !prefs.ready || prefs.settings.dataSavingMode !== 'off'}
+                    onClick={() => {
+                      (document.getElementById(moreMenuId) as (HTMLElement & { hidePopover?: () => void }) | null)?.hidePopover?.();
+                      void refreshHome();
+                    }}
+                  >
+                    {refreshing ? t('正在刷新…') : t('刷新推荐')}
+                  </button>
+                  <button
+                    type="button"
+                    className="popover-menu-item"
+                    disabled={!translation.ready}
+                    onClick={() => {
+                      (document.getElementById(moreMenuId) as (HTMLElement & { hidePopover?: () => void }) | null)?.hidePopover?.();
+                      void translation.start();
+                    }}
+                  >
+                    {t('翻译当前页面')}
+                  </button>
+                  {translation.enabled ? (
+                    <button
+                      type="button"
+                      className="popover-menu-item"
+                      onClick={() => {
+                        (document.getElementById(moreMenuId) as (HTMLElement & { hidePopover?: () => void }) | null)?.hidePopover?.();
+                        translation.original();
+                      }}
+                    >
+                      {t('显示原文')}
+                    </button>
+                  ) : null}
+                </>
+              ) : null}
+              {rankSources.length ? (
+                <a
+                  className="popover-menu-item"
+                  href={'/rankings' + (category ? '?category=' + encodeURIComponent(category) : '')}
+                  onClick={(event) => {
+                    (document.getElementById(moreMenuId) as (HTMLElement & { hidePopover?: () => void }) | null)?.hidePopover?.();
+                    navigateClick(event, navigate, event.currentTarget.getAttribute('href')!);
+                  }}
+                >
+                  <FeatureIcon name="rankings" />
+                  <span>{t('排行榜')}</span>
+                </a>
+              ) : null}
+              {reverseAvailable ? (
+                <a
+                  className="popover-menu-item"
+                  href="/search?mode=reverse#reverse-search"
+                  onClick={(event) => {
+                    (document.getElementById(moreMenuId) as (HTMLElement & { hidePopover?: () => void }) | null)?.hidePopover?.();
+                    navigateClick(event, navigate, '/search?mode=reverse#reverse-search');
+                  }}
+                >
+                  <FeatureIcon name="reverse" />
+                  <span>{t('图片反搜')}</span>
+                </a>
+              ) : null}
+            </div>
+          </div>
         ) : null}
       </PageHeader>
 
-      <div className="filter-row" style={{ marginBottom: 14 }} role="toolbar" aria-label={t('内容范围与媒体筛选')}>
-        <div className="segmented-tabs" style={{ marginBottom: 0 }}>
-          {(
-            [
-              ['all', '全部'],
-              ['twoD', '二次元'],
-              ['threeD', '三次元'],
-            ] as const
-          ).map(([val, label]) => (
-            <button
-              key={val}
-              type="button"
-              className={`segmented-tab ${dimension === val ? 'active' : ''}`}
-              aria-pressed={dimension === val}
-              onClick={() => setScope('dimension', val)}
-            >
-              {t(label)}
-            </button>
-          ))}
-        </div>
-        <div className="segmented-tabs" style={{ marginBottom: 0 }}>
-          {(
-            [
-              ['all', '全部'],
-              ['image', '图片'],
-              ['video', '视频'],
-              ['voice', '音声'],
-              ['other', '其他'],
-            ] as const
-          ).map(([val, label]) => (
-            <button
-              key={val}
-              type="button"
-              className={`segmented-tab ${media === val ? 'active' : ''}`}
-              aria-pressed={media === val}
-              onClick={() => setScope('media', val)}
-            >
-              {t(label)}
-            </button>
-          ))}
-        </div>
-      </div>
+      {!category ? (
+        <SegmentedTabs
+          ariaLabel={t('来源')}
+          value={sitesOnly ? 'sites' : 'feed'}
+          onChange={(next) => {
+            if (next === 'sites') navigate(destination(undefined, true));
+            else if (next === 'feed') navigate(destination(undefined, false));
+            else if (next === 'manage') navigate('/sources');
+          }}
+          items={[
+            { value: 'sites', label: t('站点目录'), badge: selectedSources.length || undefined },
+            { value: 'feed', label: t('推荐') },
+            { value: 'manage', label: t('管理') },
+          ]}
+        />
+      ) : null}
 
-      {category ? domainNav : null}
+      {domainNav}
 
-      {!sitesOnly && searchable.length ? (
-        <div className="discovery-search">
-          <SearchBox navigate={navigate} historyCategory={category} onSearch={search} />
-          <p className="muted">
-            {category
-              ? t(categoryLabels[category] ?? category)
-              : t(dimension === 'all' ? '全部' : dimension === 'twoD' ? '二次元' : '三次元')}{' '}
-            ·{' '}
-            {t(
-              media === 'all'
-                ? '全部媒体'
-                : media === 'image'
-                  ? '图片'
-                  : media === 'video'
-                    ? '视频'
-                    : media === 'voice'
-                      ? '音声'
-                      : '其他',
-            )}{' '}
-            · {searchable.length} {t('个站点')}
-          </p>
+      {hasNarrowScope ? (
+        <div className="scope-active-bar" role="region" aria-label={t('内容范围与媒体筛选')}>
+          {dimension !== 'all' ? (
+            <button type="button" className="chip active" onClick={() => setScope('dimension', 'all')}>
+              <span>{t(dimension === 'twoD' ? '二次元' : '三次元')}</span>
+              <span aria-hidden="true">×</span>
+            </button>
+          ) : null}
+          {media !== 'all' ? (
+            <button type="button" className="chip active" onClick={() => setScope('media', 'all')}>
+              <span>
+                {t(
+                  media === 'image'
+                    ? '图片'
+                    : media === 'video'
+                      ? '视频'
+                      : media === 'voice'
+                        ? '音声'
+                        : '其他',
+                )}
+              </span>
+              <span aria-hidden="true">×</span>
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="chip ghost-button"
+            onClick={() => {
+              void prefs.save({ homeDimension: 'all', homeMedia: 'all' });
+              navigate(sitesOnly ? '/sites' : category ? domainHref(category) : '/discover');
+            }}
+          >
+            {t('清除筛选')}
+          </button>
         </div>
       ) : null}
+
+      <AdaptiveSheet
+        open={scopeOpen}
+        title={t('内容范围与媒体筛选')}
+        closeLabel={t('关闭')}
+        onClose={() => setScopeOpen(false)}
+      >
+        <div className="scope-sheet-section">
+          <h3>{t('内容范围')}</h3>
+          <div className="multi-pill-group">
+            {(
+              [
+                ['all', '全部'],
+                ['twoD', '二次元'],
+                ['threeD', '三次元'],
+              ] as const
+            ).map(([val, label]) => (
+              <button
+                key={val}
+                type="button"
+                className={`chip ${dimension === val ? 'active' : ''}`}
+                aria-pressed={dimension === val}
+                onClick={() => setScope('dimension', val)}
+              >
+                {t(label)}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="scope-sheet-section">
+          <h3>{t('媒体类型')}</h3>
+          <div className="multi-pill-group">
+            {(
+              [
+                ['all', '全部'],
+                ['image', '图片'],
+                ['video', '视频'],
+                ['voice', '音声'],
+                ['other', '其他'],
+              ] as const
+            ).map(([val, label]) => (
+              <button
+                key={val}
+                type="button"
+                className={`chip ${media === val ? 'active' : ''}`}
+                aria-pressed={media === val}
+                onClick={() => setScope('media', val)}
+              >
+                {t(label)}
+              </button>
+            ))}
+          </div>
+        </div>
+      </AdaptiveSheet>
 
       {status(sources.loading && !knownSources.length, sources.error)}
       {homePreferences.error ? (
@@ -511,7 +604,11 @@ export function DiscoverPage({
               aria-label={t('继续看')}
             >
               {history.loading && !history.data?.length ? (
-                <div className="continue-loading-skeleton" role="status" aria-label={t('正在加载')} />
+                <>
+                  <div className="continue-mini-skeleton" role="status" aria-label={t('正在加载')} />
+                  <div className="continue-mini-skeleton" aria-hidden="true" />
+                  <div className="continue-mini-skeleton" aria-hidden="true" />
+                </>
               ) : null}
               {visibleHistory.map(({ entry, work }) => {
                 const workHref = '/work/' + [entry.source, entry.workId].map(encodeURIComponent).join('/');
@@ -528,33 +625,69 @@ export function DiscoverPage({
                     : entry.position
                       ? `${Math.floor(entry.position)}s`
                       : entry.chapterTitle ?? undefined;
-                return work ? (
-                  <WorkCard
-                    key={historyKey}
-                    work={work}
-                    navigate={navigate}
-                    cacheScope="cards"
-                    openHref={href}
-                    compact
-                    progressLabel={progressLabel}
-                    onRemove={() => void removeHistory(historyKey, work.title)}
-                  />
-                ) : (
-                  <article className="continue-card" key={historyKey}>
-                    <div className="continue-card-heading">
-                      <a href={href} onClick={(event) => navigateClick(event, navigate, href)}>
-                        {entry.workId}
-                      </a>
-                      <button
-                        className="chip continue-card-remove"
-                        type="button"
-                        onClick={() => void removeHistory(historyKey, entry.workTitle ?? entry.workId)}
+                const progressRatio =
+                  entry.page != null && entry.pageCount && entry.pageCount > 0
+                    ? Math.max(0, Math.min(1, (entry.page + 1) / entry.pageCount))
+                    : entry.position && entry.duration && entry.duration > 0
+                      ? Math.max(0, Math.min(1, entry.position / entry.duration))
+                      : undefined;
+                const title = work?.title ?? entry.workTitle ?? entry.workId;
+                const sourceName = sourceNames[entry.source] ?? entry.source;
+                const isLandscape = work ? workCoverAspect(work) > 1.1 : play;
+                return (
+                  <article className="continue-mini-card" key={historyKey}>
+                    <a
+                      className={`continue-mini-thumb ${isLandscape ? 'is-landscape' : ''}`}
+                      href={href}
+                      aria-hidden="true"
+                      tabIndex={-1}
+                      onClick={(event) => navigateClick(event, navigate, href)}
+                    >
+                      {work?.coverAuthorization ? (
+                        <CoverImage
+                          authorization={work.coverAuthorization}
+                          alt=""
+                          className="cover-image"
+                          retryLabel={t('重试封面')}
+                          scope="cards"
+                        />
+                      ) : (
+                        <MediaPlaceholderIcon
+                          mediaKind={work?.mediaKind ?? entry.mediaKind ?? undefined}
+                          category={work?.category ?? entry.category ?? undefined}
+                        />
+                      )}
+                    </a>
+                    <div className="continue-mini-body">
+                      <a
+                        className="continue-mini-link"
+                        title={title}
+                        href={href}
+                        onClick={(event) => navigateClick(event, navigate, href)}
                       >
-                        {t('移除')}
-                      </button>
+                        <DiscoveryTitle text={title} />
+                      </a>
+                      <p className="continue-mini-meta">
+                        {progressLabel ? <span className="continue-mini-progress">{progressLabel}</span> : null}
+                        {progressLabel ? ' · ' : ''}
+                        <span>{sourceName}</span>
+                      </p>
+                      {progressRatio !== undefined && progressRatio > 0 ? (
+                        <div className="continue-mini-bar" aria-hidden="true">
+                          <span style={{ width: `${Math.round(progressRatio * 100)}%` }} />
+                        </div>
+                      ) : null}
                     </div>
-                    <p>{entry.chapterTitle ?? entry.chapterId ?? t('作品')}</p>
-                    <small>{progressLabel ?? entry.source}</small>
+                    <button
+                      type="button"
+                      className="continue-mini-menu"
+                      title={t('移除')}
+                      aria-label={`${t('移除')} · ${title}`}
+                      disabled={removingHistory === historyKey}
+                      onClick={() => void removeHistory(historyKey, title)}
+                    >
+                      ×
+                    </button>
                   </article>
                 );
               })}
@@ -571,30 +704,6 @@ export function DiscoverPage({
             </button>
           </div>
         </section>
-      ) : null}
-
-      {!category ? (
-        <>
-          {!sitesOnly ? (
-            <div className="section-header all-sites-entry">
-              <h2>
-                <a
-                  href={destination(undefined, true)}
-                  onClick={(event) => navigateClick(event, navigate, destination(undefined, true))}
-                >
-                  {t('全部站点')}
-                </a>
-              </h2>
-              <a
-                href={destination(undefined, true)}
-                onClick={(event) => navigateClick(event, navigate, destination(undefined, true))}
-              >
-                {selectedSources.length} {t('个站点')}
-              </a>
-            </div>
-          ) : null}
-          {domainNav}
-        </>
       ) : null}
 
       {(category || sitesOnly) && metadataSources.length ? (

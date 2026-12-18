@@ -29,7 +29,7 @@
 | Аудио и ASMR | Hentai ASMR · ASMRHoney · Literotica Audio · ASMR Gay · ASMR Moon · EroASMR · JASMR |
 | Сплетни | MRDS · Heiliao · 51CG |
 | Фотогалереи | PixiBB · XiuRen · PornPics · CosplayTele · NudeCosplay |
-| Иллюстрации | Danbooru · yande.re · Gelbooru |
+| Иллюстрации | Danbooru · yande.re · Gelbooru · e621 |
 | Додзинси / комиксы | E-Hentai · 禁漫天堂 · nhentai · 绅士漫画 · 哔咔漫画 |
 | Хентай-аниме | Hanime1 · Hanime.tv · Rule34Video · Iwara · HentaiHaven |
 | JAV | MissAV · JableTV · 123AV · SupJav |
@@ -42,7 +42,7 @@
 | Романы | Cool18 · Book18 · Canovel · 69story · Literotica · Lush Stories · StoriesOnline |
 | Таверна | Chub AI · Character Tavern · RisuRealm |
 | Игровые ресурсы | KUN Galgame · GalgameX · 次元茶馆 · Shuishi Games |
-| Онлайн-игры | itch.io · Gamcore |
+| Онлайн-игры | itch.io · Gamcore · H-Flash · 2 Adult Flash Games |
 
 Для xHamster и записей KoreanBJ.club приложение сначала использует встроенный плеер. Если формат поддерживает только плеер сайта, открывается страница просмотра. При веб-воспроизведении загрузка в приложении недоступна.
 

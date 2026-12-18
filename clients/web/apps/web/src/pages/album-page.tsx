@@ -61,9 +61,10 @@ export function AlbumPage({
         const rows = [...merged.values()];
         const now = Date.now();
         for (const [id, entry] of albumCache) if (entry.expires <= now) albumCache.delete(id);
-        albumCache.set(entryId, { items: rows, cursor: result.page.nextCursor, expires: now + 300_000 });
+        const nextPageCursor = result.page?.nextCursor ?? null;
+        albumCache.set(entryId, { items: rows, cursor: nextPageCursor, expires: now + 300_000 });
         setItems(rows);
-        setCursor(result.page.nextCursor);
+        setCursor(nextPageCursor);
       }
     } catch (err) {
       if (!c.signal.aborted) {

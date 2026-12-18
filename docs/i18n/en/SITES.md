@@ -29,7 +29,7 @@ When you sign in to PicACG (哔咔漫画) manually, the app keeps a session toke
 | Voice and ASMR | Hentai ASMR · ASMRHoney · Literotica Audio · ASMR Gay · ASMR Moon · EroASMR · JASMR |
 | Gossip | MRDS · Heiliao · 51CG |
 | Photo galleries | PixiBB · XiuRen · PornPics · CosplayTele · NudeCosplay |
-| Illustrations | Danbooru · yande.re · Gelbooru |
+| Illustrations | Danbooru · yande.re · Gelbooru · e621 |
 | Doujinshi / comics | E-Hentai · 禁漫天堂 · nhentai · 绅士漫画 · 哔咔漫画 |
 | Hentai anime | Hanime1 · Hanime.tv · Rule34Video · Iwara · HentaiHaven |
 | JAV | MissAV · JableTV · 123AV · SupJav |
@@ -42,7 +42,7 @@ When you sign in to PicACG (哔咔漫画) manually, the app keeps a session toke
 | Novels | Cool18 · Book18 · Canovel · 69story · Literotica · Lush Stories · StoriesOnline |
 | Tavern | Chub AI · Character Tavern · RisuRealm |
 | Game resources | KUN Galgame · GalgameX · 次元茶馆 · Shuishi Games |
-| Online games | itch.io · Gamcore |
+| Online games | itch.io · Gamcore · H-Flash · 2 Adult Flash Games |
 
 xHamster and KoreanBJ.club recordings use native playback first. For formats supported only by the site player, the app opens the playback page. In-app downloads are unavailable during web playback.
 

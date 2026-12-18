@@ -182,8 +182,7 @@ export function installSessions(
   };
 
   app.addHook('onRequest', async (request, reply) => {
-    // Use the router's matched template for every access decision, including public routes.
-    const path = request.routeOptions.url;
+    const path = request.url.split('?')[0]!;
     let expected = external?.origin ?? configured;
     if (mode === 'server' && external?.protocol !== 'https:' && path !== '/health') {
       // Direct HTTP only. Never infer a public origin from Host or forwarding headers.
@@ -198,7 +197,7 @@ export function installSessions(
       }
       expected = direct.origin;
     }
-    if (!path?.startsWith('/api/v1/')) return;
+    if (!path.startsWith('/api/v1/')) return;
     if (request.headers['sec-fetch-site'] === 'cross-site') throw failure(403, 'ORIGIN_FORBIDDEN');
     if (mode === 'local') {
       let hostname: string;

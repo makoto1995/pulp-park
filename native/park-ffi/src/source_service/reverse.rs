@@ -7,7 +7,6 @@ use serde_json::{json, Value};
 pub struct ReverseQuery {
     catalog: Arc<SourceCatalog>,
     source: String,
-    digest: String,
     candidates: ReverseCandidates,
     browser: Option<Value>,
 }
@@ -80,7 +79,6 @@ fn checked_rows(rows: &[Value]) -> Result<String> {
             || !score(&r["from"], 864000.0)
             || !score(&r["to"], 864000.0)
             || !(r["uncertain"].is_null() || r["uncertain"].is_boolean())
-            || !(r["indirect"].is_null() || r["indirect"].is_boolean())
             || !(string(&r["episode"]) || r["episode"].is_number())
             || !(r["details"].is_null()
                 || r["details"].is_object() && bounded_tree(&r["details"], 0, &mut 4096))
@@ -109,11 +107,7 @@ fn take_rows(value: Value, max: usize) -> Result<Vec<Value>> {
     }
 }
 impl ReverseCandidates {
-    fn from_value(v: Value) -> Result<Self> {
-        Self::from_page(v, 20)
-    }
-
-    fn from_page(mut v: Value, limit: usize) -> Result<Self> {
+    fn from_value(mut v: Value) -> Result<Self> {
         let continuation = if v.is_object() {
             let next = v["continuation"].take();
             if !next.is_object() || next.to_string().len() > 4194304 {
@@ -122,7 +116,7 @@ impl ReverseCandidates {
             let matches = v["matches"].take();
             if !matches
                 .as_array()
-                .is_some_and(|r| !r.is_empty() && r.len() <= limit)
+                .is_some_and(|r| !r.is_empty() && r.len() <= 20)
             {
                 return invalid();
             }
@@ -136,35 +130,10 @@ impl ReverseCandidates {
             continuation,
         })
     }
-
-    fn advance(&self, value: Value) -> Result<Self> {
-        let next = Self::from_page(value, 1000)?;
-        if self.continuation.is_none()
-            || next.continuation == self.continuation
-            || next.rows.len() < self.rows.len()
-            || !self
-                .rows
-                .iter()
-                .zip(&next.rows)
-                .all(|(a, b)| a["url"] == b["url"] && a["keyword"] == b["keyword"])
-        {
-            return invalid();
-        }
-        checked_rows(&next.rows)?;
-        Ok(next)
-    }
 }
 
 #[uniffi::export]
 impl ReverseCandidates {
-    // 每批携带累计结果。仅在宿主显式选择分批续载后才放宽首屏 20 项限制。
-    pub fn next_batch(&self, json: String) -> Result<Arc<Self>> {
-        let value = serde_json::from_str(&json).map_err(|_| SourceFailure::Unsupported)?;
-        Ok(Arc::new(self.advance(value)?))
-    }
-    pub fn batch_rows(&self) -> Result<String> {
-        checked_rows(&self.rows)
-    }
     #[uniffi::constructor]
     pub fn parse(json: String) -> Result<Arc<Self>> {
         let value = serde_json::from_str(&json).map_err(|_| SourceFailure::Unsupported)?;
@@ -208,45 +177,13 @@ impl ReverseQuery {
     pub fn has_more(&self) -> bool {
         self.candidates.has_more()
     }
-    pub fn has_continuation(&self) -> bool {
-        self.candidates.continuation.is_some()
-    }
-    pub fn batch_rows(&self) -> Result<String> {
-        self.candidates.batch_rows()
-    }
-    pub fn next_batch(&self, request: Arc<Request>) -> Result<Arc<Self>> {
-        let next = self
-            .candidates
-            .continuation
-            .as_ref()
-            .ok_or(SourceFailure::Unsupported)?;
-        let (_, raw) = self.catalog.invoke_installed(
-            &self.source,
-            "reverseSearchMore",
-            &[next.clone(), json!({"batchSize": 20})],
-            plugins::budget(&request),
-            Some(&self.digest),
-        )?;
-        let candidates = self.candidates.advance(downloads::checked(raw)?)?;
-        if request.cancelled.is_cancelled() {
-            return Err(SourceFailure::Cancelled);
-        }
-        Ok(Arc::new(Self {
-            catalog: self.catalog.clone(),
-            source: self.source.clone(),
-            digest: self.digest.clone(),
-            candidates,
-            browser: None,
-        }))
-    }
     pub fn all(&self, request: Arc<Request>) -> Result<String> {
         if let Some(next) = &self.candidates.continuation {
-            let (_, raw) = self.catalog.invoke_installed(
+            let (_, raw) = self.catalog.invoke(
                 &self.source,
                 "reverseSearchMore",
                 std::slice::from_ref(next),
                 plugins::budget(&request),
-                Some(&self.digest),
             )?;
             checked_rows(&take_rows(downloads::checked(raw)?, 1000)?)
         } else {
@@ -289,10 +226,6 @@ impl ReverseQuery {
             .and_then(|v| v["resultQuery"].as_str().map(str::to_owned))
     }
 
-    pub fn browser_conditions_json(&self) -> Option<String> {
-        self.browser_conditions().map(|value| value.to_string())
-    }
-
     /// 将同一浏览器会话读到的结果页交回插件解析，生成普通候选查询。
     pub fn browser_result(
         &self,
@@ -304,17 +237,15 @@ impl ReverseQuery {
             return invalid();
         }
         let call = plugins::budget(&request);
-        let (_, raw) = self.catalog.invoke_installed(
+        let (_, raw) = self.catalog.invoke(
             &self.source,
             "reverseSearchResult",
             &[json!({"url": url, "html": html})],
             call,
-            Some(&self.digest),
         )?;
         Ok(Arc::new(Self {
             catalog: self.catalog.clone(),
             source: self.source.clone(),
-            digest: self.digest.clone(),
             candidates: ReverseCandidates::from_value(downloads::checked(raw)?)?,
             browser: None,
         }))
@@ -332,18 +263,14 @@ impl SourceService {
             return invalid();
         }
         let call = plugins::budget(&request);
-        let (manifest, digest) = self.catalog.manifest_with_digest(&source, call.clone())?;
+        let manifest = self.catalog.manifest(&source, call.clone())?;
         if manifest["capabilities"]["reverseSearch"] != true {
             return invalid();
         }
         let input = json!({"mimeType":"image/png","base64":STANDARD.encode(&png)});
-        let (_, raw) = self.catalog.invoke_installed(
-            &source,
-            "reverseSearch",
-            &[input],
-            call,
-            Some(&digest),
-        )?;
+        let (_, raw) = self
+            .catalog
+            .invoke(&source, "reverseSearch", &[input], call)?;
         let checked = downloads::checked(raw)?;
         if checked.get("browser").is_some() {
             let browser = checked
@@ -388,7 +315,6 @@ impl SourceService {
             return Ok(Arc::new(ReverseQuery {
                 catalog: self.catalog.clone(),
                 source,
-                digest,
                 candidates: ReverseCandidates {
                     rows: Vec::new(),
                     continuation: None,
@@ -399,7 +325,6 @@ impl SourceService {
         Ok(Arc::new(ReverseQuery {
             catalog: self.catalog.clone(),
             source,
-            digest,
             candidates: ReverseCandidates::from_value(checked)?,
             browser: None,
         }))

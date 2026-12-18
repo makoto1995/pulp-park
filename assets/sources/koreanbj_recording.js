@@ -64,7 +64,9 @@ Park.register({
     } catch (_) { return null; }
   },
   async text(path) {
-    const response = await this.http.get(this.BASE + path, {timeout: 20000, document: true});
+    const response = await this.http.get(this.BASE + path, {timeout: 20000, headers: {
+      Referer: this.BASE + '/',
+    }});
     if (!response.ok) throw Park.error('HTTP', '录播请求失败', {status: response.status});
     if (!response.body || response.body.length > 4 * 1024 * 1024) throw Park.error('PARSE', '录播数据无效');
     return response.body;
@@ -206,7 +208,7 @@ Park.register({
       throw Park.error('UNSUPPORTED', '录播暂无可用播放地址');
     }
     const response = await this.http.get(embed.href, {timeout: 20000, headers: {
-      'User-Agent': 'Mozilla/5.0', Referer: detailUrl,
+      Referer: detailUrl,
     }});
     if (!response.ok || !response.body || response.body.length > 1024 * 1024) {
       throw Park.error('HTTP', '录播请求失败', {status: response.status});

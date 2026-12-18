@@ -1,7 +1,7 @@
 import { uuid } from './uuid.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { confirmAction, showToast } from '@hentai-park/design-system';
-import { api, ApiError, request, type MediaTokenRequest } from './api.js';
+import { api, ApiError, request, type MediaTokenRequest, type Subscription } from './api.js';
 import { ContentImage } from './content-controls.js';
 import { FilePicker } from './file-picker.js';
 import { t } from './i18n.js';
@@ -344,8 +344,11 @@ export function ChannelPage({
   const [morePosts, setMorePosts] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [subBusyKey, setSubBusyKey] = useState('');
+  const [bulkSubscribing, setBulkSubscribing] = useState(false);
   const saved = usePage<{ version: number; items: Row[] }>('/api/v1/channels/' + enc(source) + '/saved');
   const manifest = usePage<{ manifest: Row }>('/api/v1/sources/' + enc(source));
+  const subscriptions = usePage<{ items: Subscription[] }>('/api/v1/subscriptions?limit=200');
   const controls = useRef<Set<AbortController>>(new Set());
   const base = '/api/v1/channels/' + enc(source);
 
@@ -420,6 +423,25 @@ export function ChannelPage({
   }, [loadPosts]);
 
   const declaration = (manifest.data?.manifest.subscription ?? {}) as Row;
+  const manifestCaps = (manifest.data?.manifest.capabilities ?? {}) as Record<string, unknown>;
+  const updateDims = (
+    (manifest.data?.manifest.updateSubscriptions as { dimensions?: Array<{ key: string; label?: string }> } | undefined)?.dimensions ?? []
+  ).filter((d) => typeof d.key === 'string' && d.key);
+  const subDimension = updateDims.find((d) => d.key === 'posts')?.key ?? updateDims[0]?.key ?? '';
+  const canSubscribeUpdates = manifestCaps.subscriptionUpdates === true && Boolean(subDimension);
+
+  const normKey = (v: string) => v.trim().replace(/^@/, '').toLocaleLowerCase();
+  const findSubscription = (id: string): Subscription | undefined => {
+    const key = normKey(id);
+    if (!key) return undefined;
+    return (subscriptions.data?.items ?? []).find(
+      (item) =>
+        item.source === source &&
+        item.dimension === subDimension &&
+        normKey(item.target) === key,
+    );
+  };
+
   useEffect(() => {
     if (declaration.joinedTargets === true) void remoteTargets();
   }, [remoteTargets, declaration.joinedTargets]);
@@ -439,6 +461,170 @@ export function ChannelPage({
       setError(errorText(err));
     }
   };
+  const subscribeTarget = async (id: string, label?: string) => {
+    if (!canSubscribeUpdates || !id.trim()) return;
+    setError('');
+    setSubBusyKey(id);
+    try {
+      await api.createSubscription({
+        source,
+        dimension: subDimension,
+        target: id.trim(),
+        ...(label && label.trim() && label.trim() !== id.trim() ? { label: label.trim() } : {}),
+        notify: true,
+        enabled: true,
+      });
+      subscriptions.retry();
+      window.dispatchEvent(new Event('hp:invalidate'));
+      showToast(t('已添加订阅'), 'success');
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setSubBusyKey('');
+    }
+  };
+  const unsubscribeTarget = async (sub: Subscription) => {
+    if (!(await confirmAction({ title: t('删除订阅并保留更新历史？'), danger: true }))) return;
+    setError('');
+    setSubBusyKey(sub.target);
+    try {
+      await api.deleteSubscription(sub.subscriptionId);
+      subscriptions.retry();
+      window.dispatchEvent(new Event('hp:invalidate'));
+      showToast(t('已取消订阅'), 'success');
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setSubBusyKey('');
+    }
+  };
+  const subscribeDraft = async () => {
+    if (!canSubscribeUpdates || !draft.trim()) return;
+    setError('');
+    setSubBusyKey('__draft__');
+    try {
+      const normalized = await request<{ id: string; label?: string }>(base + '/normalize', {
+        method: 'POST',
+        body: JSON.stringify({ input: draft }),
+      });
+      const existing = findSubscription(normalized.id);
+      if (existing) {
+        showToast(t('已订阅'), 'success');
+        return;
+      }
+      await api.createSubscription({
+        source,
+        dimension: subDimension,
+        target: normalized.id,
+        ...(normalized.label && normalized.label !== normalized.id ? { label: normalized.label } : {}),
+        notify: true,
+        enabled: true,
+      });
+      subscriptions.retry();
+      window.dispatchEvent(new Event('hp:invalidate'));
+      showToast(t('已添加订阅'), 'success');
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setSubBusyKey('');
+    }
+  };
+  const unsubscribedTargets = targets.filter((row) => !findSubscription(String(row.id)));
+  const subscribeAllTargets = async () => {
+    if (!canSubscribeUpdates || bulkSubscribing || !unsubscribedTargets.length) return;
+    setError('');
+    setBulkSubscribing(true);
+    let added = 0;
+    try {
+      for (const row of unsubscribedTargets.slice(0, 50)) {
+        const id = String(row.id);
+        const label = String(row.label ?? id);
+        await api.createSubscription({
+          source,
+          dimension: subDimension,
+          target: id,
+          ...(label && label !== id ? { label } : {}),
+          notify: true,
+          enabled: true,
+        });
+        added++;
+      }
+      subscriptions.retry();
+      window.dispatchEvent(new Event('hp:invalidate'));
+      if (added > 0) showToast(t('已批量添加 {count} 项订阅', { count: added }), 'success');
+    } catch (err) {
+      if (added > 0) {
+        subscriptions.retry();
+        window.dispatchEvent(new Event('hp:invalidate'));
+      }
+      setError(errorText(err));
+    } finally {
+      setBulkSubscribing(false);
+    }
+  };
+
+  const renderTargetItem = (row: Row, options?: { removable?: boolean }) => {
+    const id = String(row.id);
+    const label = String(row.label ?? id);
+    const existingSub = canSubscribeUpdates ? findSubscription(id) : undefined;
+    const itemBusy = bulkSubscribing || subBusyKey === id || (existingSub && subBusyKey === existingSub.target);
+    return (
+      <div key={id} className="channel-target-item">
+        <button type="button" className="channel-target-open" onClick={() => open(id)}>
+          <strong title={label}>{label}</strong>
+          {label !== id ? <small title={id}>{id}</small> : null}
+        </button>
+        <div className="channel-target-actions">
+          {canSubscribeUpdates ? (
+            existingSub ? (
+              <button
+                type="button"
+                className="chip channel-sub-btn is-subscribed"
+                aria-pressed="true"
+                disabled={Boolean(itemBusy)}
+                title={t('取消订阅')}
+                onClick={() => void unsubscribeTarget(existingSub)}
+              >
+                {itemBusy ? t('正在订阅…') : t('已订阅')}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="chip channel-sub-btn"
+                aria-pressed="false"
+                disabled={Boolean(itemBusy)}
+                onClick={() => void subscribeTarget(id, label)}
+              >
+                {itemBusy ? t('正在订阅…') : t('添加订阅')}
+              </button>
+            )
+          ) : null}
+          {options?.removable ? (
+            <button
+              type="button"
+              className="chip danger-action"
+              aria-label={t('移除已保存频道 ') + label}
+              onClick={() =>
+                void request(base + '/saved', {
+                  method: 'DELETE',
+                  body: JSON.stringify({ id: row.id, version: saved.data?.version }),
+                })
+                  .then(saved.retry)
+                  .catch((err) => setError(errorText(err)))
+              }
+            >
+              ×
+            </button>
+          ) : null}
+        </div>
+      </div>
+    );
+  };
+
+  const currentTargetLabel = target
+    ? String([...(saved.data?.items ?? []), ...targets].find((item) => String(item.id) === target)?.label ?? target)
+    : '';
+  const currentTargetSub = target && canSubscribeUpdates ? findSubscription(target) : undefined;
 
   const managementBody = (
     <>
@@ -462,12 +648,24 @@ export function ChannelPage({
           />
         </label>
         <button className="primary-link">{t('打开频道')}</button>
+        {canSubscribeUpdates ? (
+          <button
+            className="chip"
+            type="button"
+            disabled={!draft.trim() || subBusyKey === '__draft__'}
+            onClick={() => void subscribeDraft()}
+          >
+            {subBusyKey === '__draft__' ? t('正在订阅…') : t('添加订阅')}
+          </button>
+        ) : null}
         <button className="chip" type="button" disabled={!draft.trim()} onClick={() => void save()}>
           {t('保存到本地订阅')}
         </button>
       </form>
-      <section>
-        <h2>{t('已保存频道')}</h2>
+      <section className="channel-section">
+        <div className="channel-section-header">
+          <h2>{t('已保存频道')}</h2>
+        </div>
         {saved.error ? (
           <p role="status">
             {saved.error}
@@ -480,34 +678,28 @@ export function ChannelPage({
         ) : !saved.data?.items.length ? (
           <p>{t('尚未保存频道')}</p>
         ) : (
-          <div className="tag-row">
-            {saved.data?.items.map((row) => (
-              <span key={String(row.id)} className="action-row" style={{ margin: 0 }}>
-                <button className="chip" onClick={() => open(String(row.id))}>
-                  {String(row.label)}
-                </button>
-                <button
-                  className="chip danger-action"
-                  aria-label={t('移除已保存频道 ') + String(row.label)}
-                  onClick={() =>
-                    void request(base + '/saved', {
-                      method: 'DELETE',
-                      body: JSON.stringify({ id: row.id, version: saved.data?.version }),
-                    })
-                      .then(saved.retry)
-                      .catch((err) => setError(errorText(err)))
-                  }
-                >
-                  ×
-                </button>
-              </span>
-            ))}
+          <div className="channel-target-grid">
+            {saved.data?.items.map((row) => renderTargetItem(row, { removable: true }))}
           </div>
         )}
       </section>
       {declaration.joinedTargets === true ? (
-        <section>
-          <h2>{t('原站关注列表')}</h2>
+        <section className="channel-section">
+          <div className="channel-section-header">
+            <h2>{t('原站关注列表')}</h2>
+            {canSubscribeUpdates && unsubscribedTargets.length > 0 ? (
+              <button
+                type="button"
+                className="chip"
+                disabled={bulkSubscribing}
+                onClick={() => void subscribeAllTargets()}
+              >
+                {bulkSubscribing
+                  ? t('正在订阅…')
+                  : `${t('全部添加订阅')} (${unsubscribedTargets.length})`}
+              </button>
+            ) : null}
+          </div>
           {declaration.communities === true ? (
             <label>
               {t('频道类型 ')}
@@ -530,12 +722,8 @@ export function ChannelPage({
             </label>
             <button className="chip">{t('查找')}</button>
           </form>
-          <div className="tag-row">
-            {targets.map((row) => (
-              <button key={String(row.id)} className="chip" onClick={() => open(String(row.id))}>
-                {String(row.label)}
-              </button>
-            ))}
+          <div className="channel-target-grid">
+            {targets.map((row) => renderTargetItem(row))}
           </div>
           {moreTargets ? (
             <button className="chip" disabled={loading} onClick={() => void remoteTargets(targetCursor)}>
@@ -551,15 +739,45 @@ export function ChannelPage({
     <>
       <header className="page-header">
         <div>
-          <h1>
-            {target
-              ? String([...(saved.data?.items ?? []), ...targets].find((item) => String(item.id) === target)?.label ?? target)
-              : t('频道与创作者')}
-          </h1>
+          <h1>{target ? currentTargetLabel : t('频道与创作者')}</h1>
         </div>
-        <a className="chip navigation-link" href={'/source/' + enc(source)}>
-          {t('站点主页')}
-        </a>
+        <div className="page-header-actions">
+          {target && canSubscribeUpdates ? (
+            currentTargetSub ? (
+              <button
+                type="button"
+                className="chip channel-sub-btn is-subscribed"
+                aria-pressed="true"
+                disabled={subBusyKey === currentTargetSub.target}
+                title={t('取消订阅')}
+                onClick={() => void unsubscribeTarget(currentTargetSub)}
+              >
+                {t('已订阅')}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="primary-link"
+                disabled={subBusyKey === target}
+                onClick={() => void subscribeTarget(target, currentTargetLabel)}
+              >
+                {subBusyKey === target ? t('正在订阅…') : t('订阅此频道')}
+              </button>
+            )
+          ) : null}
+          <a
+            className="chip navigation-link"
+            href={'/source/' + enc(source)}
+            onClick={(e) => {
+              if (navigate && e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
+                e.preventDefault();
+                navigate('/source/' + enc(source));
+              }
+            }}
+          >
+            {t('站点主页')}
+          </a>
+        </div>
       </header>
       {target ? (
         <details className="detail-secondary channel-management" key={target}>
@@ -628,6 +846,9 @@ interface GameView {
   audioUrl: string;
   inputUrl: string;
   closeUrl: string;
+  statusUrl?: string;
+  url?: string;
+  windowMode?: 'native' | 'remote';
   width: number;
   height: number;
 }
@@ -919,6 +1140,98 @@ export function GameResources({ source, workId, title, online = false }: { sourc
 }
 
 function GameSurface({ game, onClose }: { game: GameView; onClose: () => void }) {
+  if (game.windowMode === 'native') {
+    return <NativeGameWindowSurface game={game} onClose={onClose} />;
+  }
+  return <RemoteGameSurface game={game} onClose={onClose} />;
+}
+
+function NativeGameWindowSurface({ game, onClose }: { game: GameView; onClose: () => void }) {
+  const [closed, setClosed] = useState(false);
+  const [meta, setMeta] = useState<{ url?: string; title?: string }>();
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const abort = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const statusPath = game.statusUrl ?? `/api/v1/game-sessions/${enc(game.gameId)}/status`;
+    const poll = async () => {
+      try {
+        const res = await request<{ state?: string; url?: string; title?: string }>(statusPath, { signal: abort.signal });
+        if (abort.signal.aborted) return;
+        setMeta({ url: res.url, title: res.title });
+        if (res.state === 'closed') {
+          setClosed(true);
+          return;
+        }
+      } catch {
+        if (!abort.signal.aborted) {
+          setClosed(true);
+          return;
+        }
+      }
+      if (!abort.signal.aborted) timer = setTimeout(() => void poll(), 1000);
+    };
+    void poll();
+    const closeWindow = () => void request(game.closeUrl, { method: 'POST', body: '{}', keepalive: true }).catch(() => {});
+    window.addEventListener('pagehide', closeWindow);
+    return () => {
+      abort.abort();
+      if (timer) clearTimeout(timer);
+      window.removeEventListener('pagehide', closeWindow);
+    };
+  }, [game]);
+
+  const focusWindow = async () => {
+    setBusy(true);
+    try {
+      await request(game.inputUrl, { method: 'POST', body: JSON.stringify({ action: 'focus', requestKey: uuid() }) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const closeWindow = async () => {
+    setBusy(true);
+    try {
+      await request(game.closeUrl, { method: 'POST', body: '{}' }).catch(() => {});
+    } finally {
+      setBusy(false);
+      onClose();
+    }
+  };
+
+  return (
+    <section className="game-surface settings-panel" aria-label={t('在线游戏画面')}>
+      {closed ? (
+        <div className="action-row">
+          <p role="status">{t('独立游戏窗口已关闭，可重新开始游玩。')}</p>
+          <button type="button" className="primary-link" onClick={onClose}>{t('完成')}</button>
+        </div>
+      ) : (
+        <>
+          <p role="status">{t('已在独立原生窗口中运行在线游戏，独立存档会自动保存。')}</p>
+          {(meta?.title || meta?.url || game.url) ? (
+            <p className="muted" style={{ fontSize: 12, overflowWrap: 'anywhere' }}>
+              {meta?.title ? `${meta.title} · ` : ''}
+              {meta?.url ?? game.url}
+            </p>
+          ) : null}
+          <div className="action-row">
+            <button type="button" className="primary-link" disabled={busy} onClick={() => void focusWindow()}>
+              {t('切换到游戏窗口')}
+            </button>
+            <button type="button" className="chip" disabled={busy} onClick={() => void closeWindow()}>
+              {t('关闭游戏窗口')}
+            </button>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+function RemoteGameSurface({ game, onClose }: { game: GameView; onClose: () => void }) {
   const lastPointer = useRef(0);
   const exit = useRef<HTMLButtonElement | null>(null);
   const held = useRef(new Set<string>());

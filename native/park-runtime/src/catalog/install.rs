@@ -32,55 +32,6 @@ pub struct PluginPreview {
     pub existing: Option<Value>,
     code: String,
 }
-
-impl PluginPreview {
-    // Local imports use an empty URL in the personal source registry. Built-in
-    // restores also have an empty URL, but retain their trusted origin.
-    pub fn resets_private_state(&self, origin: &str) -> bool {
-        origin == "url"
-            && self.url.is_empty()
-            && self.repository_url.is_none()
-            && self.existing.is_some()
-    }
-
-    pub fn validate_origin(&self, origin: &str) -> Result<(), Error> {
-        let Some(old) = self.existing.as_ref() else {
-            return match origin {
-                "url" | "builtin" => Ok(()),
-                _ => Err(Error::Config),
-            };
-        };
-        let official = park_storage::plugins::is_official(old);
-        if origin == "builtin" && official {
-            // The explicit restore operation may return to an older bundled version.
-            return Ok(());
-        }
-        let current = release(old["version"].as_str().ok_or(Error::Config)?)?;
-        let next = release(self.manifest["version"].as_str().ok_or(Error::Config)?)?;
-        match origin {
-            "official" if official && next > current => Ok(()),
-            "url" if old["origin"] == "url" && next >= current => {
-                if self.resets_private_state(origin) {
-                    return Ok(());
-                }
-                let same_owner = match self.repository_url.as_deref() {
-                    Some(repo) => !repo.is_empty() && old["repositoryUrl"] == repo,
-                    None => {
-                        old["repositoryUrl"].is_null()
-                            && !self.url.is_empty()
-                            && old["url"] == self.url
-                    }
-                };
-                if same_owner {
-                    return Ok(());
-                }
-                Err(Error::Config)
-            }
-            _ => Err(Error::Config),
-        }
-    }
-}
-
 fn domains(manifest: &Value) -> Vec<String> {
     park_storage::cookies::declared_domains(manifest)
 }
@@ -91,7 +42,7 @@ impl SourceCatalog {
         address: &url::Url,
         login: bool,
         call: Invocation,
-    ) -> Result<(park_net::SiteWindow, Value, String), Error> {
+    ) -> Result<park_net::SiteWindow, Error> {
         let _lock = self.lock(false, &call)?;
         let list = registry(&self.root).map_err(|_| Error::Storage)?;
         let entry = list["sources"]
@@ -127,9 +78,7 @@ impl SourceCatalog {
         if !window.allowed(address) {
             return Err(Error::Config);
         }
-        // Keep the login declaration and script identity from the same locked registry read.
-        let digest = entry["sha256"].as_str().ok_or(Error::Config)?;
-        Ok((window, manifest["account"].clone(), digest.to_owned()))
+        Ok(window)
     }
 
     pub fn manual_read_window(
@@ -395,7 +344,17 @@ impl SourceCatalog {
         if snapshot.source != preview.existing {
             return Err(Error::Config);
         }
-        preview.validate_origin(origin)?;
+        if origin == "official" {
+            let old = snapshot.source.as_ref().ok_or(Error::Config)?;
+            if !park_storage::plugins::is_official(old)
+                || release(old["version"].as_str().ok_or(Error::Config)?)?
+                    >= release(preview.manifest["version"].as_str().ok_or(Error::Config)?)?
+            {
+                return Err(Error::Config);
+            }
+        } else if !matches!(origin, "url" | "builtin") {
+            return Err(Error::Config);
+        }
         let tmp = loop {
             call.check()?;
             if let Some(stage) =
@@ -405,16 +364,8 @@ impl SourceCatalog {
             }
             std::thread::sleep(Duration::from_millis(8));
         };
-        let reset = preview.resets_private_state(origin);
-        let mut scope = domains(&preview.manifest);
-        // The candidate must never see the previous owner's files, even in init().
-        // Keep the original journal untouched for optimistic commit and rollback.
-        let mut state = if reset {
-            json!({"data": {}, "settings": {}})
-        } else {
-            snapshot.stage(tmp.path()).map_err(|_| Error::Storage)?;
-            snapshot.state.clone()
-        };
+        snapshot.stage(tmp.path()).map_err(|_| Error::Storage)?;
+        let mut state = snapshot.state.clone();
         let restored = state
             .as_object_mut()
             .ok_or(Error::Storage)?
@@ -431,6 +382,7 @@ impl SourceCatalog {
             )
             .map_err(|_| Error::Storage)?;
         }
+        let scope = domains(&preview.manifest);
         let host = Rc::new(NativeHost::open(
             tmp.path(),
             key,
@@ -452,18 +404,6 @@ impl SourceCatalog {
         }
         engine.close(call.clone())?;
         let _lock = self.lock(true, &call)?;
-        if reset {
-            // Include dropped domains only in browser cleanup, never in plugin permissions.
-            let digest = snapshot
-                .source
-                .as_ref()
-                .and_then(|s| s["sha256"].as_str())
-                .ok_or(Error::Config)?;
-            let old = installed_manifest(&self.root, key, digest, &self.polyfills, call.clone())?;
-            scope.extend(domains(&old));
-            scope.sort_unstable();
-            scope.dedup();
-        }
         let list = registry(&self.root).map_err(|_| Error::Storage)?;
         let mut row = snapshot.source.clone().unwrap_or_else(
             || json!({"key":key,"order":list["sources"].as_array().unwrap().len(),"enabled":true}),

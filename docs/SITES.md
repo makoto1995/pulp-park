@@ -29,7 +29,7 @@ Apple 客户端登录 E-Hentai 后，可在书库的「站点收藏」里按原�
 | 音声 | Hentai ASMR · ASMRHoney · Literotica Audio · ASMR Gay · ASMR Moon · EroASMR · JASMR |
 | 吃瓜 | 每日大赛 · 黑料网 · 51吃瓜网 |
 | 三次元美图 | PixiBB · 秀人网 · PornPics · CosplayTele · NudeCosplay |
-| 二次元美图 | Danbooru · yande.re · Gelbooru |
+| 二次元美图 | Danbooru · yande.re · Gelbooru · e621 |
 | 本子 / 漫画 | E-Hentai · 禁漫天堂 · nhentai · 绅士漫画 · 哔咔漫画 |
 | 里番 | Hanime1 · Hanime.tv · Rule34Video · Iwara · HentaiHaven |
 | JAV | MissAV · JableTV · 123AV · SupJav |
@@ -42,7 +42,7 @@ Apple 客户端登录 E-Hentai 后，可在书库的「站点收藏」里按原�
 | 小说 | 禁忌书屋 · 色文网 · CA情色小说 · 69成人小说网 · Literotica · Lush Stories · StoriesOnline |
 | 酒馆 | Chub AI · Character Tavern · RisuRealm |
 | 游戏资源 | 鲲 Galgame · GalgameX · 次元茶馆 · 睡时游戏站 |
-| 在线游戏 | itch.io · Gamcore |
+| 在线游戏 | itch.io · Gamcore · H-Flash · 2 Adult Flash Games |
 
 xHamster 和 KoreanBJ.club 录播 优先使用原生线路。遇到仅原站播放器支持的编码时，应用会打开站内播放页。网页播放不支持应用内下载。
 

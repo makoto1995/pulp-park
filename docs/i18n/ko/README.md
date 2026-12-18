@@ -1,50 +1,44 @@
 [简体中文](../../../README.md) · [繁體中文](../zh-Hant/README.md) · [日本語](../ja/README.md) · [한국어](README.md) · [English](../en/README.md) · [Español](../es/README.md) · [Русский](../ru/README.md) · [العربية](../ar/README.md)
 
-<p align="center"><img src="../../images/banner.svg" alt="HentaiPark · 18+" width="100%"></p>
+<p align="center"><img src="../../images/banner.png" alt="PulpPark · 18+" width="100%"></p>
 
-<p align="center"><strong>성인 콘텐츠를 한곳에서. 탐색, 감상, 독서와 즐겨찾기까지.</strong></p>
+<p align="center"><strong>성인 콘텐츠 통합 클라이언트. 구독, 서재, 소스 관리와 감상·독서를 한곳에서.</strong></p>
 
-<p align="center">동인지, 성인 애니메이션, JAV, 화보, 영상, 소설과 게임을 둘러보고 보던 곳에서 이어 보세요.</p>
+<p align="center">동인지, 성인 애니메이션, JAV, 화보, 영상, 소설과 게임을 Windows, Linux, Android 세 플랫폼의 통일된 인터페이스로 즐기세요.</p>
 
 <p align="center">
-  <a href="https://github.com/twobirdsfly/Hentai-Park/releases/latest"><img src="https://img.shields.io/github/v/release/twobirdsfly/Hentai-Park?label=Download&amp;color=C96442" alt="Download"></a>
+  <a href="https://github.com/makoto1995/pulp-park/releases/latest"><img src="https://img.shields.io/github/v/release/makoto1995/pulp-park?include_prereleases&amp;label=Download&amp;color=C96442" alt="Download"></a>
+  <a href="https://github.com/twobirdsfly/Hentai-Park"><img src="https://img.shields.io/badge/Inspired_by-twobirdsfly%2FHentai--Park-4B6BFB" alt="Inspired by twobirdsfly/Hentai-Park"></a>
   <img src="https://img.shields.io/badge/18%2B-Adult_content-C96442" alt="18+">
-  <img src="https://img.shields.io/badge/Android_7.0%2B-333333" alt="Android 7.0+">
+  <img src="https://img.shields.io/badge/Windows_%7C_Linux_%7C_Android-333333" alt="Windows | Linux | Android">
 </p>
 
-<p align="center"><a href="https://github.com/twobirdsfly/Hentai-Park/releases/latest">다운로드</a> · <a href="#screenshots">제품 소개</a> · <a href="#features">기능</a> · <a href="#faq">FAQ</a> · <a href="https://github.com/twobirdsfly/Hentai-Park/issues">문제 제보</a></p>
+<p align="center"><a href="https://github.com/makoto1995/pulp-park/releases">다운로드</a> · <a href="https://github.com/twobirdsfly/Hentai-Park">원본 저장소</a> · <a href="#features">기능</a> · <a href="#faq">FAQ</a> · <a href="https://github.com/makoto1995/pulp-park/issues">문제 제보</a></p>
 
-> **18+** 현지 법률이 허용하는 성인만 이용할 수 있습니다. 콘텐츠는 외부 사이트에서 제공하며 HentaiPark는 원본 콘텐츠를 호스팅하지 않습니다.
+> **Inspired by [twobirdsfly/Hentai-Park](https://github.com/twobirdsfly/Hentai-Park)**
+> 이 프로젝트는 원본 저장소 **[twobirdsfly/Hentai-Park](https://github.com/twobirdsfly/Hentai-Park)** 에서 영감을 받아 독립적으로 유지·재설계한 파생 포크입니다. 원작자와 기여자분들께 깊이 감사드리며, AGPL-3.0-only 라이선스와 제3자 고지를 온전히 유지합니다.
+
+> **18+** 현지 법률이 허용하는 성인만 이용할 수 있습니다. 콘텐츠는 외부 사이트에서 제공하며 본 클라이언트는 원본 콘텐츠를 호스팅하지 않습니다.
 
 ## 다운로드 및 플랫폼
 
-- **안정 버전**: [v0.15.6](https://github.com/twobirdsfly/Hentai-Park/releases/tag/v0.15.6)
-- **체험 버전**: [v0.17.2](https://github.com/twobirdsfly/Hentai-Park/releases/tag/v0.17.2)
+- **현재 버전**: [v1.0.0-rc1](https://github.com/makoto1995/pulp-park/releases/tag/v1.0.0-rc1)
 
-HentaiPark는 처음에 Android 휴대폰만을 위해 만들었습니다. **지금도 일상용으로 추천하는 버전은 Android 휴대폰용뿐입니다.** 화면 배치와 조작감을 실기기에서 직접 확인하고 세세하게 다듬은 버전은 휴대폰용이 유일합니다. Android 태블릿과 나머지 플랫폼은 모두 시제품을 검증하는 단계입니다.
+이 포크는 **Windows, Linux, Android**를 하나의 순수 Rust + Tauri v2 코어와 반응형 UI로 통합해 세 플랫폼 어디서나 동일한 「구독 / 서재 / 소스 / 설정」 경험을 제공합니다.
 
-- **Android 휴대폰과 태블릿**에는 Android 7.0 이상용 APK를 설치할 수 있습니다. 대부분의 기기에는 `arm64-v8a`가 맞습니다. 태블릿의 큰 화면 배치와 조작 방식은 아직 검증 중입니다.
-- **iPhone과 iPad**에서는 iOS 또는 iPadOS 15 이상에서 사용해 볼 수 있습니다. 설치하기 전에 IPA에 서명해야 합니다.
-- **Windows**는 x64와 ARM64용 설치 프로그램 및 포터블 ZIP을 제공합니다.
-- **macOS** 네이티브 앱은 개발 중이며 현재 릴리스에는 macOS 설치 파일이 없습니다.
-- **Linux** Ubuntu 26.04 x86_64에서 [네이티브 미리보기 버전을 빌드하고 설치](../../linux/DEVELOPMENT.md)할 수 있습니다. 아직 릴리스 다운로드는 없습니다.
-- **Web**은 1인용으로 [직접 호스팅](../../../clients/web/DEPLOYMENT.md)할 수 있습니다. 원격 접속에는 인스턴스 인증 정보가 필요합니다. HTTPS를 권장하며 신뢰할 수 있는 사설망에서는 HTTP로 직접 접속할 수도 있습니다. 클라이언트 간 데이터는 자동으로 동기화되지 않습니다.
+- **Windows(x64)**: WebView2 기반 단일 포터블 `.exe`(독립 사이트 로그인·게임 창 내장). 실행 파일 옆에 `portable.flag`를 두면 포터블 데이터 모드로 전환됩니다.
+- **Linux(x86_64)**: 포터블 `.AppImage`(WebKitGTK 4.1). 실행 권한만 주면 바로 사용할 수 있으며 XDG 디렉터리와 `portable.flag`를 지원합니다.
+- **Android(7.0+)**: 통합 Tauri v2 자체 서명 `.apk`(`arm64-v8a` 및 유니버설 빌드). 네이티브 전체 화면 WebView 로그인과 Cookie / `localStorage` 동기화를 지원하며, 독립된 서명과 패키지 ID(`io.pulppark.app`)를 사용해 원본 앱과 나란히 설치할 수 있습니다.
+- **Web 셀프 호스팅**: 개인용으로 [직접 호스팅](../../../clients/web/DEPLOYMENT.md)할 수 있습니다. 원격 접속에는 인스턴스 인증 정보가 필요하며 HTTPS를 권장합니다. 기기 간 자동 클라우드 동기화는 없으며 암호화 백업으로 이전할 수 있습니다.
 
-[플랫폼 및 설치 안내](PLATFORMS.md)
-
-<a id="screenshots"></a>
-
-## 제품 소개
-
-https://github.com/user-attachments/assets/d648927a-e4d6-48e8-b8c0-b77349ffd607
+[플랫폼 및 설치 안내](PLATFORMS.md) · [Web 및 Tauri 개발 가이드](../../web/DEVELOPMENT.md)
 
 ## 시작하기
 
-1. 「탐색」에서 분류와 사이트를 선택하거나 작품, 태그, 링크 또는 품번으로 검색하세요.
-2. 작품을 열어 읽거나 재생하세요. 좋아하는 작품을 「즐겨찾기」에 추가하거나 오프라인으로 다운로드하세요.
-3. 홈의 「이어 보기 → 전체」에서 이어 보고 「즐겨찾기 → 업데이트」에서 새 장을 확인하세요.
-
-필요하면 「더 보기 → 사이트」에서 로그인하고 「더 보기 → 네트워크」에서 프록시를 설정하세요.
+1. **구독(기본 홈)**: 첫 실행 시 3단계 안내 카드로 프록시·계정 설정, 인기 사이트 원클릭 구독, 원본 사이트 팔로우 일괄 가져오기를 빠르게 마칠 수 있으며, 새 글은 표지가 포함된 카드 피드와 그리드로 모아 봅니다.
+2. **소스**: 「계정 및 네트워크」 영역에서 Pixiv / E-Hentai / X / Telegram / FANBOX 등에 바로 로그인하세요. 사이트 목록은 오른쪽의 「설정」과 「탐색」 버튼으로 분리되어 있으며, 원하는 피드·필터 조합·검색 페이지 상단 버튼으로 조건 구독을 추가할 수 있습니다.
+3. **서재**: 즐겨찾기, 다운로드, 감상 기록, 선술집 캐릭터 카드를 한곳에 모아 언제든 이어 볼 수 있습니다.
+4. **설정**: 테마, 언어, 리더/플레이어 동작, 프록시, 차단 필터와 암호화 백업을 관리합니다.
 
 <a id="features"></a>
 
@@ -52,77 +46,60 @@ https://github.com/user-attachments/assets/d648927a-e4d6-48e8-b8c0-b77349ffd607
 
 | 기능 | 사용 경험 |
 | --- | --- |
-| 탐색과 검색 | 2D, 3D 및 미디어 유형 필터와 여러 사이트 검색. 링크나 품번으로 작품에 바로 이동합니다. |
+| 전체 사이트 조건 구독 | 피드+필터, 검색어+필터, 태그, 연재 작품, 원본 팔로우와 채널 업데이트 추적. 저장 전 실시간 매칭 미리보기를 제공하는 시각적 조건 빌더 포함. |
+| 풍부한 구독 피드 | 실제 표지, 소스 아이콘, 작가 요약, 소스 필터 칩, 안 읽음 필터, 「이어 보기」 바를 갖춘 피드 및 그리드 보기. |
+| 3대 플랫폼 통합 아키텍처 | Windows, Linux AppImage, Android가 동일한 Rust 코어와 반응형 UI를 공유하며 네이티브 창/전체 화면 웹 로그인 및 인증을 지원합니다. |
+| 통합 검색과 소스 허브 | 2D·3D 및 미디어 유형별 교차 검색, 링크·품번 바로 열기, 빠른 로그인 영역과 명확한 설정/탐색 버튼 제공. |
 | 읽기와 감상 | 이미지 기사와 영상, 만화 스크롤·페이지·양면 보기, 영상 회차·배속·이어 보기, 소설 책갈피·주석·읽어주기. |
-| 즐겨찾기와 업데이트 | 그룹 정리, 진행 상황 저장, 새 장 확인과 작가·채널·키워드 구독. |
-| 온라인 게임 | 설치 없이 웹 게임을 실행하고 전체 화면과 가상 키를 전환할 수 있습니다. |
-| 오프라인과 내보내기 | 만화, 영상, 음성, 소설, 게시물·기사 첨부 파일, 게임 리소스 다운로드. CBZ 가져오기·내보내기와 완료한 화보 장의 PDF 내보내기. |
-| 순위와 역검색 | 동인지, 성인 애니메이션, JAV 순위와 이미지로 작품 후보 찾기. |
-| 작품 정보 | 작품 정보 탐색·검색·필터링, 순위 작품의 원본 사이트 상세 보기와 상세·검색 사이트 선택. |
-| 원본 댓글과 채팅 | 지원 사이트의 댓글·답글·이미지를 읽고 지원 라이브 방송의 채팅을 표시합니다. |
-| 번역과 필터 | 제목, 장 이름, 소개, 태그, 댓글, 본문, 텍스트 자막과 실시간 채팅 번역. 현재 언어 사전을 우선 사용하며 태그로 콘텐츠를 숨깁니다. |
-| 개인정보와 백업 | 앱 잠금, 시크릿 탐색, 표지 흐림과 지원 플랫폼의 화면 캡처 차단. 즐겨찾기, 진행 상황, 구독과 설정 백업. |
+| 온라인 게임과 오프라인 내보내기 | 설치 없이 HTML5 및 Flash(Ruffle) 웹 게임을 플레이하고 만화·영상·음성·소설·게임 리소스를 다운로드하며 CBZ / PDF 내보내기를 지원합니다. |
+| 순위, 메타데이터와 역검색 | 동인지, 성인 애니메이션, JAV 순위와 작품 정보를 탐색하고 이미지로 후보 작품을 찾을 수 있습니다. |
+| 번역과 필터 | 제목, 태그, 소개, 본문, 자막, 댓글에 다중 엔드포인트 자동 폴백 번역을 적용하며 현재 언어 사전 우선 및 태그/작가 차단 규칙을 지원합니다. |
+| 개인정보와 암호화 백업 | 앱 잠금, 시크릿 모드, 표지 흐림, AES-256-GCM 기반 서재·구독·세션 암호화 백업 및 복원. |
 
 ## 지원 사이트 및 서비스
 
 [전체 사이트, 순위 및 이미지 역검색 서비스 보기](SITES.md)
 
-**서드파티 플러그인**은 각 작성자가 독립적으로 배포하고 관리합니다. 이 README에서 추천하는 저장소는 참고용입니다. 플러그인을 설치하거나 업데이트하기 전에 안전성을 직접 판단하세요.
+이 포크에서는 `e621`, `H-Flash`, `2AdultFlashGames` 등의 사이트 지원을 추가했으며 Pixiv 팔로우 소설/일러스트, X 팔로잉 피드·게시물 상세, Telegram 세션 동기화, Rule34Video 고화질 스트림 등 기존 소스를 지속적으로 개선하고 있습니다.
+
+**서드파티 플러그인**은 각 작성자가 독립적으로 배포하고 관리합니다. 설치나 업데이트 전에 안전성을 직접 평가하세요.
 
 <a id="faq"></a>
 
 ## 제한 사항 및 FAQ
 
-선술집은 메시지, 대화 기록, 캐릭터 설정, 페르소나와 일치하는 세계관 책 항목을 선택한 AI 서비스에 전송합니다. 요금이 발생할 수 있습니다. 시크릿 대화는 자동 저장되지 않지만 답변을 생성할 때는 이 정보가 전송됩니다. [선술집과 세계관 책](SITES.md)
+선술집은 메시지, 대화 기록, 캐릭터 설정, 페르소나 및 일치하는 세계관 책 항목을 선택한 AI 서비스로 전송하며 요금이 발생할 수 있습니다. 시크릿 대화는 자동 저장되지 않지만 응답 생성 시에는 동일한 컨텍스트가 전송됩니다. [선술집과 세계관 책](SITES.md)
 
-온라인 검색 제안은 기본적으로 꺼져 있습니다. 켜면 검색을 실행하기 전에 입력 내용이 사이트로 전송될 수 있습니다. 시크릿 모드에서는 온라인 제안을 끄고 구독, 서재 및 업데이트 자동 확인을 일시 중지합니다.
+온라인 검색 제안은 기본적으로 꺼져 있습니다. 시크릿 모드에서는 온라인 제안을 비활성화하고 구독·서재·업데이트 자동 확인을 일시 중지합니다.
 
-읽기, 재생, 댓글, 구독과 다운로드 지원은 사이트마다 다릅니다. 앱 내 표시를 확인하세요. 사이트 업데이트에 앱 업그레이드가 필요할 수 있습니다.
+읽기, 재생, 댓글, 구독과 다운로드 지원은 사이트마다 다르므로 앱 내 표시를 확인하세요.
 
-이미지 검색은 선택한 서비스에 이미지를 전송하며 기기 내 검색 기록은 암호화되지 않습니다. 수동 로그인 시 비밀번호와 Cookie가 표시되므로 화면 공유에 주의하세요.
+이미지 검색은 선택한 서비스로 이미지를 전송하며 로컬 검색 기록은 암호화되지 않습니다. 수동으로 Cookie를 붙여 넣을 때 인증 정보가 화면에 표시되므로 화면 공유 시 주의하세요.
 
 **사이트나 콘텐츠가 열리지 않나요?**
 
-네트워크를 확인하고 안내에 따라 로그인, 연령 확인 또는 사이트 인증을 완료하세요. 지역에 따라 VPN이나 프록시가 필요할 수 있으며 콘텐츠와 접근 권한은 원본 사이트에서 결정합니다.
+네트워크와 프록시 설정을 확인한 뒤 안내에 따라 로그인, 연령 확인 또는 사이트 인증을 완료하세요. 지역에 따라 VPN이나 프록시가 필요할 수 있습니다. 자동 생일 확인은 기기에서 성인 확인을 마친 경우에만 고정 날짜 1999-12-31을 사용하며 실제 생일은 읽지 않습니다.
 
-**댓글이나 채팅을 보낼 수 있나요?**
+**즐겨찾기, 구독과 진행 상황을 보관·이전하려면?**
 
-댓글, 답글, 라이브 채팅은 읽기 전용입니다. 게임 리소스 해제에 답글이 필요하면 내용을 먼저 보여 주고 확인 후에만 전송합니다.
-
-**즐겨찾기와 진행 상황을 보관하려면?**
-
-「더 보기 → 백업」에서 .parkbak을 내보내거나 복원하세요. 복원은 데이터를 병합하며 다운로드 파일은 포함하지 않습니다. Cookie 등 사이트 로그인·확인 상태는 선택적으로 포함하여 다른 기기에서도 사용할 수 있습니다. 만료되거나 기기에 연결된 세션은 다시 확인해야 할 수 있습니다. 사이트 계정이나 쿠키가 포함된 백업은 반드시 암호화해야 합니다.
-
-수동 백업은 기본적으로 비밀번호로 암호화합니다. 인증 정보가 없을 때만 암호화하지 않는 옵션을 선택할 수 있습니다. 이 경우에도 캐릭터와 대화 기록이 포함될 수 있습니다. 자동 백업은 로컬 키로 암호화합니다. 업그레이드해도 기존 평문 파일은 암호화되지 않으니 안전하게 보관하세요.
-
-Web 백업에는 기본적으로 모델 연결 설정과 매개변수가 포함됩니다. 모델 API 키를 내보내려면 명시적으로 선택하고 암호화해야 합니다. 네이티브 앱의 서재 백업에는 모델 키가 포함되지 않습니다.
-
-온라인 게임 저장은 .parkbak에 포함되지 않습니다. 게임 내 별도 가져오기·내보내기는 localStorage만 지원하며 IndexedDB는 포함하지 않고 파일은 암호화되지 않습니다.
+「설정 → 백업」에서 백업 파일을 내보내거나 복원할 수 있습니다. 사이트 계정이나 Cookie가 포함된 백업은 반드시 암호화해야 합니다.
 
 **문제를 제보하려면?**
 
-Issues에 앱 버전, 사이트와 재현 단계를 알려 주세요. 계정, Cookie, Token, 백업과 전체 서명 URL은 숨겨 주세요.
+[Issues](https://github.com/makoto1995/pulp-park/issues)에 앱 버전, 플랫폼, 사이트 이름과 재현 단계를 남겨 주세요. 실제 계정, Cookie, Token, 백업 파일이나 서명 URL 전체는 첨부하지 마세요.
 
 [로그 안내](DIAGNOSTICS.md)
 
-## Star History
+## 감사 및 기원 (Inspired by)
 
-<a href="https://www.star-history.com/#twobirdsfly/Hentai-Park&amp;Date">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=twobirdsfly/Hentai-Park&amp;type=Date&amp;theme=dark">
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=twobirdsfly/Hentai-Park&amp;type=Date">
-    <img alt="날짜별 Star 수" src="https://api.star-history.com/svg?repos=twobirdsfly/Hentai-Park&amp;type=Date">
-  </picture>
-</a>
+이 저장소는 **[twobirdsfly/Hentai-Park](https://github.com/twobirdsfly/Hentai-Park)** 에서 영감을 받아 포크·발전시킨 프로젝트입니다. 원본 프로젝트의 탄탄한 Rust 소스 런타임과 플러그인 생태계를 기반으로 다음 방향에 집중하고 있습니다.
 
-## 여담
+- Windows, Linux AppImage, Android 3개 플랫폼을 단일 순수 Rust + Tauri v2 경험으로 통합
+- 일상적인 새 글 추적에 맞춘 「구독 / 서재 / 소스 / 설정」 워크플로우와 전 사이트 공통 조건 구독 재설계
+- 사이트 로그인, 재생, 번역 안정성 및 크로스 플랫폼 사용성 지속 개선
 
-처음엔 친구가 원하는 걸 찾기가 너무 번거롭다고 푸념한 게 계기였어요. 친구한테 작은 장난감 하나 만들어 주려던 건데 이렇게 많은 분이 관심을 가질 줄은 몰랐어요.
-
-Android 버전은 사실 2주쯤 지나니 거의 완성됐어요. 이어서 다른 플랫폼에도 맞춰 볼 생각이었는데, Claude는 제 계정을 막고, Gemini는 툭하면 인증을 요구하고, GPT는 언제든 갑자기 답이 엉뚱해지곤 해서 업데이트가 꽤 늦어졌습니다. 지금은 Android 버전부터 써 보시는 걸 추천해요.
-
-쓰다가 문제가 생기면 [이슈](https://github.com/twobirdsfly/Hentai-Park/issues)로 알려 주세요. 프로젝트 개선을 위한 [PR](https://github.com/twobirdsfly/Hentai-Park/pulls)도 환영합니다.
+원본 네이티브 클라이언트를 선호하거나 업스트림 최신 소식을 확인하고 싶다면 원본 저장소를 방문해 주세요: 👉 **[https://github.com/twobirdsfly/Hentai-Park](https://github.com/twobirdsfly/Hentai-Park)**
 
 ---
 
-[AGPL-3.0 · 라이선스](../../../LICENSE) · [제3자 고지](../../licenses/README.md) · [플랫폼](PLATFORMS.md)
+[AGPL-3.0 · 라이선스](../../../LICENSE) · [제3자 고지](../../licenses/README.md) · [플랫폼](PLATFORMS.md) · [원본 저장소](https://github.com/twobirdsfly/Hentai-Park)

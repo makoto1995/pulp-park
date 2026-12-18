@@ -29,7 +29,7 @@ Apple 기기에서 E-Hentai에 로그인하고 서재의 사이트 즐겨찾기�
 | 음성·ASMR | Hentai ASMR · ASMRHoney · Literotica Audio · ASMR Gay · ASMR Moon · EroASMR · JASMR |
 | 가십 | 매일대회 · 헤이랴오 · 51CG |
 | 화보 | PixiBB · 슈런 · PornPics · CosplayTele · NudeCosplay |
-| 일러스트 | Danbooru · yande.re · Gelbooru |
+| 일러스트 | Danbooru · yande.re · Gelbooru · e621 |
 | 동인지 / 만화 | E-Hentai · 禁漫天堂 · nhentai · 绅士漫画 · 哔咔漫画 |
 | 성인 애니메이션 | Hanime1 · Hanime.tv · Rule34Video · Iwara · HentaiHaven |
 | JAV | MissAV · JableTV · 123AV · SupJav |
@@ -42,7 +42,7 @@ Apple 기기에서 E-Hentai에 로그인하고 서재의 사이트 즐겨찾기�
 | 소설 | Cool18 · Book18 · Canovel · 69story · Literotica · Lush Stories · StoriesOnline |
 | 선술집 | Chub AI · Character Tavern · RisuRealm |
 | 게임 자료 | KUN Galgame · GalgameX · 次元茶馆 · Shuishi 게임 |
-| 온라인 게임 | itch.io · Gamcore |
+| 온라인 게임 | itch.io · Gamcore · H-Flash · 2 Adult Flash Games |
 
 xHamster와 KoreanBJ.club 녹화 영상은 기본 플레이어를 우선 사용합니다. 사이트 전용 형식은 웹 재생 페이지에서 열립니다. 웹 재생 시 앱 내 다운로드는 지원되지 않습니다.
 

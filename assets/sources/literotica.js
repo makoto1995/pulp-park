@@ -22,7 +22,7 @@
   }
   async function doc(source, url) {
     safe(url);
-    const r = source.http.ensureOk(await source.http.get(url, {document: true}));
+    const r = source.http.ensureOk(await source.http.get(url));
     safe(r.url || url);
     return Park.html.parse(r.body);
   }
@@ -165,19 +165,19 @@
     },
     key: 'literotica',
     name: 'Literotica',
-    version: '0.0.13', minAppVersion: '0.9.2',
+    version: '0.0.14', minAppVersion: '0.9.2',
     type: 'novel',
     category: 'novel',
     language: 'en',
     color: '#AE3942',
     homepage: HOME + '/stories',
-    domains: ['www.literotica.com', 'search.literotica.com'],
+    domains: ['literotica.com'],
     description: '英文小说与系列故事，支持排行、搜索和完整正文分页',
     network: { mode: 'auto', vpnHint: true },
     linkPatterns: ['literotica\\.com/s/([a-z0-9-]+)'],
     idPattern: '^[a-z0-9][a-z0-9-]+$',
-    defaultFeed: 'rank',
-    feeds: [{ key: 'rank', label: '排行' }, {key: 'categories', label: '分类', options: [{key: 'category', label: '分类', type: 'select', default: '', dynamic: true, values: []}]}],
+    defaultFeed: 'recent',
+    feeds: [{ key: 'recent', label: '最新' }, { key: 'rank', label: '排行' }, {key: 'categories', label: '分类', options: [{key: 'category', label: '分类', type: 'select', default: '', dynamic: true, values: []}]}],
     async filterOptions(req) {
       if (req.scope !== 'feed' || req.feed !== 'categories' || req.filter !== 'category') return [];
       const d = await doc(this, HOME + '/stories'), options = [{value: '', label: '全部'}], seen = new Set();
@@ -217,6 +217,9 @@
       return {items, page, total: data.meta.submissions_count, hasNext: page * 35 < data.meta.submissions_count};
     },
     async feed(key, req) {
+      if (key === 'recent') {
+        return this.categoryList(req, '');
+      }
       if (key === 'categories') {
         const category = String(req.options?.category || '');
         if (category && (!/^[a-z0-9-]{1,80}$/.test(category) || /audio|poetry|non-english|adult-how-to|reviews-and-essays/.test(category))) throw Park.error('CONFIG', '分类无效');
@@ -254,8 +257,37 @@
     },
     async detail(value) {
       const id = idValue(value),
-        url = HOME + '/s/' + id,
-        d = await doc(this, url),
+        url = HOME + '/s/' + id;
+      try {
+        const res = await this.http.get(API + '/stories/' + encodeURIComponent(id));
+        if (res.status === 404) throw Park.error('NOT_FOUND', '小说不存在');
+        if (res.ok) {
+          const data = res.json();
+          const sub = data?.submission;
+          if (sub && sub.title) {
+            const author = String(sub.authorname || sub.author?.username || '').trim();
+            const tags = (Array.isArray(sub.tags) ? sub.tags : [])
+              .filter(t => typeof t?.tag === 'string' && !t.is_banned)
+              .map(t => ({ name: t.tag, keyword: t.tag }));
+            return {
+              id,
+              title: String(sub.title),
+              cover: '',
+              url,
+              mediaKind: 'novel',
+              language: 'en',
+              chapters: null,
+              authors: author ? [author] : [],
+              description: String(sub.description || '').trim(),
+              ...(sub.date_approve ? { uploaded: String(sub.date_approve) } : {}),
+              tags: tags.length ? [{ namespace: 'tag', label: '标签', tags }] : [],
+            };
+          }
+        }
+      } catch (err) {
+        if (err?.code === 'NOT_FOUND') throw err;
+      }
+      const d = await doc(this, url),
         title = Park.html.text(d.querySelector('h1')),
         author = Park.html.text(
           d.querySelector('a[rel="author"],a[href*="/authors/"]'),
@@ -286,6 +318,34 @@
       const id = idValue(value);
       if (chapterId && chapterId !== '_' && idValue(chapterId) !== id)
         throw Park.error('NOT_FOUND', '章节编号无效');
+      const splitParagraphs = (raw) =>
+        String(raw || '')
+          .replace(/\r\n?/g, '\n')
+          .split(/\n{2,}|\n/)
+          .map(s => s.trim())
+          .filter(Boolean);
+      try {
+        const firstRes = await this.http.get(API + '/stories/' + encodeURIComponent(id), {
+          params: { params: JSON.stringify({ contentPage: 1 }) },
+        });
+        if (firstRes.status === 404) throw Park.error('NOT_FOUND', '小说不存在');
+        if (firstRes.ok) {
+          const first = firstRes.json();
+          const totalPages = Math.min(100, Math.max(1, Number(first?.meta?.pages_count) || 1));
+          const apiParagraphs = [...splitParagraphs(first?.pageText)];
+          for (let p = 2; p <= totalPages; p++) {
+            const pr = await this.http.get(API + '/stories/' + encodeURIComponent(id), {
+              params: { params: JSON.stringify({ contentPage: p }) },
+            });
+            if (!pr.ok) break;
+            const pd = pr.json();
+            apiParagraphs.push(...splitParagraphs(pd?.pageText));
+          }
+          if (apiParagraphs.length) return { paragraphs: apiParagraphs };
+        }
+      } catch (err) {
+        if (err?.code === 'NOT_FOUND') throw err;
+      }
       const url = HOME + '/s/' + id,
         paragraphs = [];
       let pageUrl = url;

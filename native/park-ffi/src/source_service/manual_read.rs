@@ -39,7 +39,6 @@ impl BrowseResult {
                     content: None,
                     confirmation: Some(Arc::new(ManualRead {
                         page,
-                        confirmation: manifest["network"]["confirmation"].clone(),
                         source: source.to_owned(),
                         digest,
                         method,
@@ -87,10 +86,7 @@ impl SourceService {
                 .lock()
                 .map_err(|_| SourceFailure::Storage)? = Some(PlaybackConfirmation {
                 url: page.to_string(),
-                session: Arc::new(SiteDocumentSession::verification(
-                    window,
-                    &manifest["network"]["confirmation"],
-                )),
+                session: Arc::new(SiteDocumentSession(window)),
             });
         }
         result
@@ -119,10 +115,7 @@ impl SourceService {
             .manual_read_window(&source, &digest, &page, &budget)?;
         Ok(PlaybackConfirmation {
             url: page.to_string(),
-            session: Arc::new(SiteDocumentSession::verification(
-                window,
-                &manifest["network"]["confirmation"],
-            )),
+            session: Arc::new(SiteDocumentSession(window)),
         })
     }
 }
@@ -130,7 +123,6 @@ impl SourceService {
 #[derive(Object)]
 pub struct ManualRead {
     pub(super) page: Url,
-    confirmation: Value,
     pub(super) source: String,
     pub(super) digest: String,
     pub(super) method: &'static str,
@@ -142,11 +134,6 @@ pub struct ManualRead {
 
 #[uniffi::export]
 impl ManualRead {
-    /// 并发读取只在同一个站点分区和同一版脚本间合并确认提示。
-    pub fn confirmation_partition(&self) -> String {
-        format!("{}:{}", self.source, self.digest)
-    }
-
     pub fn url(&self) -> String {
         self.page.to_string()
     }
@@ -160,14 +147,13 @@ impl ManualRead {
         if !self.can_read_again() {
             return Err(SourceFailure::Cancelled);
         }
-        Ok(Arc::new(SiteDocumentSession::verification(
+        Ok(Arc::new(SiteDocumentSession(
             self.catalog.manual_read_window(
                 &self.source,
                 &self.digest,
                 &self.page,
                 &plugins::budget(&request),
             )?,
-            &self.confirmation,
         )))
     }
 

@@ -1,0 +1,513 @@
+use crate::state::{iso_now, ApiError, AppState};
+use axum::{
+    extract::{Path, Query, State},
+    http::{header, HeaderValue, StatusCode},
+    response::{
+        sse::{Event, KeepAlive, Sse},
+        IntoResponse, Response,
+    },
+    routing::{get, patch, post},
+    Json, Router,
+};
+use async_stream::stream;
+use futures_core::Stream;
+use serde_json::{json, Value};
+use std::{
+    convert::Infallible,
+    fs,
+    sync::{atomic::Ordering, Arc},
+    time::Duration,
+};
+
+pub fn router() -> Router<Arc<AppState>> {
+    Router::new()
+        .route("/health", get(health))
+        .route("/api/v1/session", get(get_session))
+        .route("/api/v1/session/login", post(session_login))
+        .route("/api/v1/session/logout", post(session_logout))
+        .route("/api/v1/session/lock", post(session_lock))
+        .route("/api/v1/session/unlock", post(session_unlock))
+        .route("/api/v1/session/app-lock-pin", post(set_app_lock_pin))
+        .route("/api/v1/session/activity", post(session_activity))
+        .route("/api/v1/settings", get(get_settings).patch(patch_settings))
+        .route("/api/v1/events", get(events_sse))
+        .route("/api/v1/categories", get(list_categories).post(create_category))
+        .route("/api/v1/categories/reorder", post(reorder_categories))
+        .route("/api/v1/categories/{id}", patch(rename_category).delete(delete_category))
+        .route("/api/v1/diagnostics", get(get_diagnostics))
+        .route(
+            "/api/v1/diagnostics/logs",
+            get(get_diagnostics_logs).delete(clear_diagnostics_logs),
+        )
+        .route("/api/v1/maintenance", get(get_maintenance))
+        .route("/api/v1/maintenance/storage", get(get_storage))
+        .route("/api/v1/maintenance/backups", get(list_auto_backups))
+        .route(
+            "/api/v1/maintenance/delete-read-downloads",
+            post(delete_read_downloads),
+        )
+        .route("/api/v1/maintenance/clear-cache", post(clear_cache))
+        .route("/api/v1/search/history/edit", post(edit_search_history))
+}
+
+async fn health(State(state): State<Arc<AppState>>) -> Json<Value> {
+    Json(json!({
+        "ok": true,
+        "requestId": state.req_id(),
+        "database": "ready",
+        "worker": "ready",
+        "runtime": "tauri-rust-native",
+    }))
+}
+
+fn session_payload(state: &AppState) -> Value {
+    json!({
+        "sessionId": state.session_id,
+        "mode": "local",
+        "authenticated": true,
+        "locked": state.locked.load(Ordering::Relaxed),
+        "hasPin": state.has_pin(),
+        "hasInstanceCredential": false,
+        "csrfToken": state.csrf_token,
+        "requestId": state.req_id(),
+    })
+}
+
+fn with_csrf_cookie(state: &AppState, body: Value) -> Response {
+    let mut res = Json(body).into_response();
+    let cookie = format!("hp_csrf={}; Path=/; SameSite=Lax", state.csrf_token);
+    if let Ok(val) = HeaderValue::from_str(&cookie) {
+        res.headers_mut().append(header::SET_COOKIE, val);
+    }
+    res
+}
+
+async fn get_session(State(state): State<Arc<AppState>>) -> Response {
+    with_csrf_cookie(&state, session_payload(&state))
+}
+
+async fn session_login(State(state): State<Arc<AppState>>) -> Response {
+    state.locked.store(false, Ordering::Relaxed);
+    with_csrf_cookie(&state, session_payload(&state))
+}
+
+async fn session_logout(State(state): State<Arc<AppState>>) -> Response {
+    with_csrf_cookie(&state, session_payload(&state))
+}
+
+async fn session_lock(State(state): State<Arc<AppState>>) -> Response {
+    if state.has_pin() {
+        state.locked.store(true, Ordering::Relaxed);
+    }
+    with_csrf_cookie(&state, session_payload(&state))
+}
+
+async fn session_unlock(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<Value>,
+) -> Result<Response, ApiError> {
+    if !state.has_pin() {
+        state.locked.store(false, Ordering::Relaxed);
+        return Ok(with_csrf_cookie(&state, session_payload(&state)));
+    }
+    let pin = body["pin"].as_str().unwrap_or("");
+    let expected = fs::read_to_string(state.pin_path()).unwrap_or_default();
+    if expected.trim() != state.pin_digest(pin) {
+        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "INVALID_PIN"));
+    }
+    state.locked.store(false, Ordering::Relaxed);
+    Ok(with_csrf_cookie(&state, session_payload(&state)))
+}
+
+async fn set_app_lock_pin(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    if state.has_pin() {
+        let current = body["currentPin"].as_str().unwrap_or("");
+        let expected = fs::read_to_string(state.pin_path()).unwrap_or_default();
+        if expected.trim() != state.pin_digest(current) {
+            return Err(ApiError::new(StatusCode::UNAUTHORIZED, "INVALID_PIN"));
+        }
+    }
+    match body.get("pin").and_then(Value::as_str) {
+        Some(pin) if !pin.is_empty() => {
+            fs::write(state.pin_path(), state.pin_digest(pin))
+                .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "STORAGE"))?;
+            Ok(Json(json!({ "configured": true, "requestId": state.req_id() })))
+        }
+        _ => {
+            let _ = fs::remove_file(state.pin_path());
+            state.locked.store(false, Ordering::Relaxed);
+            Ok(Json(json!({ "configured": false, "requestId": state.req_id() })))
+        }
+    }
+}
+
+async fn session_activity(State(state): State<Arc<AppState>>) -> Json<Value> {
+    Json(json!({ "ok": true, "requestId": state.req_id() }))
+}
+
+async fn get_settings(State(state): State<Arc<AppState>>) -> Json<Value> {
+    let settings = state
+        .settings
+        .read()
+        .map(|g| g.clone())
+        .unwrap_or_else(|_| json!({}));
+    let version = state.settings_version.load(Ordering::Relaxed);
+    Json(json!({
+        "settings": settings,
+        "version": version,
+        "requestId": state.req_id(),
+    }))
+}
+
+async fn patch_settings(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    let incoming = body.get("settings").unwrap_or(&body);
+    let Some(patch_obj) = incoming.as_object() else {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"));
+    };
+    let mut next = state
+        .settings
+        .read()
+        .map(|g| g.clone())
+        .unwrap_or_else(|_| json!({}));
+    if let Some(obj) = next.as_object_mut() {
+        for (k, v) in patch_obj {
+            if k == "requestKey" || k == "version" {
+                continue;
+            }
+            obj.insert(k.clone(), v.clone());
+            if k == "ageConfirmed" {
+                obj.insert("adultConfirmed".into(), v.clone());
+            } else if k == "adultConfirmed" {
+                obj.insert("ageConfirmed".into(), v.clone());
+            }
+        }
+    }
+    let version = state
+        .persist_settings(&next)
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "STORAGE"))?;
+    let _ = state
+        .store
+        .save_preference("settings".into(), next.to_string());
+    state.emit_event("account.updated", json!({ "settings": true }));
+    Ok(Json(json!({
+        "settings": next,
+        "version": version,
+        "requestId": state.req_id(),
+    })))
+}
+
+async fn events_sse(
+    State(state): State<Arc<AppState>>,
+) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
+    let mut rx = state.events_tx.subscribe();
+    let s = stream! {
+        yield Ok::<Event, Infallible>(
+            Event::default()
+                .event("ready")
+                .data(json!({ "at": iso_now() }).to_string()),
+        );
+        loop {
+            match rx.recv().await {
+                Ok(val) => {
+                    let etype = val["eventType"]
+                        .as_str()
+                        .unwrap_or("sync.required")
+                        .to_string();
+                    let id = val["eventId"].as_str().unwrap_or("").to_string();
+                    yield Ok(Event::default().id(id).event(etype).data(val.to_string()));
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                    yield Ok(Event::default().event("sync.required").data("{}"));
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    };
+    Sse::new(s).keep_alive(
+        KeepAlive::new()
+            .interval(Duration::from_secs(20))
+            .text("ping"),
+    )
+}
+
+async fn list_categories(State(state): State<Arc<AppState>>) -> Result<Json<Value>, ApiError> {
+    let store = state.store.clone();
+    let rows = tokio::task::spawn_blocking(move || store.library_categories(None, None))
+        .await
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    let items: Vec<Value> = rows
+        .into_iter()
+        .enumerate()
+        .map(|(idx, c)| {
+            json!({
+                "id": c.id.to_string(),
+                "name": c.name,
+                "count": c.count,
+                "sort": idx,
+            })
+        })
+        .collect();
+    Ok(Json(json!({
+        "items": items,
+        "requestId": state.req_id(),
+    })))
+}
+
+async fn create_category(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    let name = body["name"].as_str().unwrap_or("").trim().to_string();
+    if name.is_empty() {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"));
+    }
+    let store = state.store.clone();
+    let name_clone = name.clone();
+    let created = tokio::task::spawn_blocking(move || -> Result<Value, ApiError> {
+        store.name_category(None, name_clone.clone())?;
+        let cats = store.library_categories(None, None)?;
+        let found = cats
+            .into_iter()
+            .rev()
+            .find(|c| c.name == name_clone)
+            .map(|c| json!({ "id": c.id.to_string(), "name": c.name, "count": c.count }))
+            .unwrap_or_else(|| json!({ "id": "0", "name": name_clone, "count": 0 }));
+        Ok(found)
+    })
+    .await
+    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    state.emit_event("category.updated", created.clone());
+    Ok(Json(created))
+}
+
+async fn rename_category(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    let cid: i64 = id
+        .parse()
+        .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"))?;
+    let name = body["name"].as_str().unwrap_or("").trim().to_string();
+    if name.is_empty() {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"));
+    }
+    let store = state.store.clone();
+    let name_clone = name.clone();
+    tokio::task::spawn_blocking(move || store.name_category(Some(cid), name_clone))
+        .await
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    state.emit_event("category.updated", json!({ "id": id, "name": name }));
+    Ok(Json(json!({ "id": id, "name": name, "requestId": state.req_id() })))
+}
+
+async fn delete_category(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let cid: i64 = id
+        .parse()
+        .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"))?;
+    let store = state.store.clone();
+    tokio::task::spawn_blocking(move || store.remove_category(cid))
+        .await
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    state.emit_event("category.updated", json!({ "id": id, "deleted": true }));
+    Ok(Json(json!({ "deleted": true, "requestId": state.req_id() })))
+}
+
+async fn reorder_categories(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    let ids: Vec<i64> = body["ids"]
+        .as_array()
+        .or_else(|| body["ordered"].as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_i64().or_else(|| v.as_str()?.parse().ok()))
+                .collect()
+        })
+        .unwrap_or_default();
+    let store = state.store.clone();
+    tokio::task::spawn_blocking(move || store.reorder_categories(ids))
+        .await
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    Ok(Json(json!({ "ok": true, "requestId": state.req_id() })))
+}
+
+async fn get_diagnostics(State(state): State<Arc<AppState>>) -> Json<Value> {
+    let service = state.service.clone();
+    let source_count = tokio::task::spawn_blocking(move || {
+        service
+            .plugin_registry(park_ffi::Request::new())
+            .ok()
+            .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+            .and_then(|v| v["sources"].as_array().map(|a| a.len()))
+            .unwrap_or(0)
+    })
+    .await
+    .unwrap_or(0);
+    Json(json!({
+        "api": { "status": "ok" },
+        "database": { "status": "ok", "engine": "park-storage-sqlite" },
+        "worker": "ready",
+        "sources": { "count": source_count },
+        "downloads": { "pending": 0 },
+        "runtime": {
+            "mode": "tauri-native-rust",
+            "proxy": if state.proxy.is_empty() { "direct" } else { "configured" },
+        },
+        "sensitiveFieldsRedacted": true,
+        "requestId": state.req_id(),
+    }))
+}
+
+async fn get_diagnostics_logs(
+    State(state): State<Arc<AppState>>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+) -> Json<Value> {
+    let limit: usize = q
+        .get("limit")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(200)
+        .clamp(1, 500);
+    let items: Vec<Value> = state
+        .logs
+        .lock()
+        .map(|guard| {
+            guard
+                .iter()
+                .rev()
+                .take(limit)
+                .map(|e| {
+                    json!({
+                        "at": e.at,
+                        "level": e.level,
+                        "event": e.event,
+                        "source": e.source,
+                        "code": e.code,
+                        "status": e.status,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Json(json!({
+        "items": items,
+        "sensitiveFieldsRedacted": true,
+        "requestId": state.req_id(),
+    }))
+}
+
+async fn clear_diagnostics_logs(State(state): State<Arc<AppState>>) -> Json<Value> {
+    if let Ok(mut guard) = state.logs.lock() {
+        guard.clear();
+    }
+    Json(json!({ "cleared": true, "requestId": state.req_id() }))
+}
+
+async fn get_maintenance(State(state): State<Arc<AppState>>) -> Json<Value> {
+    Json(json!({
+        "backup": Value::Null,
+        "library": Value::Null,
+        "sources": Value::Null,
+        "requestId": state.req_id(),
+    }))
+}
+
+async fn get_storage(State(state): State<Arc<AppState>>) -> Result<Json<Value>, ApiError> {
+    let store = state.store.clone();
+    let cache = state.cache_dir.to_string_lossy().into_owned();
+    let backups = state
+        .support_dir
+        .join("automatic-backups")
+        .to_string_lossy()
+        .into_owned();
+    let usage = tokio::task::spawn_blocking(move || store.storage_usage(cache, backups))
+        .await
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    let dl_bytes: u64 = usage.downloads.values().sum();
+    let backup_count = fs::read_dir(state.support_dir.join("automatic-backups"))
+        .map(|it| it.count())
+        .unwrap_or(0);
+    Ok(Json(json!({
+        "databaseBytes": usage.database,
+        "downloadBytes": dl_bytes,
+        "mediaCacheBytes": usage.media_cache + usage.home_cache,
+        "backupBytes": usage.backups,
+        "backupCount": backup_count,
+        "requestId": state.req_id(),
+    })))
+}
+
+async fn list_auto_backups(State(state): State<Arc<AppState>>) -> Json<Value> {
+    let dir = state.support_dir.join("automatic-backups");
+    let mut items: Vec<String> = fs::read_dir(dir)
+        .ok()
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.ok())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .collect();
+    items.sort();
+    items.reverse();
+    Json(json!({ "items": items, "requestId": state.req_id() }))
+}
+
+async fn delete_read_downloads(State(state): State<Arc<AppState>>) -> Result<Json<Value>, ApiError> {
+    let store = state.store.clone();
+    let count = tokio::task::spawn_blocking(move || store.delete_read_downloads())
+        .await
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    Ok(Json(json!({ "count": count, "requestId": state.req_id() })))
+}
+
+async fn clear_cache(State(state): State<Arc<AppState>>) -> Result<Json<Value>, ApiError> {
+    let store = state.store.clone();
+    let cache = state.cache_dir.to_string_lossy().into_owned();
+    tokio::task::spawn_blocking(move || {
+        let _ = store.clear_storage_cache(cache.clone(), true);
+        let _ = store.clear_storage_cache(cache, false);
+    })
+    .await
+    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))?;
+    Ok(Json(json!({ "cleared": true, "requestId": state.req_id() })))
+}
+
+async fn edit_search_history(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<Value>,
+) -> Json<Value> {
+    let action = body["action"].as_str().unwrap_or("");
+    let keyword = body["keyword"].as_str().unwrap_or("").trim().to_string();
+    let scope: Vec<String> = body["scope"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    let store = state.store.clone();
+    let edit = match action {
+        "add" | "remember" if !keyword.is_empty() => {
+            Some(park_ffi::KeywordHistoryEdit::Remember { term: keyword })
+        }
+        "remove" if !keyword.is_empty() => {
+            Some(park_ffi::KeywordHistoryEdit::Remove { term: keyword })
+        }
+        "clear" => Some(park_ffi::KeywordHistoryEdit::Clear),
+        _ => None,
+    };
+    if let Some(op) = edit {
+        let _ = tokio::task::spawn_blocking(move || store.keyword_history(scope, op)).await;
+    }
+    Json(json!({ "ok": true, "requestId": state.req_id() }))
+}

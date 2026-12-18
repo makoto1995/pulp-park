@@ -19,6 +19,7 @@ import {LiveChats,registerLiveChatRoutes} from './live-chat.js';
 import {isWorkBlocked,parseBlockRule} from '@hentai-park/domain-model';
 import {registerTranslationRoutes} from './translation-routes.js';
 import {registerContentRoutes} from './content-routes.js';
+import {registerSourceIconRoute} from './source-icons.js';
 import {registerSpecialRoutes} from './special-content.js';
 import {SourcePackages} from './source-packages.js';
 import {registerSourceManagementRoutes} from './source-management.js';
@@ -301,8 +302,13 @@ export function buildApp(db = new AppDatabase(), media = new MediaProxy(), optio
     app.addHook('onRequest', async (request, reply) => { const controller = new AbortController(); cancellations.set(request,controller); request.raw.once('aborted', () => controller.abort()); reply.raw.once('close',()=>controller.abort()); });
     const signal = (request: FastifyRequest) => cancellations.get(request)?.signal;
     if (options.sourceOperations) {
+      const interactiveWindow =
+        sessions.mode === 'local' &&
+        process.env.WEB_HEADLESS_LOGIN !== 'true' &&
+        (process.platform === 'win32' || process.platform === 'darwin' || Boolean(process.env.DISPLAY || process.env.WAYLAND_DISPLAY));
       logins = new SourceLogins(options.sourceOperations.host, undefined, {
         executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH,
+        interactiveWindow,
         adultConfirmed: () => readSetting('ageConfirmed') === true,
         onChanged: async (source, phase, verification) => {
           media.revokeSource(source);
@@ -318,7 +324,7 @@ export function buildApp(db = new AppDatabase(), media = new MediaProxy(), optio
       registerSourceLoginRoutes(app, logins, { sessionId: request => sessions.id(request),
         restorePrivate: source => catalog?.restorePrivate(source) ?? Promise.resolve() });
     }
-    if(catalog){chats=new LiveChats(catalog);registerLiveChatRoutes(app,chats,{sessionId:request=>sessions.id(request),valid:request=>sessions.valid(request)});registerContentRoutes(app,catalog,{sessionId:request=>sessions.id(request),signal,media,isBlocked});special=registerSpecialRoutes(app,catalog,db.db,{daemon,sessionId:request=>sessions.id(request),signal,dataDirectory,allowLoopbackAi:sessions.mode==='local'||process.env.WEB_ALLOW_LOCAL_AI==='true'});}
+    if(catalog){chats=new LiveChats(catalog);registerLiveChatRoutes(app,chats,{sessionId:request=>sessions.id(request),valid:request=>sessions.valid(request)});registerContentRoutes(app,catalog,{sessionId:request=>sessions.id(request),signal,media,isBlocked});registerSourceIconRoute(app,catalog,{dataDirectory,signal});special=registerSpecialRoutes(app,catalog,db.db,{daemon,sessionId:request=>sessions.id(request),signal,dataDirectory,allowLoopbackAi:sessions.mode==='local'||process.env.WEB_ALLOW_LOCAL_AI==='true'});}
     const pendingWrites = new Map<string,Promise<unknown>>();
     const sourceWrite = async (request:FastifyRequest,reply:FastifyReply,operation:string,body:Row,source:string,action:()=>Promise<Row>) => {
       const key=requestKey(request,body);const pendingKey=JSON.stringify([operation,key]);const fingerprint=createHash('sha256').update(canonicalJson({source,body})).digest('hex');
@@ -334,8 +340,8 @@ export function buildApp(db = new AppDatabase(), media = new MediaProxy(), optio
     }>();
     app.addHook('onRequest', async (request, reply) => {
         reply.header('x-request-id', request.id);
-        const urlPath = request.routeOptions.url;
-        if(urlPath?.startsWith('/api/')) {
+        if(request.url.startsWith('/api/')) {
+          const urlPath=request.url.split('?')[0]!;
           const isFrame=/^\/api\/v1\/(?:game-sessions\/[^/]+\/(?:frame|audio)|web-player\/[^/]+\/(?:frames|audio)|source-logins\/[^/]+\/frames)$/.test(urlPath);
           if(!isFrame){
             const login=urlPath==='/api/v1/session/login'||urlPath==='/api/v1/session/unlock';
@@ -362,17 +368,18 @@ export function buildApp(db = new AppDatabase(), media = new MediaProxy(), optio
     });
     app.setErrorHandler((error:Error&{failedSources?:Row[];statusCode?:number;code?:string;publicError?:boolean;retryable?:boolean;causeCategory?:string;details?:unknown},request,reply)=>{
       const publicInfo=error as {statusCode?:number;retryable?:boolean;causeCategory?:string;details?:unknown};const sqliteConflict=/UNIQUE constraint failed|constraint failed/i.test(error.message),mapped=toPluginError(error),host=error instanceof HostError;
-      const known=error instanceof HttpError||error.publicError===true||host;
+      const browserUnavailable=error.name==='BrowserWorkerError'&&error.code==='ENVIRONMENT';
+      const known=error instanceof HttpError||error.publicError===true||host||browserUnavailable;
       const lowLevel=!known&&['NETWORK','TIMEOUT','CANCELLED'].includes(mapped.code);
       const hostStatus:Record<string,number>={NETWORK:502,HTTP:502,AUTH:401,LOGIN_REQUIRED:401,VERIFICATION_REQUIRED:409,UNSUPPORTED:422,PARSE:502,TIMEOUT:504,CANCELLED:499,RATE_LIMITED:429,INCOMPATIBLE:422,INVALID_MANIFEST:422,CLOUDFLARE:409,BLOCKED:403,CONFIG:409,NOT_FOUND:404};
-      const status=error instanceof HttpError?error.statusCode:sqliteConflict?409:host?hostStatus[error.code]??502:lowLevel?hostStatus[mapped.code]:publicInfo.statusCode??500;
+      const status=error instanceof HttpError?error.statusCode:browserUnavailable?503:sqliteConflict?409:host?hostStatus[error.code]??502:lowLevel?hostStatus[mapped.code]:publicInfo.statusCode??500;
       const codes:Record<number,string>={400:'BAD_REQUEST',413:'BAD_REQUEST',414:'BAD_REQUEST',415:'BAD_REQUEST',401:'AUTH',403:'BLOCKED',404:'NOT_FOUND',409:'CONFLICT',423:'APP_LOCKED',429:'RATE_LIMITED',499:'CANCELLED',502:'NETWORK',503:'SOURCE_HOST_UNAVAILABLE'};
       const search = request.routeOptions.url === '/api/v1/search';
       if (search) {
         codes[502] = 'HTTP';
         codes[408] = codes[504] = 'TIMEOUT';
       }
-      const code=lowLevel?mapped.code:known?error.code??codes[status]??'INTERNAL_ERROR':sqliteConflict?'CONFLICT':codes[status]??'INTERNAL_ERROR';
+      const code=browserUnavailable?'BROWSER_UNAVAILABLE':lowLevel?mapped.code:known?error.code??codes[status]??'INTERNAL_ERROR':sqliteConflict?'CONFLICT':codes[status]??'INTERNAL_ERROR';
       let details=lowLevel||host&&['NETWORK','TIMEOUT','CANCELLED'].includes(mapped.code)?mapped.details:error.details;
       // 只给前台公开读取签发验证入口。普通确认、写操作及后台任务不接收验证地址。
       const route = request.routeOptions.url;
@@ -387,8 +394,9 @@ export function buildApp(db = new AppDatabase(), media = new MediaProxy(), optio
       if(status>=500||host&&code!=='CANCELLED'){
         const p=request.params as Record<string,unknown>|undefined;
         const isUpstream=host||lowLevel||publicInfo.causeCategory==='source'||publicInfo.causeCategory==='network';
-        // 聚合分组请求通过正文指定站点。只允许已注册的单站键进入日志，不记录搜索词和筛选条件。
-        const candidate = search ? (request.body as Row | undefined)?.source : p?.source ?? p?.key;
+        // 聚合分组请求通过正文指定站点，目录/发现接口通过查询参数指定站点。只允许已注册的单站键进入日志，不记录搜索词和筛选条件。
+        const q = request.query as Record<string, unknown> | undefined;
+        const candidate = search ? (request.body as Row | undefined)?.source : p?.source ?? p?.key ?? q?.source;
         let source: string | undefined;
         if (isSourceKey(candidate)) {
           try { if (db.db.prepare('SELECT 1 FROM source_registry WHERE source=?').get(candidate)) source = candidate; }

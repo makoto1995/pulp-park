@@ -50,7 +50,8 @@
     homepage: HOME + '/c/audio-sex-stories', domains: ['literotica.com'],
     network: {mode: 'auto', vpnHint: true},
     media: {mode: 'native', scope: 'session', origin: HOME},
-    browseLayout: 'list', defaultFeed: 'rank', feeds: [
+    browseLayout: 'list', defaultFeed: 'recent', feeds: [
+      {key: 'recent', label: '最新'},
       {key: 'rank', label: '排行', options: [
         {key: 'sort', label: '排序', default: 'top-rated', values: [
           {value: 'top-rated', label: '评分最高'}, {value: 'most-read', label: '播放最多'},
@@ -60,7 +61,6 @@
           {value: 'month', label: '本月'}, {value: 'year', label: '近一年'},
         ]},
       ]},
-      {key: 'recent', label: '最新'},
     ],
     searchFilters,
     validId(value) {
@@ -85,7 +85,7 @@
     },
     async page(url, params = {}) {
       const target = this.safePage(url);
-      const result = await this.http.get(target.href, {params, document: true});
+      const result = await this.http.get(target.href, {params});
       if (result.status === 404) throw Park.error('NOT_FOUND', '内容不存在或已被删除');
       if (!result.ok) throw Park.error('HTTP', 'HTTP {status}', {status: result.status, params: {status: result.status}});
       this.safePage(result.url || target.href);
@@ -191,7 +191,32 @@
       return {id, title, author, audio: this.safeAudio(audio), description: doc.querySelector('meta[name="description"]')?.getAttribute('content') || ''};
     },
     async detail(id) {
-      const work = await this.work(id);
+      const safeId = this.validId(id);
+      try {
+        const res = await this.http.get(API + '/stories/' + safeId);
+        if (res.status === 404) throw Park.error('NOT_FOUND', '内容不存在或已被删除');
+        if (res.ok) {
+          const data = res.json();
+          const sub = data?.submission;
+          if (sub && sub.title) {
+            const author = String(sub.authorname || sub.author?.username || '').trim();
+            const desc = String(sub.description || data.pageText || '').trim();
+            const tags = Array.isArray(sub.tags)
+              ? sub.tags.map(t => String(t?.tag || '').trim()).filter(Boolean).map(name => ({name, keyword: name}))
+              : [];
+            return {
+              id: safeId, title: String(sub.title), cover: '', url: HOME + '/s/' + safeId,
+              description: desc, mediaKind: 'voice', language: 'en', voiceMediaForm: 'audioOnly',
+              ...(author ? {authors: [author]} : {}),
+              ...(sub.date_approve ? {uploaded: String(sub.date_approve)} : {}),
+              ...(tags.length ? {tags: [{namespace: 'tag', label: '标签', tags}]} : {}),
+            };
+          }
+        }
+      } catch (err) {
+        if (err?.code === 'NOT_FOUND') throw err;
+      }
+      const work = await this.work(safeId);
       return {id: work.id, title: work.title, cover: '', url: HOME + '/s/' + work.id,
         description: work.description, mediaKind: 'voice', language: 'en', voiceMediaForm: 'audioOnly',
         ...(work.author ? {authors: [work.author]} : {})};
