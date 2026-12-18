@@ -10,6 +10,7 @@ import { LanguageTools } from './language-tools.js';
 import { MaintenanceStatus } from './maintenance-status.js';
 import { resolveThemePreference, setThemeMode } from './native.js';
 import { PageHeader, StateView, errorMessage, useAsync } from './page-ui.js';
+import { exportDiagnosticsReport } from './pages/logs-and-licenses.js';
 import { PreferenceFields, comicKeys, novelKeys } from './preference-fields.js';
 import { RuntimeSettings } from './runtime-settings.js';
 import { StorageControls } from './storage-controls.js';
@@ -940,6 +941,13 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
             <a className="chip" href="/logs" onClick={link}>
               {t('运行与诊断日志')}
             </a>
+            <button
+              type="button"
+              className="chip"
+              onClick={() => void exportDiagnosticsReport({ format: 'txt', redactLevel: 'standard' })}
+            >
+              {t('导出脱敏报告')}
+            </button>
             <a className="chip" href="/licenses" onClick={link}>
               {t('开源许可与声明')}
             </a>

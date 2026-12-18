@@ -400,6 +400,7 @@ export type DiagnosticLogEntry = {
   durationMs?: number;
   requestId?: string;
   count?: number;
+  operation?: string;
 };
 
 function requestKey() {
@@ -1035,10 +1036,34 @@ export const api = {
     });
   },
   diagnostics: () => request<Record<string, unknown>>('/api/v1/diagnostics'),
-  diagnosticsLogs: (limit = 200) =>
-    request<{ items: DiagnosticLogEntry[]; sensitiveFieldsRedacted: boolean }>(
+  diagnosticsLogs: (limit = 500) =>
+    request<{ items: DiagnosticLogEntry[]; total?: number; sensitiveFieldsRedacted: boolean }>(
       '/api/v1/diagnostics/logs?limit=' + String(limit),
     ),
+  diagnosticsExport: async (options?: {
+    format?: 'txt' | 'json';
+    redactLevel?: 'standard' | 'strict';
+  }): Promise<{ filename: string; mimeType: string; text: string }> => {
+    const format = options?.format === 'json' ? 'json' : 'txt';
+    const redactLevel = options?.redactLevel === 'strict' ? 'strict' : 'standard';
+    const qs = `?format=${format}&redactLevel=${redactLevel}`;
+    const response = await fetch(API_BASE + '/api/v1/diagnostics/export' + qs, {
+      method: 'GET',
+      credentials: 'include',
+      headers: { 'x-request-id': uuid() },
+    });
+    if (!response.ok) {
+      throw new ApiError(response.status, 'EXPORT_FAILED', t('导出诊断报告失败，请重试'));
+    }
+    const text = await response.text();
+    const headerName = response.headers.get('x-export-filename');
+    const disp = response.headers.get('content-disposition') ?? '';
+    const match = disp.match(/filename="?([^";]+)"?/i);
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+    const filename = headerName || match?.[1] || `pulppark-diagnostics-${stamp}.${format}`;
+    const mimeType = format === 'json' ? 'application/json' : 'text/plain';
+    return { filename, mimeType, text };
+  },
   clearDiagnosticsLogs: () =>
     request<{ cleared: boolean }>('/api/v1/diagnostics/logs', {
       method: 'DELETE',

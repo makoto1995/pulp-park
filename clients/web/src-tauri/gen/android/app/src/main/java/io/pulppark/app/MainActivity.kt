@@ -15,10 +15,12 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import org.json.JSONObject
+import java.io.File
 
 class MainActivity : TauriActivity() {
   private var primaryWebView: WebView? = null
@@ -148,6 +150,45 @@ class MainActivity : TauriActivity() {
           putExtra(SiteAuthActivity.EXTRA_PAYLOAD, payloadJson)
         }
         siteAuthLauncher.launch(intent)
+      }
+    }
+
+    @JavascriptInterface
+    fun shareTextFile(filename: String, mimeType: String, content: String): Boolean {
+      return try {
+        val cleaned = filename
+          .trim()
+          .replace(Regex("[^A-Za-z0-9._-]"), "_")
+          .take(80)
+          .let { if (it.isEmpty() || it.startsWith(".")) "pulppark-diagnostics.txt" else it }
+        val safeMime = when (mimeType.trim().lowercase()) {
+          "application/json" -> "application/json"
+          else -> "text/plain"
+        }
+        val exportDir = File(cacheDir, "exports").apply { mkdirs() }
+        exportDir.listFiles()
+          ?.sortedByDescending { it.lastModified() }
+          ?.drop(5)
+          ?.forEach { runCatching { it.delete() } }
+        val outFile = File(exportDir, cleaned)
+        outFile.writeText(content, Charsets.UTF_8)
+        val uri = FileProvider.getUriForFile(
+          this@MainActivity,
+          "${applicationContext.packageName}.fileprovider",
+          outFile
+        )
+        runOnUiThread {
+          val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = safeMime
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, cleaned)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+          }
+          startActivity(Intent.createChooser(sendIntent, cleaned))
+        }
+        true
+      } catch (_: Throwable) {
+        false
       }
     }
   }

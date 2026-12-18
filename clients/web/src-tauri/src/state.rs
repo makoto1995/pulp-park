@@ -1,16 +1,18 @@
 use axum::{
-    http::StatusCode,
+    http::{HeaderName, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
     Json,
 };
 use park_ffi::{ManualRead, ProgressStore, SourceFailure, SourceService, StorageError};
 use park_net::{Sessions, Transport};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
-    fs,
-    path::PathBuf,
+    fs::{self, OpenOptions},
+    io::Write,
+    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering},
         Arc, Mutex, RwLock,
@@ -33,14 +35,172 @@ pub struct MediaAuthRecord {
     pub chunk_resource: Option<Value>,
 }
 
-#[derive(Clone)]
+const MAX_LOG_MEMORY: usize = 2000;
+const MAX_LOG_FILE_BYTES: u64 = 512 * 1024;
+
+#[derive(Clone, Serialize, Deserialize)]
 pub struct DiagnosticEntry {
     pub at: String,
     pub level: String,
     pub event: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub status: Option<u16>,
+    #[serde(rename = "durationMs", skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub count: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub operation: Option<String>,
+}
+
+pub fn sanitize_source_key(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 64 {
+        return None;
+    }
+    if trimmed
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    {
+        Some(trimmed.to_string())
+    } else {
+        None
+    }
+}
+
+pub fn sanitize_error_code(raw: &str) -> Option<String> {
+    let upper = raw.trim().to_ascii_uppercase();
+    if upper.is_empty() || upper.len() > 48 {
+        return None;
+    }
+    if upper
+        .bytes()
+        .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+    {
+        Some(upper)
+    } else {
+        None
+    }
+}
+
+pub fn sanitize_operation(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 96 || trimmed.contains('?') {
+        return None;
+    }
+    if trimmed.bytes().all(|b| {
+        b.is_ascii_alphanumeric()
+            || matches!(b, b' ' | b'/' | b'_' | b'-' | b':' | b'{' | b'}' | b'.')
+    }) {
+        Some(trimmed.to_string())
+    } else {
+        None
+    }
+}
+
+fn is_allowed_log_level(level: &str) -> bool {
+    matches!(level, "info" | "warn" | "error")
+}
+
+fn is_allowed_log_event(event: &str) -> bool {
+    matches!(
+        event,
+        "app.started"
+            | "api.error"
+            | "source.error"
+            | "auth.login"
+            | "auth.logout"
+            | "auth.sync"
+            | "auth.complete"
+            | "auth.verify"
+            | "subscription.check"
+            | "logs.exported"
+    )
+}
+
+fn sanitize_timestamp(at: &str) -> Option<String> {
+    let trimmed = at.trim();
+    if trimmed.len() >= 19
+        && trimmed.len() <= 40
+        && trimmed
+            .bytes()
+            .all(|b| b.is_ascii_digit() || matches!(b, b'-' | b':' | b'T' | b'.' | b'Z' | b'+'))
+    {
+        Some(trimmed.to_string())
+    } else {
+        None
+    }
+}
+
+fn sanitize_entry(raw: DiagnosticEntry) -> Option<DiagnosticEntry> {
+    let at = sanitize_timestamp(&raw.at)?;
+    if !is_allowed_log_level(&raw.level) || !is_allowed_log_event(&raw.event) {
+        return None;
+    }
+    Some(DiagnosticEntry {
+        at,
+        level: raw.level,
+        event: raw.event,
+        source: raw.source.as_deref().and_then(sanitize_source_key),
+        code: raw.code.as_deref().and_then(sanitize_error_code),
+        status: raw.status.filter(|s| (100..=599).contains(s)),
+        duration_ms: raw.duration_ms,
+        count: raw.count,
+        operation: raw.operation.as_deref().and_then(sanitize_operation),
+    })
+}
+
+fn log_file_paths(support_dir: &Path) -> (PathBuf, PathBuf) {
+    let dir = support_dir.join("logs");
+    (dir.join("runtime.jsonl"), dir.join("runtime.jsonl.1"))
+}
+
+fn load_persisted_logs(support_dir: &Path) -> Vec<DiagnosticEntry> {
+    let (current, rotated) = log_file_paths(support_dir);
+    let mut entries = Vec::new();
+    for path in [&rotated, &current] {
+        if let Ok(text) = fs::read_to_string(path) {
+            for line in text.lines() {
+                if line.trim().is_empty() {
+                    continue;
+                }
+                if let Ok(parsed) = serde_json::from_str::<DiagnosticEntry>(line) {
+                    if let Some(safe) = sanitize_entry(parsed) {
+                        entries.push(safe);
+                    }
+                }
+            }
+        }
+    }
+    if entries.len() > MAX_LOG_MEMORY {
+        let drop_n = entries.len() - MAX_LOG_MEMORY;
+        entries.drain(0..drop_n);
+    }
+    entries
+}
+
+fn append_persisted_log(support_dir: &Path, entry: &DiagnosticEntry) {
+    let (current, rotated) = log_file_paths(support_dir);
+    if let Some(parent) = current.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let Ok(line) = serde_json::to_string(entry) else {
+        return;
+    };
+    let line_len = (line.len() + 1) as u64;
+    if let Ok(meta) = fs::metadata(&current) {
+        if meta.len().saturating_add(line_len) > MAX_LOG_FILE_BYTES {
+            let _ = fs::remove_file(&rotated);
+            let _ = fs::rename(&current, &rotated);
+        }
+    }
+    if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(&current) {
+        let _ = writeln!(f, "{line}");
+    }
 }
 
 #[derive(Clone)]
@@ -148,6 +308,8 @@ impl AppState {
         let csrf_token = random_hex(16);
         let (events_tx, _) = broadcast::channel(256);
 
+        let initial_logs = load_persisted_logs(&support_dir);
+
         Arc::new(Self {
             support_dir,
             park_root,
@@ -180,7 +342,7 @@ impl AppState {
             game_sessions: Mutex::new(HashMap::new()),
             game_offers_cache: Mutex::new(HashMap::new()),
             verifications: Mutex::new(HashMap::new()),
-            logs: Mutex::new(Vec::new()),
+            logs: Mutex::new(initial_logs),
             next_id: AtomicU64::new(1),
         })
     }
@@ -200,19 +362,62 @@ impl AppState {
     }
 
     pub fn log(&self, level: &str, event: &str, source: Option<&str>, code: Option<&str>, status: Option<u16>) {
+        self.log_detail(level, event, source, code, status, None, None, None);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn log_detail(
+        &self,
+        level: &str,
+        event: &str,
+        source: Option<&str>,
+        code: Option<&str>,
+        status: Option<u16>,
+        duration_ms: Option<u64>,
+        count: Option<u64>,
+        operation: Option<&str>,
+    ) {
+        let Some(entry) = sanitize_entry(DiagnosticEntry {
+            at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+            level: level.to_string(),
+            event: event.to_string(),
+            source: source.map(str::to_string),
+            code: code.map(str::to_string),
+            status,
+            duration_ms,
+            count,
+            operation: operation.map(str::to_string),
+        }) else {
+            return;
+        };
         if let Ok(mut guard) = self.logs.lock() {
-            guard.push(DiagnosticEntry {
-                at: iso_now(),
-                level: level.to_string(),
-                event: event.to_string(),
-                source: source.map(str::to_string),
-                code: code.map(str::to_string),
-                status,
-            });
-            if guard.len() > 500 {
-                let drop_n = guard.len() - 500;
+            guard.push(entry.clone());
+            if guard.len() > MAX_LOG_MEMORY {
+                let drop_n = guard.len() - MAX_LOG_MEMORY;
                 guard.drain(0..drop_n);
             }
+            append_persisted_log(&self.support_dir, &entry);
+        }
+    }
+
+    pub fn snapshot_logs(&self, limit: usize) -> Vec<DiagnosticEntry> {
+        let bounded = limit.clamp(1, MAX_LOG_MEMORY);
+        self.logs
+            .lock()
+            .map(|guard| guard.iter().rev().take(bounded).cloned().collect())
+            .unwrap_or_default()
+    }
+
+    pub fn log_count(&self) -> usize {
+        self.logs.lock().map(|g| g.len()).unwrap_or(0)
+    }
+
+    pub fn clear_logs(&self) {
+        if let Ok(mut guard) = self.logs.lock() {
+            guard.clear();
+            let (current, rotated) = log_file_paths(&self.support_dir);
+            let _ = fs::remove_file(current);
+            let _ = fs::remove_file(rotated);
         }
     }
 
@@ -896,6 +1101,11 @@ impl IntoResponse for ApiError {
         if let Some(details) = self.details {
             body["error"]["details"] = details;
         }
-        (self.status, Json(body)).into_response()
+        let mut resp = (self.status, Json(body)).into_response();
+        if let Ok(val) = HeaderValue::from_str(self.code) {
+            resp.headers_mut()
+                .insert(HeaderName::from_static("x-park-error-code"), val);
+        }
+        resp
     }
 }

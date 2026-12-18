@@ -13,13 +13,18 @@ mod state;
 
 use crate::{
     embedded::{EmbeddedBundledScripts, POLYFILLS_JS, SOURCES_INDEX_JSON},
-    state::AppState,
+    state::{sanitize_source_key, AppState},
 };
-use axum::Router;
+use axum::{
+    extract::{MatchedPath, Request as AxumRequest, State},
+    middleware::{self, Next},
+    response::Response,
+    Router,
+};
 use park_ffi::{ProgressStore, Request, SourceService};
 #[cfg(any(target_os = "android", target_os = "ios"))]
 use tauri::Manager;
-use std::{env, fs, net::SocketAddr, path::PathBuf, sync::Arc};
+use std::{env, fs, net::SocketAddr, path::PathBuf, sync::Arc, time::Instant};
 use tauri::{WebviewUrl, WebviewWindowBuilder};
 use tokio::net::TcpListener;
 
@@ -106,6 +111,66 @@ fn ensure_device_key(support_dir: &PathBuf) -> Vec<u8> {
     key
 }
 
+fn extract_source_from_template(template: &str, actual_path: &str) -> Option<String> {
+    let tpl_segs: Vec<&str> = template.split('/').collect();
+    let act_segs: Vec<&str> = actual_path.split('/').collect();
+    if tpl_segs.len() != act_segs.len() {
+        return None;
+    }
+    for (tpl, act) in tpl_segs.iter().zip(act_segs.iter()) {
+        if matches!(*tpl, "{source}" | "{key}" | ":source" | ":key") {
+            return sanitize_source_key(act);
+        }
+    }
+    None
+}
+
+async fn api_diagnostics_middleware(
+    State(state): State<Arc<AppState>>,
+    req: AxumRequest,
+    next: Next,
+) -> Response {
+    let method = req.method().as_str().to_string();
+    let matched = req
+        .extensions()
+        .get::<MatchedPath>()
+        .map(|m| m.as_str().to_string());
+    let raw_path = req.uri().path().to_string();
+
+    if !raw_path.starts_with("/api/v1/") || raw_path == "/api/v1/events" {
+        return next.run(req).await;
+    }
+
+    let source = matched
+        .as_deref()
+        .and_then(|tpl| extract_source_from_template(tpl, &raw_path));
+    let operation = matched.map(|tpl| format!("{method} {tpl}"));
+    let started = Instant::now();
+    let resp = next.run(req).await;
+    let status = resp.status().as_u16();
+    if status >= 400 {
+        let duration_ms = started.elapsed().as_millis().min(u64::MAX as u128) as u64;
+        let code = resp
+            .headers()
+            .get("x-park-error-code")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("HTTP_{status}"));
+        let level = if status >= 500 { "error" } else { "warn" };
+        state.log_detail(
+            level,
+            "api.error",
+            source.as_deref(),
+            Some(&code),
+            Some(status),
+            Some(duration_ms),
+            None,
+            operation.as_deref(),
+        );
+    }
+    resp
+}
+
 fn build_router(state: Arc<AppState>) -> Router {
     Router::new()
         .merge(routes_core::router())
@@ -115,6 +180,10 @@ fn build_router(state: Arc<AppState>) -> Router {
         .merge(routes_accounts::router())
         .merge(routes_tavern::router())
         .merge(routes_webview_windows::router())
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            api_diagnostics_middleware,
+        ))
         .fallback(embedded::serve_spa)
         .with_state(state)
 }
@@ -193,6 +262,10 @@ fn init_core(support_dir: PathBuf, cache_dir: PathBuf) -> Result<Arc<AppState>, 
         )
         .map_err(|e| format!("load_bundled_plugins failed: {e:?}"))?;
 
+    let bundled_count = serde_json::from_str::<serde_json::Value>(SOURCES_INDEX_JSON)
+        .ok()
+        .and_then(|v| v["sources"].as_array().map(|a| a.len() as u64));
+
     let state = AppState::new(
         support_dir,
         cache_dir,
@@ -201,7 +274,16 @@ fn init_core(support_dir: PathBuf, cache_dir: PathBuf) -> Result<Arc<AppState>, 
         store,
         service,
     );
-    state.log("info", "app.started", None, None, None);
+    state.log_detail(
+        "info",
+        "app.started",
+        None,
+        None,
+        None,
+        None,
+        bundled_count,
+        None,
+    );
     Ok(state)
 }
 
@@ -254,6 +336,18 @@ fn spawn_background_workers(state: Arc<AppState>) {
                         if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
                             let checked = val["checked"].as_u64().unwrap_or(0);
                             let failed = val["failed"].as_u64().unwrap_or(0);
+                            if failed > 0 {
+                                sched_state.log_detail(
+                                    "warn",
+                                    "subscription.check",
+                                    None,
+                                    Some("PARTIAL_FAILED"),
+                                    None,
+                                    None,
+                                    Some(failed),
+                                    None,
+                                );
+                            }
                             if checked > 0 || failed > 0 {
                                 sched_state.emit_event(
                                     "subscription.updated",

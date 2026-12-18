@@ -17,6 +17,7 @@ export type AndroidSiteAuthPayload = {
 type AndroidNativeBridge = {
   isAndroid?: () => boolean;
   openSiteAuth?: (payloadJson: string) => void;
+  shareTextFile?: (filename: string, mimeType: string, content: string) => boolean;
 };
 
 function getAndroidBridge(): AndroidNativeBridge | undefined {
@@ -38,6 +39,17 @@ export function openAndroidSiteAuth(payload: AndroidSiteAuthPayload): boolean {
   try {
     bridge.openSiteAuth(JSON.stringify(payload));
     return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Shares/exports a UTF-8 text or JSON file via Android native FileProvider + system share sheet. */
+export function shareAndroidTextFile(filename: string, mimeType: string, content: string): boolean {
+  const bridge = getAndroidBridge();
+  if (!bridge?.shareTextFile) return false;
+  try {
+    return bridge.shareTextFile(filename, mimeType, content) === true;
   } catch {
     return false;
   }

@@ -27,7 +27,7 @@ const REQUEST_ID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 const MAX_BYTES = 512 * 1024;
-const MAX_MEMORY = 300;
+const MAX_MEMORY = 2000;
 
 function sanitize(input:DiagnosticEntryInput, at:string):DiagnosticLogEntry|undefined {
   if (!input || !EVENTS.has(input.event) || !['info','warn','error'].includes(input.level)) return;
@@ -80,7 +80,7 @@ export class DiagnosticsLogger {
 
   async list(limit = 200): Promise<DiagnosticLogEntry[]> {
     await this.writeQueue;
-    const bounded = Math.min(Math.max(1, limit), 500);
+    const bounded = Math.min(Math.max(1, limit), 2000);
     if (!this.filePath) return this.ring.slice(-bounded).reverse();
     try {
       const current = await readFile(this.filePath, 'utf8').catch(() => '');

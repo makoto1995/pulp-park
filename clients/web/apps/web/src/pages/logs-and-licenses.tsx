@@ -4,19 +4,69 @@ import { api } from '../api.js';
 import { navigateClick } from '../app/app-context.js';
 import { t } from '../i18n.js';
 import { PageHeader, StateView, errorMessage, useAsync } from '../page-ui.js';
+import { shareAndroidTextFile } from '../tauri-bridge.js';
+
+export async function exportDiagnosticsReport(options?: {
+  format?: 'txt' | 'json';
+  redactLevel?: 'standard' | 'strict';
+}): Promise<boolean> {
+  try {
+    const { filename, mimeType, text } = await api.diagnosticsExport(options);
+    if (shareAndroidTextFile(filename, mimeType, text)) {
+      showToast(t('已调起系统分享导出脱敏报告'), 'success');
+      return true;
+    }
+    const blob = new Blob([text], { type: `${mimeType};charset=utf-8` });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    showToast(t('脱敏诊断报告已导出'), 'success');
+    return true;
+  } catch {
+    showToast(t('导出诊断报告失败，请重试'), 'danger');
+    return false;
+  }
+}
 
 export function LogsPage({ navigate }: { navigate: (to: string) => void }) {
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
-  const state = useAsync(() => api.diagnosticsLogs(300), [attempt]);
+  const [exporting, setExporting] = useState(false);
+  const [strictRedact, setStrictRedact] = useState(false);
+  const state = useAsync(() => api.diagnosticsLogs(500), [attempt]);
   const items = state.data?.items ?? [];
+  const totalCount = state.data?.total ?? items.length;
+  const redactLevel: 'standard' | 'strict' = strictRedact ? 'strict' : 'standard';
+
+  const handleExport = async (format: 'txt' | 'json') => {
+    setExporting(true);
+    try {
+      await exportDiagnosticsReport({ format, redactLevel });
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const copyLogs = async () => {
+    setExporting(true);
     try {
-      await navigator.clipboard.writeText(JSON.stringify(items, null, 2));
+      const { text } = await api.diagnosticsExport({ format: 'txt', redactLevel });
+      await navigator.clipboard.writeText(text);
       showToast(t('已复制脱敏诊断日志'), 'success');
     } catch {
-      showToast(t('复制失败，请重试'), 'danger');
+      try {
+        await navigator.clipboard.writeText(JSON.stringify(items, null, 2));
+        showToast(t('已复制脱敏诊断日志'), 'success');
+      } catch {
+        showToast(t('复制失败，请重试'), 'danger');
+      }
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -43,11 +93,27 @@ export function LogsPage({ navigate }: { navigate: (to: string) => void }) {
         title={t('运行与诊断日志')}
         description={t('仅记录白名单事件与状态码，自动过滤账号、Cookie、Token、请求体、作品内容与本机路径。')}
       >
+        <button
+          type="button"
+          className="primary-link"
+          disabled={exporting || state.loading}
+          onClick={() => void handleExport('txt')}
+        >
+          {t('导出脱敏报告')}
+        </button>
+        <button
+          type="button"
+          className="chip"
+          disabled={exporting || state.loading}
+          onClick={() => void handleExport('json')}
+        >
+          {t('导出 JSON')}
+        </button>
+        <button type="button" className="chip" disabled={exporting || state.loading} onClick={() => void copyLogs()}>
+          {t('复制报告')}
+        </button>
         <button type="button" className="chip" onClick={() => setAttempt((n) => n + 1)}>
           {t('刷新')}
-        </button>
-        <button type="button" className="chip" disabled={!items.length} onClick={() => void copyLogs()}>
-          {t('复制日志')}
         </button>
         <button type="button" className="chip danger-action" disabled={busy || !items.length} onClick={() => void clearLogs()}>
           {t('清空日志')}
@@ -60,6 +126,22 @@ export function LogsPage({ navigate }: { navigate: (to: string) => void }) {
           {t('关于')}
         </a>
       </PageHeader>
+      <section className="settings-panel" style={{ marginBottom: 16 }}>
+        <div
+          className="action-row"
+          style={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}
+        >
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer', margin: 0 }}>
+            <input
+              type="checkbox"
+              checked={strictRedact}
+              onChange={(e) => setStrictRedact(e.target.checked)}
+            />
+            <span>{t('严格脱敏（隐藏系统与接口详情）')}</span>
+          </label>
+          <span className="chapter-state">{t('共 {count} 条诊断记录', { count: totalCount })}</span>
+        </div>
+      </section>
       <StateView loading={state.loading} error={state.error ? errorMessage(state.error) : undefined} empty={!items.length}>
         {!items.length ? (
           <EmptyState title={t('暂无诊断记录')} detail={t('系统运行正常，白名单事件触发后将按时间记录在此。')} />
@@ -69,7 +151,13 @@ export function LogsPage({ navigate }: { navigate: (to: string) => void }) {
               {items
                 .map((entry) => {
                   const meta = Object.fromEntries(
-                    Object.entries(entry).filter(([k, v]) => !['at', 'level', 'event'].includes(k) && v !== undefined),
+                    Object.entries(entry).filter(
+                      ([k, v]) =>
+                        !['at', 'level', 'event'].includes(k) &&
+                        v !== undefined &&
+                        v !== null &&
+                        (!strictRedact || k !== 'operation'),
+                    ),
                   );
                   return `[${entry.at}] [${entry.level.toUpperCase()}] ${entry.event}${
                     Object.keys(meta).length ? ' ' + JSON.stringify(meta) : ''

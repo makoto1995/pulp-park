@@ -39,6 +39,7 @@ pub fn router() -> Router<Arc<AppState>> {
             "/api/v1/diagnostics/logs",
             get(get_diagnostics_logs).delete(clear_diagnostics_logs),
         )
+        .route("/api/v1/diagnostics/export", get(export_diagnostics_report))
         .route("/api/v1/maintenance", get(get_maintenance))
         .route("/api/v1/maintenance/storage", get(get_storage))
         .route("/api/v1/maintenance/backups", get(list_auto_backups))
@@ -355,11 +356,16 @@ async fn get_diagnostics(State(state): State<Arc<AppState>>) -> Json<Value> {
     .await
     .unwrap_or(0);
     Json(json!({
+        "app": "PulpPark",
+        "version": env!("CARGO_PKG_VERSION"),
+        "platform": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
         "api": { "status": "ok" },
         "database": { "status": "ok", "engine": "park-storage-sqlite" },
         "worker": "ready",
         "sources": { "count": source_count },
         "downloads": { "pending": 0 },
+        "logs": { "count": state.log_count() },
         "runtime": {
             "mode": "tauri-native-rust",
             "proxy": if state.proxy.is_empty() { "direct" } else { "configured" },
@@ -376,41 +382,167 @@ async fn get_diagnostics_logs(
     let limit: usize = q
         .get("limit")
         .and_then(|s| s.parse().ok())
-        .unwrap_or(200)
-        .clamp(1, 500);
-    let items: Vec<Value> = state
-        .logs
-        .lock()
-        .map(|guard| {
-            guard
-                .iter()
-                .rev()
-                .take(limit)
-                .map(|e| {
-                    json!({
-                        "at": e.at,
-                        "level": e.level,
-                        "event": e.event,
-                        "source": e.source,
-                        "code": e.code,
-                        "status": e.status,
-                    })
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+        .unwrap_or(500)
+        .clamp(1, 2000);
+    let items = state.snapshot_logs(limit);
     Json(json!({
         "items": items,
+        "total": state.log_count(),
         "sensitiveFieldsRedacted": true,
         "requestId": state.req_id(),
     }))
 }
 
 async fn clear_diagnostics_logs(State(state): State<Arc<AppState>>) -> Json<Value> {
-    if let Ok(mut guard) = state.logs.lock() {
-        guard.clear();
-    }
+    state.clear_logs();
     Json(json!({ "cleared": true, "requestId": state.req_id() }))
+}
+
+async fn export_diagnostics_report(
+    State(state): State<Arc<AppState>>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    let format = match q.get("format").map(String::as_str) {
+        Some("json") => "json",
+        _ => "txt",
+    };
+    let strict = matches!(q.get("redactLevel").map(String::as_str), Some("strict"));
+    let redact_level = if strict { "strict" } else { "standard" };
+
+    let service = state.service.clone();
+    let source_count = tokio::task::spawn_blocking(move || {
+        service
+            .plugin_registry(park_ffi::Request::new())
+            .ok()
+            .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+            .and_then(|v| v["sources"].as_array().map(|a| a.len()))
+            .unwrap_or(0)
+    })
+    .await
+    .unwrap_or(0);
+
+    let mut entries = state.snapshot_logs(2000);
+    if strict {
+        for e in &mut entries {
+            e.operation = None;
+        }
+    }
+
+    let mut error_counts: std::collections::BTreeMap<(String, String), usize> =
+        std::collections::BTreeMap::new();
+    for e in &entries {
+        if e.level == "error" || e.level == "warn" {
+            let src = e.source.clone().unwrap_or_else(|| "app".into());
+            let code = e.code.clone().unwrap_or_else(|| e.event.clone());
+            *error_counts.entry((src, code)).or_insert(0) += 1;
+        }
+    }
+    let error_summary: Vec<Value> = error_counts
+        .iter()
+        .map(|((src, code), cnt)| json!({ "source": src, "code": code, "count": cnt }))
+        .collect();
+
+    let exported_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S").to_string();
+    let filename = format!("pulppark-diagnostics-{stamp}.{format}");
+
+    let platform_val = if strict { "redacted" } else { std::env::consts::OS };
+    let arch_val = if strict { "redacted" } else { std::env::consts::ARCH };
+    let proxy_val = if state.proxy.is_empty() {
+        "direct"
+    } else {
+        "configured"
+    };
+
+    let (content_type, body) = if format == "json" {
+        let payload = json!({
+            "schema": 1,
+            "app": "PulpPark",
+            "version": env!("CARGO_PKG_VERSION"),
+            "runtime": "tauri-native-rust",
+            "platform": platform_val,
+            "arch": arch_val,
+            "proxy": proxy_val,
+            "sourcesCount": source_count,
+            "exportedAt": exported_at,
+            "redactLevel": redact_level,
+            "sensitiveFieldsRedacted": true,
+            "logCount": entries.len(),
+            "errorSummary": error_summary,
+            "logs": entries,
+        });
+        (
+            "application/json; charset=utf-8",
+            serde_json::to_string_pretty(&payload).unwrap_or_else(|_| "{}".into()),
+        )
+    } else {
+        let mut out = String::with_capacity(4096);
+        out.push_str("=== PulpPark Diagnostics Report ===\n");
+        out.push_str(&format!("App: PulpPark v{}\n", env!("CARGO_PKG_VERSION")));
+        out.push_str(&format!("Runtime: tauri-native-rust\n"));
+        out.push_str(&format!("Platform: {platform_val} ({arch_val})\n"));
+        out.push_str(&format!("Proxy: {proxy_val}\n"));
+        out.push_str(&format!("Sources Installed: {source_count}\n"));
+        out.push_str(&format!("Exported At (UTC): {exported_at}\n"));
+        out.push_str(&format!("Redaction: {redact_level} (whitelist-only, no credentials/cookies/titles/paths)\n"));
+        out.push_str(&format!("Entries: {}\n", entries.len()));
+        if !error_counts.is_empty() {
+            out.push_str("\n--- Error / Warning Summary ---\n");
+            for ((src, code), cnt) in &error_counts {
+                out.push_str(&format!("  {src} | {code}: {cnt}\n"));
+            }
+        }
+        out.push_str("\n--- Runtime Events (newest first) ---\n");
+        if entries.is_empty() {
+            out.push_str("(no diagnostic events recorded yet)\n");
+        } else {
+            for e in &entries {
+                out.push_str(&format!(
+                    "[{}] [{}] {}",
+                    e.at,
+                    e.level.to_ascii_uppercase(),
+                    e.event
+                ));
+                if let Some(src) = &e.source {
+                    out.push_str(&format!(" source={src}"));
+                }
+                if let Some(code) = &e.code {
+                    out.push_str(&format!(" code={code}"));
+                }
+                if let Some(st) = e.status {
+                    out.push_str(&format!(" status={st}"));
+                }
+                if let Some(ms) = e.duration_ms {
+                    out.push_str(&format!(" durationMs={ms}"));
+                }
+                if let Some(c) = e.count {
+                    out.push_str(&format!(" count={c}"));
+                }
+                if let Some(op) = &e.operation {
+                    out.push_str(&format!(" op=\"{op}\""));
+                }
+                out.push('\n');
+            }
+        }
+        ("text/plain; charset=utf-8", out)
+    };
+
+    let mut resp = (StatusCode::OK, body).into_response();
+    if let Ok(v) = HeaderValue::from_str(content_type) {
+        resp.headers_mut().insert(header::CONTENT_TYPE, v);
+    }
+    if let Ok(v) = HeaderValue::from_str(&format!("attachment; filename=\"{filename}\"")) {
+        resp.headers_mut().insert(header::CONTENT_DISPOSITION, v);
+    }
+    if let Ok(v) = HeaderValue::from_str(&filename) {
+        resp.headers_mut()
+            .insert(header::HeaderName::from_static("x-export-filename"), v);
+    }
+    resp.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, no-store"),
+    );
+    resp
 }
 
 async fn get_maintenance(State(state): State<Arc<AppState>>) -> Json<Value> {

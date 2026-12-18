@@ -2245,5 +2245,13 @@
   "订阅此搜索": "Suscribirse",
   "追更连载": "Seguir capítulos",
   "已追更": "Siguiendo",
-  "最小化": "Minimizar"
+  "最小化": "Minimizar",
+  "导出脱敏报告": "Exportar informe anonimizado",
+  "导出 JSON": "Exportar JSON",
+  "复制报告": "Copiar informe",
+  "严格脱敏（隐藏系统与接口详情）": "Anonimización estricta (ocultar sistema y rutas)",
+  "已调起系统分享导出脱敏报告": "Hoja de compartir del sistema abierta",
+  "脱敏诊断报告已导出": "Informe de diagnóstico anonimizado exportado",
+  "导出诊断报告失败，请重试": "No se pudo exportar el informe de diagnóstico. Inténtalo de nuevo",
+  "共 {count} 条诊断记录": "{count} registros de diagnóstico"
 }

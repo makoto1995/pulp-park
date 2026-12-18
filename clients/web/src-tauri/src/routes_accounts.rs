@@ -267,6 +267,16 @@ async fn post_source_login(
     })
     .await
     .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    state.log_detail(
+        if acc.logged_in { "info" } else { "warn" },
+        "auth.login",
+        Some(&key),
+        Some(if acc.logged_in { "OK" } else { "NOT_LOGGED_IN" }),
+        None,
+        None,
+        None,
+        None,
+    );
     Ok(Json(json!({
         "status": "completed",
         "account": {
@@ -291,6 +301,7 @@ async fn post_source_logout(
     })
     .await
     .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))?;
+    state.log("info", "auth.logout", Some(&key), Some("OK"), None);
     Ok(Json(json!({
         "loggedIn": false,
         "requestId": state.req_id(),
@@ -628,6 +639,8 @@ async fn android_sync_login_browser(
     let sess = guard
         .get_mut(&id)
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))?;
+    let synced_source = sess.source.clone();
+    let synced_count = cookies_out.len() as u64;
     sess.android_cookies = cookies_out;
     sess.android_storage = storage_out;
     if cur_url.is_some() {
@@ -637,6 +650,17 @@ async fn android_sync_login_browser(
         sess.android_ua = ua;
     }
     sess.android_ready = true;
+    drop(guard);
+    state.log_detail(
+        "info",
+        "auth.sync",
+        Some(&synced_source),
+        Some("OK"),
+        None,
+        None,
+        Some(synced_count),
+        None,
+    );
     Ok(Json(json!({ "ok": true, "requestId": state.req_id() })))
 }
 
@@ -1176,7 +1200,37 @@ async fn complete_login_browser(
         }
     })
     .await
-    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))?;
+    let res = match res {
+        Ok(val) => {
+            let logged_in = val["account"]["loggedIn"].as_bool().unwrap_or(false);
+            let verified = val["verification"].as_str() == Some("completed");
+            let evt = if verified { "auth.verify" } else { "auth.complete" };
+            let code = if verified || logged_in {
+                "OK"
+            } else {
+                "UNVERIFIED"
+            };
+            state.log(
+                if verified || logged_in { "info" } else { "warn" },
+                evt,
+                Some(&sess.source),
+                Some(code),
+                None,
+            );
+            val
+        }
+        Err(err) => {
+            state.log(
+                "warn",
+                "auth.complete",
+                Some(&sess.source),
+                Some(err.code),
+                Some(err.status.as_u16()),
+            );
+            return Err(err);
+        }
+    };
 
     // Login or verification succeeded: now remove session and close the native WebView2 window.
     if let Ok(mut map) = state.login_sessions.lock() {

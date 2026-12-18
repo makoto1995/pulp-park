@@ -865,8 +865,79 @@ export function buildApp(db = new AppDatabase(), media = new MediaProxy(), optio
         router.post('/backup/import/preview',{bodyLimit:Math.ceil(128*1024*1024/3)*4+4096},async(request)=>{if(!Buffer.isBuffer(request.body)){const body=bodyObject(request.body);if(Object.keys(body).some(key=>!['backup','parkbakBase64','password'].includes(key)))throw bad('Unexpected preview field');}const {normalized}=await unpackIncomingBackup(request);await preparePrivateBackup(db.db,normalized,validatePrivateState);const encrypted=await connectionSecrets(normalized);return {...previewBackupImport(db.db,normalized,encrypted),requestId:request.id};});
         router.post('/backup/import',{bodyLimit:Math.ceil(128*1024*1024/3)*4+4096},async(request,reply)=>{const {body,normalized}=await unpackIncomingBackup(request);await preparePrivateBackup(db.db,normalized,validatePrivateState);const encrypted=await connectionSecrets(normalized);return idempotent(db,request,reply,'backup.import',body,normalized,()=>{const result=importBackup(db.db,normalized,encrypted);catalog?.invalidateHome();appendEvent(db,'account.updated','account','app',{restored:true});return {...result,requestId:request.id};});});
         router.get('/diagnostics', async (request) => { const sourceCount = Number((db.db.prepare('SELECT COUNT(*) AS count FROM source_registry').get() as Row).count); const taskCount = Number((db.db.prepare("SELECT COUNT(*) AS count FROM download_tasks WHERE status NOT IN ('completed','cancelled')").get() as Row).count); return { api: { status: 'ok' }, database: { status: 'ok', userVersion: Number((db.db.prepare('PRAGMA user_version').get() as Row).user_version) }, worker: options.workerStatus?.() ?? 'unknown', sources: { count: sourceCount }, downloads: { pending: taskCount }, runtime:options.runtimeDiagnostics?.(), sensitiveFieldsRedacted: true, requestId: request.id }; });
-        router.get('/diagnostics/logs', async (request) => { const q = queryObject(request); const limit = q.limit === undefined ? 200 : integer(q.limit, 'limit', 1, 500); return { items: await logger.list(limit), sensitiveFieldsRedacted: true, requestId: request.id }; });
+        router.get('/diagnostics/logs', async (request) => { const q = queryObject(request); const limit = q.limit === undefined ? 200 : integer(q.limit, 'limit', 1, 2000); return { items: await logger.list(limit), sensitiveFieldsRedacted: true, requestId: request.id }; });
         router.delete('/diagnostics/logs', async (request) => { await logger.clear(); return { cleared: true, requestId: request.id }; });
+        router.get('/diagnostics/export', async (request, reply) => {
+          const q = queryObject(request);
+          const format = q.format === 'json' ? 'json' : 'txt';
+          const strict = q.redactLevel === 'strict';
+          const redactLevel = strict ? 'strict' : 'standard';
+          const entries = await logger.list(2000);
+          const sourceCount = Number((db.db.prepare('SELECT COUNT(*) AS count FROM source_registry').get() as Row).count);
+          const errorCounts = new Map<string, { source: string; code: string; count: number }>();
+          for (const e of entries) {
+            if (e.level === 'error' || e.level === 'warn') {
+              const src = e.source ?? 'app';
+              const code = e.code ?? e.event;
+              const k = `${src}\0${code}`;
+              const cur = errorCounts.get(k);
+              if (cur) cur.count += 1;
+              else errorCounts.set(k, { source: src, code, count: 1 });
+            }
+          }
+          const exportedAt = new Date().toISOString();
+          const stamp = exportedAt.replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+          const filename = `pulppark-diagnostics-${stamp}.${format}`;
+          const platformVal = strict ? 'redacted' : process.platform;
+          const archVal = strict ? 'redacted' : process.arch;
+          const summary = [...errorCounts.values()];
+          const body = format === 'json'
+            ? JSON.stringify({
+                schema: 1,
+                app: 'PulpPark',
+                runtime: 'web-node',
+                platform: platformVal,
+                arch: archVal,
+                sourcesCount: sourceCount,
+                exportedAt,
+                redactLevel,
+                sensitiveFieldsRedacted: true,
+                logCount: entries.length,
+                errorSummary: summary,
+                logs: entries,
+              }, null, 2)
+            : [
+                '=== PulpPark Diagnostics Report ===',
+                'App: PulpPark (Web)',
+                'Runtime: web-node',
+                `Platform: ${platformVal} (${archVal})`,
+                `Sources Installed: ${sourceCount}`,
+                `Exported At (UTC): ${exportedAt}`,
+                `Redaction: ${redactLevel} (whitelist-only, no credentials/cookies/titles/paths)`,
+                `Entries: ${entries.length}`,
+                ...(summary.length ? ['', '--- Error / Warning Summary ---', ...summary.map((s) => `  ${s.source} | ${s.code}: ${s.count}`)] : []),
+                '',
+                '--- Runtime Events (newest first) ---',
+                ...(entries.length
+                  ? entries.map((e) => {
+                      const parts = [`[${e.at}] [${e.level.toUpperCase()}] ${e.event}`];
+                      if (e.source) parts.push(`source=${e.source}`);
+                      if (e.code) parts.push(`code=${e.code}`);
+                      if (e.status !== undefined) parts.push(`status=${e.status}`);
+                      if (e.durationMs !== undefined) parts.push(`durationMs=${e.durationMs}`);
+                      if (e.count !== undefined) parts.push(`count=${e.count}`);
+                      return parts.join(' ');
+                    })
+                  : ['(no diagnostic events recorded yet)']),
+                '',
+              ].join('\n');
+          return reply
+            .type(format === 'json' ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8')
+            .header('content-disposition', `attachment; filename="${filename}"`)
+            .header('x-export-filename', filename)
+            .header('cache-control', 'private, no-store')
+            .send(body);
+        });
     }, { prefix: '/api/v1' });
     return app;
 }
