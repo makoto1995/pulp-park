@@ -1,5 +1,5 @@
 [workspace]
-members = ["native/park-ffi", "native/park-daemon", "native/park-domain", "native/park-runtime", "native/park-net", "native/park-storage", "native/park-media", "tools/park-bindgen", "clients/linux", "clients/web/src-tauri"]
+members = ["native/park-ffi", "native/park-daemon", "native/park-domain", "native/park-runtime", "native/park-net", "native/park-storage", "native/park-media", "tools/park-bindgen", "clients/web/src-tauri"]
 resolver = "2"
 
 [workspace.dependencies]

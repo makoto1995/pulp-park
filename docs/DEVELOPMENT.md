@@ -6,34 +6,18 @@
 
 ## 环境与构建
 
-Android、Apple、Windows、Linux 和 Web 各自使用平台工具链，共享 Rust 核心、站点插件和数据契约。安装 Node.js 24.22.3、pnpm 10.33.2 与 Rust stable 后，在仓库根目录运行 `pnpm --dir clients/web install --frozen-lockfile`。
+PulpPark 已将 **Windows、Linux、Android 与自托管 Web** 统一收敛至 `clients/web/`（React 前端 + 纯 Rust / Tauri v2 壳子 `clients/web/src-tauri`），共享 `native/` Rust 核心、`assets/sources/` 站点插件与数据契约。
 
-### Android 手机和平板
-
-使用 JDK 17、Gradle 9.3.1、Android SDK 36 和 NDK 28.2.13676358。将 `ANDROID_HOME` 或 `clients/android/local.properties` 的 `sdk.dir` 指向包含 `platforms`、`build-tools`、`platform-tools` 和 `ndk` 的目录。
+安装 Node.js、pnpm 与 Rust stable 后，在仓库根目录安装 Web 依赖：
 
 ```powershell
-rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
-gradle -p clients/android :app:assembleRelease
+pnpm --dir clients/web install --frozen-lockfile
 ```
 
-测试包可使用 `:app:assembleDebug -PparkAbis=x86_64`。正式签名读取 `android/key.properties` 中的 `storeFile`、`storePassword`、`keyAlias`、`keyPassword`。构建保留原包名、数据目录和凭据存储；加密存储依赖的版本和摘要仍由 `pubspec.lock` 固定。
-
-### Linux
-
-在 Ubuntu 26.04 x86_64 上安装开发依赖后，运行 `bash clients/linux/package.sh`。打包使用 `clients/linux/Cargo.toml` 中的应用版本，流水线核对它与 `pubspec.yaml` 一致。见 [Linux 构建与验证](linux/DEVELOPMENT.md)。
-
-### iPhone、iPad 与 macOS
-
-Apple 工程位于 `clients/apple`。在装有 Xcode 的 macOS 主机运行：
-
-```sh
-rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios aarch64-apple-darwin x86_64-apple-darwin
-python3 tools/build_apple_core.py
-bash tools/package_apple.sh
-```
-
-生成的 Swift 绑定、XCFramework 和内置资源供三个 Xcode 目标使用。真机 IPA 和通用 macOS ZIP 位于 `test/distribution/`，同时生成 SHA-256。iPhone 和 iPad 共用未签名 IPA。macOS 体验包使用临时签名。
+- **Windows（x64）**：`cargo build --manifest-path clients/web/src-tauri/Cargo.toml --profile desktop -p pulp-park-tauri`
+- **Linux（x86_64 AppImage）**：`bash clients/web/scripts/build-tauri-appimage.sh`
+- **Android（7.0+ APK）**：`.\clients\web\scripts\build-tauri-android.ps1`（签名读取 gitignored 的 `clients/web/src-tauri/gen/android/key.properties`）
+- **自托管 Web**：见 [Web 与 Tauri 工程说明](web/DEVELOPMENT.md) 与 [Web 部署说明](../clients/web/DEPLOYMENT.md)。
 
 标签译文的数据来源、许可、词包格式及重建步骤见[词包维护说明](TAG_TRANSLATIONS.md)。
 
@@ -41,11 +25,7 @@ bash tools/package_apple.sh
 
 | 目录 | 内容 |
 | --- | --- |
-| `clients/android/` | Compose 手机和平板应用 |
-| `clients/apple/` | SwiftUI iPhone、iPad 和 macOS 应用 |
-| `clients/linux/` | GTK 4、WebKitGTK 和 GStreamer 原生客户端及 Debian 打包脚本 |
-| `clients/windows/` | WinUI 3 应用 |
-| `clients/web/` | Web 前端、服务与容器配置 |
+| `clients/web/` | 统一客户端工程：React 前端（`apps/web`）、Tauri v2 三端外壳（`src-tauri`，覆盖 Windows / Linux / Android）、自托管 API 与打包脚本 |
 | `native/` | 共享 Rust 核心、网络运行时、存储和平台绑定 |
 | `assets/sources/` | 站点插件，唯一的站点实现；`index.json` 是官方清单 |
 | `assets/runtime/park_runtime.js` | 插件运行时（应用与 Node 共用） |
@@ -310,4 +290,4 @@ Web 工程位于 `clients/web`，共用根 `assets/sources` 与 `assets/runtime`
 
 ## Windows 客户端
 
-Windows 原生桌面工程（WinUI 3 / .NET）位于 `clients/windows`，同样直接复用根 `assets/sources`、`assets/runtime`、`assets/public-contract.json` 与 `assets/i18n`。Windows 与 Android 共享书库和备份格式约定，分区范围与恢复要求见[数据语义](#数据语义)。构建流程、模块职责、WebView2 隔离策略与验证边界见 [Windows 开发说明](windows/DEVELOPMENT.md)；桌面视觉与交互规范见 [Windows 设计准则](design/WINDOWS.md)。
+桌面与移动客户端均统一运行于 `clients/web/src-tauri/`（Pure Rust + Tauri v2），共享 `assets/sources`、`assets/runtime`、`assets/public-contract.json` 与书库/备份格式约定。详细构建流程与验证见 [Web 与 Tauri 工程说明](web/DEVELOPMENT.md)。

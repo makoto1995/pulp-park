@@ -23,22 +23,7 @@ for (const [language, values] of Object.entries(messages)) {
   }
 }
 
-async function* nativeFiles(folder) {
-  for (const entry of await readdir(folder, { withFileTypes: true })) {
-    const path = join(folder, entry.name);
-    if (entry.isDirectory()) yield* nativeFiles(path);
-    else if (/\.(kt|swift)$/.test(entry.name)) yield path;
-  }
-}
-for (const folder of ['clients/android/app/src/main/kotlin', 'clients/apple/App']) {
-  for await (const path of nativeFiles(join(root, folder))) {
-    const source = await readFile(path, 'utf8');
-    for (const match of source.matchAll(/\btr\(\s*"([^"\\$]+)"\s*[,)]/g)) {
-      const key = match[1];
-      if (!Object.hasOwn(base, key)) failures.push(`${path}：缺少文案 ${JSON.stringify(key)}`);
-    }
-  }
-}
+// Legacy native clients (clients/android, clients/apple) have been removed in favor of the unified Tauri v2 client under clients/web/.
 
 const webLocalesDir = join(root, 'clients/web/apps/web/src/locales');
 const webMessages = Object.fromEntries(await Promise.all(languages.map(async (language) => [

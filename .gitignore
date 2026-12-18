@@ -66,9 +66,6 @@ session.*.json
 .flutter-plugins-dependencies
 /build/
 /target/
-/clients/android/app/build/
-/clients/android/build/
-/clients/android/local.properties
 /coverage/
 /test/
 
@@ -123,20 +120,6 @@ docs/superpowers/
 /clients/web/src-tauri/gen/android/buildSrc/.gradle/
 /clients/web/src-tauri/gen/android/.gradle/
 /clients/web/src-tauri/gen/android/app/tauri.properties
-
-# Windows build outputs, synced shared assets and local runtime data
-/clients/windows/**/bin/
-/clients/windows/**/obj/
-/clients/windows/.vs/
-/clients/windows/assets/
-/clients/apple/Generated/
-/clients/apple/Sources/ParkCore/park_ffi.swift
-/clients/apple/.build/
-/clients/windows/data/
-/clients/windows/downloads/
-/clients/windows/logs/
-/clients/windows/cache/
-/clients/windows/publish/
 
 # iOS generated files and local signing configuration
 /ios/Pods/
