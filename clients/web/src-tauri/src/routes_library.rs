@@ -1,19 +1,31 @@
-use crate::state::{iso_now, ms_to_iso, now_ms, ApiError, AppState};
+use crate::state::{
+    iso_now, make_download_task_id, ms_to_iso, normalize_work, now_ms, random_hex,
+    spawn_worker_thread, split_download_task_id, ApiError, AppState,
+};
 use axum::{
-    body::Bytes,
+    body::{Body, Bytes},
     extract::{Path, Query, State},
-    http::{header, HeaderMap, HeaderValue, StatusCode},
+    http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
     routing::{delete, get, patch, post},
     Json, Router,
 };
 use base64::Engine as _;
 use park_ffi::{
-    BackupScope, ChapterKey, ComicFormat, DownloadBook, HistoryPosition,
-    MediaPosition, OfflineChapter, PageTurn, Request,
+    BackupScope, BrowseMethod, ChapterKey, ComicFormat, DownloadBook, HistoryPosition,
+    MediaPosition, OfflineChapter, PageTurn, Request, SourceFailure,
 };
+use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use serde_json::{json, Value};
-use std::{collections::HashMap, fs, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    io::{Read, Write},
+    path::{Path as FsPath, PathBuf},
+    sync::Arc,
+    time::{Duration, SystemTime},
+};
+use tokio_util::io::ReaderStream;
 
 pub fn router() -> Router<Arc<AppState>> {
     Router::new()
@@ -44,6 +56,8 @@ pub fn router() -> Router<Arc<AppState>> {
             "/api/v1/downloads/{id}/damaged-record",
             delete(remove_damaged_download),
         )
+        .route("/api/v1/downloads/{id}/lines", get(get_download_lines))
+        .route("/api/v1/downloads/{id}/line", post(choose_download_line))
         .route("/api/v1/downloads/{id}/export", get(export_download))
         .route(
             "/api/v1/works/{source}/{workId}/export",
@@ -671,6 +685,87 @@ async fn delete_history(
     Ok(Json(json!({ "deleted": true, "requestId": state.req_id() })))
 }
 
+fn source_failure_code(err: &SourceFailure) -> &'static str {
+    match err {
+        SourceFailure::LoginRequired => "LOGIN_REQUIRED",
+        SourceFailure::ConfirmationRequired => "VERIFICATION_REQUIRED",
+        SourceFailure::NotFound => "NOT_FOUND",
+        SourceFailure::Unsupported => "UNSUPPORTED",
+        SourceFailure::Timeout | SourceFailure::ReceiveTimeout => "TIMEOUT",
+        SourceFailure::Cancelled => "CANCELLED",
+        SourceFailure::AccessDenied | SourceFailure::FirewallBlocked => "BLOCKED",
+        SourceFailure::Limit => "RATE_LIMITED",
+        SourceFailure::Configuration => "CONFIG",
+        SourceFailure::Parse => "PARSE",
+        SourceFailure::Dns | SourceFailure::Connection | SourceFailure::Network => "NETWORK",
+        SourceFailure::Storage => "STORAGE",
+        SourceFailure::Unavailable => "UNAVAILABLE",
+    }
+}
+
+fn spawn_download_runner(state: Arc<AppState>, source: String, work_id: String) {
+    let svc = state.service.clone();
+    let store = state.store.clone();
+    spawn_worker_thread("dl-run", move || {
+        match svc.run_download(
+            store,
+            source.clone(),
+            work_id.clone(),
+            2,
+            2,
+            4,
+            Request::new(),
+        ) {
+            Ok(_) => {}
+            Err(err) => {
+                state.log(
+                    "warn",
+                    "download.error",
+                    Some(&source),
+                    Some(source_failure_code(&err)),
+                    None,
+                );
+            }
+        }
+        state.emit_download_event(json!({ "source": source, "workId": work_id }));
+    });
+}
+
+fn infer_media_and_domain(
+    cached: Option<&Value>,
+    stored: Option<&Value>,
+    manifest: Option<&Value>,
+    requested_media: Option<&str>,
+) -> (String, String) {
+    let domain = cached
+        .and_then(|w| w["category"].as_str().or_else(|| w["contentDomain"].as_str()))
+        .or_else(|| stored.and_then(|w| w["contentDomain"].as_str().or_else(|| w["category"].as_str())))
+        .or_else(|| manifest.and_then(|m| m["category"].as_str()))
+        .filter(|s| !s.is_empty())
+        .unwrap_or("comic")
+        .to_string();
+
+    let raw_media = requested_media
+        .filter(|s| !s.is_empty())
+        .or_else(|| cached.and_then(|w| w["mediaKind"].as_str()))
+        .or_else(|| stored.and_then(|w| w["mediaKind"].as_str()))
+        .or_else(|| manifest.and_then(|m| m["type"].as_str()))
+        .filter(|s| !s.is_empty());
+
+    let media = match raw_media {
+        Some(m) => m.to_string(),
+        None => match domain.as_str() {
+            "novel" => "novel",
+            "asmr" => "voice",
+            "jav" | "adult" | "anime" | "shortvideo" | "aiDrama" | "recording" | "live" => "video",
+            "feed" => "article",
+            _ => "comic",
+        }
+        .to_string(),
+    };
+    (media, domain)
+}
+
 async fn list_downloads(
     State(state): State<Arc<AppState>>,
     Query(q): Query<HashMap<String, String>>,
@@ -692,7 +787,25 @@ async fn list_downloads(
                 .store
                 .download_row_info(w.source.clone(), w.work_id.clone())
                 .ok();
-            let status_str = match info.as_ref().map(|i| i.status).or(w.download_status) {
+            let stored: Option<Value> = st
+                .store
+                .stored_work(w.source.clone(), w.work_id.clone())
+                .ok()
+                .flatten()
+                .and_then(|s| serde_json::from_str(&s).ok());
+            let cover_auth = stored
+                .as_ref()
+                .and_then(|v| v["cover"].as_str())
+                .filter(|s| !s.is_empty())
+                .map(|u| {
+                    st.authorize_media(
+                        &w.source,
+                        &format!("cover:{}:{}", w.source, w.work_id),
+                        u,
+                        None,
+                    )
+                });
+            let work_status_str = match info.as_ref().map(|i| i.status).or(w.download_status) {
                 Some(0) => "queued",
                 Some(1) => "running",
                 Some(2) => "paused",
@@ -701,28 +814,103 @@ async fn list_downloads(
                 _ if w.downloaded => "completed",
                 _ => "queued",
             };
-            let task_id = format!("{}:{}", w.source, w.work_id);
-            out.push(json!({
-                "taskId": task_id,
-                "source": w.source,
-                "workId": w.work_id,
-                "chapterId": w.chapters.first().map(|c| c.id.as_str()).unwrap_or("_"),
-                "variant": "default",
-                "workTitle": w.title,
-                "chapterTitle": w.chapters.first().map(|c| c.title.as_str()).unwrap_or(""),
-                "mediaKind": w.media,
-                "speed": Value::Null,
-                "createdAt": w.history_ms.map(ms_to_iso).unwrap_or_else(iso_now),
-                "status": status_str,
-                "completedCount": info.as_ref().map(|i| i.done).unwrap_or(0),
-                "totalCount": info.as_ref().map(|i| i.total).unwrap_or(1),
-                "bytes": info.as_ref().map(|i| i.bytes).unwrap_or(0),
-                "failureCode": info.as_ref().and_then(|i| i.error.clone()),
-                "damaged": w.invalid_download,
-                "recoverable": true,
-                "updatedAt": iso_now(),
-                "version": 1,
-            }));
+            let display_media = if w.media == "bundle" {
+                match w.content_domain.as_deref() {
+                    Some("asmr") => "voice",
+                    _ => "article",
+                }
+            } else if !w.media.is_empty() {
+                w.media.as_str()
+            } else {
+                w.item_kind.as_deref().unwrap_or("comic")
+            };
+
+            let completed_set: HashSet<String> = info
+                .as_ref()
+                .map(|i| i.completed.iter().cloned().collect())
+                .unwrap_or_default();
+            let chapters: Vec<OfflineChapter> = match info.as_ref() {
+                Some(i) if !i.chapters.is_empty() => i
+                    .chapters
+                    .iter()
+                    .map(|c| OfflineChapter {
+                        id: c.id.clone(),
+                        title: c.title.clone(),
+                    })
+                    .collect(),
+                _ if !w.chapters.is_empty() => w
+                    .chapters
+                    .iter()
+                    .map(|c| OfflineChapter {
+                        id: c.id.clone(),
+                        title: c.title.clone(),
+                    })
+                    .collect(),
+                _ => vec![OfflineChapter {
+                    id: "_".to_string(),
+                    title: w.title.clone(),
+                }],
+            };
+
+            let multi = chapters.len() > 1;
+            let total_bytes = info.as_ref().map(|i| i.bytes).unwrap_or(0);
+            let done_total = info.as_ref().map(|i| i.done).unwrap_or(0);
+            let count_total = info.as_ref().map(|i| i.total).unwrap_or(1).max(1);
+            let last_read_at = w.history_ms.map(ms_to_iso);
+
+            for (idx, ch) in chapters.iter().enumerate() {
+                let ch_completed = completed_set.contains(&ch.id)
+                    || (work_status_str == "completed" && !w.invalid_download);
+                let ch_status = if w.invalid_download {
+                    "failed"
+                } else if ch_completed {
+                    "completed"
+                } else if work_status_str == "completed" {
+                    "queued"
+                } else {
+                    work_status_str
+                };
+                let (ch_done, ch_total) = if multi {
+                    if ch_completed {
+                        (1u64, 1u64)
+                    } else {
+                        (0u64, 1u64)
+                    }
+                } else if ch_completed {
+                    let t = count_total.max(done_total).max(1);
+                    (t, t)
+                } else {
+                    (done_total, count_total)
+                };
+                let task_id = make_download_task_id(&w.source, &w.work_id, Some(&ch.id), multi);
+                let mut row = json!({
+                    "taskId": task_id,
+                    "source": w.source,
+                    "workId": w.work_id,
+                    "chapterId": ch.id,
+                    "chapterSort": idx,
+                    "variant": "default",
+                    "workTitle": if w.title.is_empty() { &w.work_id } else { &w.title },
+                    "chapterTitle": if ch.title.is_empty() { &ch.id } else { &ch.title },
+                    "mediaKind": display_media,
+                    "speed": Value::Null,
+                    "createdAt": last_read_at.clone().unwrap_or_else(iso_now),
+                    "lastReadAt": last_read_at,
+                    "status": ch_status,
+                    "completedCount": ch_done,
+                    "totalCount": ch_total,
+                    "bytes": if multi && idx > 0 { 0 } else { total_bytes },
+                    "failureCode": if ch_completed { Value::Null } else { json!(info.as_ref().and_then(|i| i.error.clone())) },
+                    "damaged": w.invalid_download,
+                    "recoverable": true,
+                    "updatedAt": iso_now(),
+                    "version": 1,
+                });
+                if let Some(ref auth) = cover_auth {
+                    row["coverAuthorization"] = auth.clone();
+                }
+                out.push(row);
+            }
         }
         Ok(out)
     })
@@ -741,18 +929,41 @@ async fn create_download(
 ) -> Result<Json<Value>, ApiError> {
     let source = body["source"]
         .as_str()
+        .filter(|s| !s.is_empty())
         .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"))?
         .to_string();
     let work_id = body["workId"]
         .as_str()
+        .filter(|s| !s.is_empty())
         .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"))?
         .to_string();
-    let chapter_id = body["chapterId"].as_str().unwrap_or("_").to_string();
-    let chapter_title = body["chapterTitle"]
+    let chapter_id = body["chapterId"]
         .as_str()
         .filter(|s| !s.is_empty())
+        .unwrap_or("_")
+        .to_string();
+    let chapter_title = body["chapterTitle"]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
         .unwrap_or(&chapter_id)
         .to_string();
+    let variant = body["variant"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let requested_media = body["mediaKind"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let node_raw = body.get("node").and_then(|v| {
+        if v.is_string() {
+            v.as_str().map(str::to_string)
+        } else if v.is_object() {
+            serde_json::to_string(v).ok()
+        } else {
+            None
+        }
+    });
 
     let st = state.clone();
     let s_c = source.clone();
@@ -760,73 +971,214 @@ async fn create_download(
     let c_c = chapter_id.clone();
     let ct_c = chapter_title.clone();
     let task = tokio::task::spawn_blocking(move || -> Result<Value, ApiError> {
-        let cached = st.get_cached_work(&s_c, &w_c);
+        let manifest = st.manifest_value(&s_c).ok();
+        let mut cached = st.get_cached_work(&s_c, &w_c);
+        let stored: Option<Value> = st
+            .store
+            .stored_work(s_c.clone(), w_c.clone())
+            .ok()
+            .flatten()
+            .and_then(|s| serde_json::from_str(&s).ok());
+        if cached.is_none() && stored.is_none() && s_c != "local" {
+            if let Some(ref m) = manifest {
+                if let Ok(raw_detail) =
+                    st.browse_value(&s_c, BrowseMethod::Detail, json!([w_c.clone()]))
+                {
+                    let norm = normalize_work(&st, &s_c, m, &raw_detail);
+                    cached = Some(norm);
+                }
+            }
+        }
+
         let title = cached
             .as_ref()
             .and_then(|w| w["title"].as_str())
+            .or_else(|| stored.as_ref().and_then(|w| w["title"].as_str()))
+            .filter(|s| !s.trim().is_empty())
             .unwrap_or(&w_c)
             .to_string();
-        let media = cached
-            .as_ref()
-            .and_then(|w| w["mediaKind"].as_str())
-            .unwrap_or("comic")
-            .to_string();
-        let domain = cached
-            .as_ref()
-            .and_then(|w| w["category"].as_str())
-            .unwrap_or("comic")
-            .to_string();
+        let (media, domain) = infer_media_and_domain(
+            cached.as_ref(),
+            stored.as_ref(),
+            manifest.as_ref(),
+            requested_media.as_deref(),
+        );
+        if domain == "live" {
+            return Err(ApiError::source_error(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "UNSUPPORTED",
+            ));
+        }
         let cover = cached
             .as_ref()
             .and_then(|w| w["cover"].as_str())
+            .or_else(|| stored.as_ref().and_then(|w| w["cover"].as_str()))
+            .filter(|s| !s.is_empty())
             .map(str::to_string);
-        let book = DownloadBook {
-            source: s_c.clone(),
-            work: w_c.clone(),
-            title: title.clone(),
-            media: media.clone(),
-            domain,
-            cover,
-            single_chapter_id: (c_c == "_").then(|| c_c.clone()),
-        };
-        let dl_dir = st.downloads_dir.to_string_lossy().into_owned();
-        let lines_opt = if media == "video" {
-            st.video_lines_cache
-                .lock()
-                .ok()
-                .and_then(|m| m.get(&(s_c.clone(), w_c.clone(), c_c.clone())).cloned())
-        } else {
-            None
-        };
-        let idx_opt = lines_opt.as_ref().map(|_| 0u32);
-        st.store.enqueue_download(
-            book,
-            vec![OfflineChapter {
-                id: c_c.clone(),
-                title: ct_c.clone(),
-            }],
-            dl_dir,
-            lines_opt,
-            idx_opt,
-        )?;
 
-        // Kick off background download execution on park-ffi SourceService
-        let svc = st.service.clone();
-        let store = st.store.clone();
-        let s2 = s_c.clone();
-        let w2 = w_c.clone();
-        let st_bg = st.clone();
-        std::thread::spawn(move || {
-            let _ = svc.run_download(store, s2.clone(), w2.clone(), 2, 2, 4, Request::new());
-            st_bg.emit_event("download.updated", json!({ "source": s2, "workId": w2 }));
-        });
+        let dl_dir = st.downloads_dir.to_string_lossy().into_owned();
+        let mut effective_chapter_id = c_c.clone();
+
+        match media.as_str() {
+            "video" => {
+                let cached_lines = st
+                    .video_lines_cache
+                    .lock()
+                    .ok()
+                    .and_then(|m| m.get(&(s_c.clone(), w_c.clone(), c_c.clone())).cloned());
+                let lines = match cached_lines {
+                    Some(l) => l,
+                    None => {
+                        let req = Request::new();
+                        match st.service.video_lines(
+                            s_c.clone(),
+                            w_c.clone(),
+                            c_c.clone(),
+                            req.clone(),
+                        ) {
+                            Ok(l) => {
+                                if let Ok(mut m) = st.video_lines_cache.lock() {
+                                    if m.len() > 64 {
+                                        m.clear();
+                                    }
+                                    m.insert((s_c.clone(), w_c.clone(), c_c.clone()), l.clone());
+                                }
+                                l
+                            }
+                            Err(err) => {
+                                st.log(
+                                    "warn",
+                                    "download.error",
+                                    Some(&s_c),
+                                    Some(source_failure_code(&err)),
+                                    None,
+                                );
+                                return Err(ApiError::from(err));
+                            }
+                        }
+                    }
+                };
+                if lines.web_playback().is_some() {
+                    return Err(ApiError::source_error(
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        "UNSUPPORTED",
+                    ));
+                }
+                let opts = lines.options();
+                if opts.is_empty() {
+                    return Err(ApiError::source_error(
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        "UNSUPPORTED",
+                    ));
+                }
+                let chosen_idx = variant
+                    .as_deref()
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .filter(|&i| i < opts.len())
+                    .or_else(|| opts.iter().position(|o| o.preferred))
+                    .unwrap_or(0) as u32;
+                let existing = st.store.download_row_info(s_c.clone(), w_c.clone()).ok();
+                let single_id = if existing.is_none() && c_c == "_" {
+                    Some(c_c.clone())
+                } else {
+                    None
+                };
+                let book = DownloadBook {
+                    source: s_c.clone(),
+                    work: w_c.clone(),
+                    title: title.clone(),
+                    media: "video".to_string(),
+                    domain: domain.clone(),
+                    cover: cover.clone(),
+                    single_chapter_id: single_id,
+                };
+                st.store
+                    .enqueue_download(
+                        book,
+                        vec![OfflineChapter {
+                            id: c_c.clone(),
+                            title: ct_c.clone(),
+                        }],
+                        dl_dir,
+                        Some(lines),
+                        Some(chosen_idx),
+                    )
+                    .map_err(|e| match e {
+                        park_ffi::StorageError::InvalidDownload => ApiError::source_error(
+                            StatusCode::UNPROCESSABLE_ENTITY,
+                            "UNSUPPORTED",
+                        ),
+                        other => ApiError::from(other),
+                    })?;
+            }
+            "voice" | "article" | "bundle" => {
+                let book_media = if media == "voice" { "voice" } else { "article" };
+                let book = DownloadBook {
+                    source: s_c.clone(),
+                    work: w_c.clone(),
+                    title: title.clone(),
+                    media: book_media.to_string(),
+                    domain: domain.clone(),
+                    cover: cover.clone(),
+                    single_chapter_id: None,
+                };
+                if node_raw.is_none() {
+                    effective_chapter_id = "_".to_string();
+                }
+                st.store
+                    .enqueue_attachment_bundle(book, node_raw, None, dl_dir)?;
+            }
+            _ => {
+                let dl_media = if media == "novel" { "novel" } else { "comic" };
+                let existing = st.store.download_row_info(s_c.clone(), w_c.clone()).ok();
+                let single_id = if existing.is_none() && c_c == "_" {
+                    Some(c_c.clone())
+                } else {
+                    None
+                };
+                let book = DownloadBook {
+                    source: s_c.clone(),
+                    work: w_c.clone(),
+                    title: title.clone(),
+                    media: dl_media.to_string(),
+                    domain: domain.clone(),
+                    cover: cover.clone(),
+                    single_chapter_id: single_id,
+                };
+                st.store.enqueue_download(
+                    book,
+                    vec![OfflineChapter {
+                        id: c_c.clone(),
+                        title: ct_c.clone(),
+                    }],
+                    dl_dir,
+                    None,
+                    None,
+                )?;
+            }
+        }
+
+        // Kick off background download execution on an 8 MiB stack worker thread
+        spawn_download_runner(st.clone(), s_c.clone(), w_c.clone());
+
+        let chapter_count = st
+            .store
+            .download_row_info(s_c.clone(), w_c.clone())
+            .map(|i| i.chapters.len())
+            .unwrap_or(1);
+        let task_id = make_download_task_id(
+            &s_c,
+            &w_c,
+            Some(&effective_chapter_id),
+            chapter_count > 1,
+        );
 
         Ok(json!({
-            "taskId": format!("{}:{}", s_c, w_c),
+            "taskId": task_id,
             "source": s_c,
             "workId": w_c,
-            "chapterId": c_c,
-            "variant": "default",
+            "chapterId": effective_chapter_id,
+            "variant": variant.unwrap_or_else(|| "default".to_string()),
             "workTitle": title,
             "chapterTitle": ct_c,
             "mediaKind": media,
@@ -846,26 +1198,125 @@ async fn create_download(
     .await
     .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
 
-    state.emit_event("download.updated", task.clone());
+    state.emit_download_event(task.clone());
     Ok(Json(task))
 }
 
-fn split_task_id(id: &str) -> Result<(String, String), ApiError> {
-    let (s, w) = id
-        .split_once(':')
+async fn get_download_lines(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let (source, work_id, chapter_opt) = split_download_task_id(&id)?;
+    let st = state.clone();
+    let payload = tokio::task::spawn_blocking(move || -> Result<Value, ApiError> {
+        let chapter_id = match chapter_opt {
+            Some(c) => c,
+            None => st
+                .store
+                .download_row_info(source.clone(), work_id.clone())
+                .ok()
+                .and_then(|i| i.chapters.into_iter().next().map(|c| c.id))
+                .unwrap_or_else(|| "_".to_string()),
+        };
+        let lines = st
+            .service
+            .video_lines(source.clone(), work_id.clone(), chapter_id.clone(), Request::new())
+            .map_err(ApiError::from)?;
+        if lines.web_playback().is_some() {
+            return Err(ApiError::source_error(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "UNSUPPORTED",
+            ));
+        }
+        let opts = lines.options();
+        if let Ok(mut cache) = st.video_lines_cache.lock() {
+            if cache.len() > 64 {
+                cache.clear();
+            }
+            cache.insert((source.clone(), work_id.clone(), chapter_id.clone()), lines);
+        }
+        let items: Vec<Value> = opts
+            .into_iter()
+            .enumerate()
+            .map(|(idx, opt)| {
+                json!({
+                    "key": idx.to_string(),
+                    "label": opt.label,
+                    "preferred": opt.preferred,
+                })
+            })
+            .collect();
+        Ok(json!({
+            "version": 1,
+            "items": items,
+            "requestId": st.req_id(),
+        }))
+    })
+    .await
+    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    Ok(Json(payload))
+}
+
+async fn choose_download_line(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    let (source, work_id, chapter_opt) = split_download_task_id(&id)?;
+    let idx: u32 = body["key"]
+        .as_str()
+        .and_then(|s| s.parse().ok())
+        .or_else(|| body["key"].as_u64().and_then(|n| u32::try_from(n).ok()))
         .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"))?;
-    Ok((s.to_string(), w.to_string()))
+    let st = state.clone();
+    tokio::task::spawn_blocking(move || -> Result<(), ApiError> {
+        let chapter_id = match chapter_opt {
+            Some(c) => c,
+            None => st
+                .store
+                .download_row_info(source.clone(), work_id.clone())
+                .ok()
+                .and_then(|i| i.chapters.into_iter().next().map(|c| c.id))
+                .unwrap_or_else(|| "_".to_string()),
+        };
+        let cached = st
+            .video_lines_cache
+            .lock()
+            .ok()
+            .and_then(|m| m.get(&(source.clone(), work_id.clone(), chapter_id.clone())).cloned());
+        let lines = match cached {
+            Some(l) => l,
+            None => st
+                .service
+                .video_lines(source.clone(), work_id.clone(), chapter_id.clone(), Request::new())
+                .map_err(ApiError::from)?,
+        };
+        let key = ChapterKey {
+            source: source.clone(),
+            work_id: work_id.clone(),
+            chapter_id,
+        };
+        st.store.choose_video_download_line(key, lines, idx)?;
+        let _ = st.store.set_download_queued(source.clone(), work_id.clone(), true);
+        spawn_download_runner(st.clone(), source, work_id);
+        Ok(())
+    })
+    .await
+    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    state.emit_download_event(json!({ "taskId": id, "status": "queued" }));
+    Ok(Json(json!({ "taskId": id, "status": "queued", "requestId": state.req_id() })))
 }
 
 async fn pause_download(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    let (s, w) = split_task_id(&id)?;
+    let (s, w, _) = split_download_task_id(&id)?;
     let store = state.store.clone();
     tokio::task::spawn_blocking(move || store.set_download_queued(s, w, false))
         .await
         .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    state.emit_download_event(json!({ "taskId": id, "status": "paused" }));
     Ok(Json(json!({ "taskId": id, "status": "paused", "requestId": state.req_id() })))
 }
 
@@ -873,19 +1324,16 @@ async fn resume_download(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    let (s, w) = split_task_id(&id)?;
+    let (s, w, _) = split_download_task_id(&id)?;
     let st = state.clone();
     tokio::task::spawn_blocking(move || -> Result<(), ApiError> {
         st.store.set_download_queued(s.clone(), w.clone(), true)?;
-        let svc = st.service.clone();
-        let store = st.store.clone();
-        std::thread::spawn(move || {
-            let _ = svc.run_download(store, s, w, 2, 2, 4, Request::new());
-        });
+        spawn_download_runner(st.clone(), s, w);
         Ok(())
     })
     .await
     .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    state.emit_download_event(json!({ "taskId": id, "status": "queued" }));
     Ok(Json(json!({ "taskId": id, "status": "queued", "requestId": state.req_id() })))
 }
 
@@ -907,12 +1355,15 @@ async fn delete_download(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    let (s, w) = split_task_id(&id)?;
+    let (s, w, ch) = split_download_task_id(&id)?;
     let store = state.store.clone();
-    tokio::task::spawn_blocking(move || store.delete_download(s, w, Vec::new()))
-        .await
-        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
-    state.emit_event("download.updated", json!({ "taskId": id, "deleted": true }));
+    tokio::task::spawn_blocking(move || {
+        let targets = ch.map(|c| vec![c]).unwrap_or_default();
+        store.delete_download(s, w, targets)
+    })
+    .await
+    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    state.emit_download_event(json!({ "taskId": id, "deleted": true }));
     Ok(Json(json!({ "deleted": true, "requestId": state.req_id() })))
 }
 
@@ -920,12 +1371,113 @@ async fn remove_damaged_download(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    let (s, w) = split_task_id(&id)?;
+    let (s, w, _) = split_download_task_id(&id)?;
     let store = state.store.clone();
     tokio::task::spawn_blocking(move || store.remove_invalid_download(s, w))
         .await
         .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    state.emit_download_event(json!({ "taskId": id, "removed": true }));
     Ok(Json(json!({ "taskId": id, "requestId": state.req_id() })))
+}
+
+fn sanitize_export_stem(raw: &str) -> String {
+    let cleaned: String = raw
+        .chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_matches('.');
+    if trimmed.is_empty() {
+        "export".to_string()
+    } else {
+        trimmed.chars().take(80).collect()
+    }
+}
+
+fn ascii_fallback_filename(name: &str, ext: &str) -> String {
+    let stem: String = name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        .take(64)
+        .collect();
+    let stem = stem.trim_matches('.');
+    if stem.is_empty() {
+        format!("pulppark-export.{ext}")
+    } else if stem.to_ascii_lowercase().ends_with(&format!(".{ext}")) {
+        stem.to_string()
+    } else {
+        format!("{stem}.{ext}")
+    }
+}
+
+fn cleanup_stale_exports(export_root: &FsPath) {
+    let Ok(entries) = fs::read_dir(export_root) else {
+        return;
+    };
+    let cutoff = SystemTime::now().checked_sub(Duration::from_secs(3600));
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if let (Some(limit), Ok(meta)) = (cutoff, entry.metadata()) {
+            if let Ok(modified) = meta.modified() {
+                if modified < limit {
+                    if meta.is_dir() {
+                        let _ = fs::remove_dir_all(&path);
+                    } else {
+                        let _ = fs::remove_file(&path);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn zip_export_files(dest_zip: &FsPath, files: &[(PathBuf, String)]) -> Result<(), ApiError> {
+    use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
+    let out = fs::File::create(dest_zip)
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "STORAGE"))?;
+    let mut writer = ZipWriter::new(out);
+    let opts = SimpleFileOptions::default()
+        .compression_method(CompressionMethod::Stored)
+        .large_file(true);
+    let mut buf = [0u8; 65536];
+    let mut used = HashSet::new();
+    for (path, raw_name) in files {
+        let mut entry_name = raw_name.replace(['\\', '/'], "_");
+        if entry_name.is_empty() {
+            entry_name = "file".to_string();
+        }
+        let mut unique = entry_name.clone();
+        let mut n = 2usize;
+        while !used.insert(unique.clone()) {
+            unique = format!("{n}-{entry_name}");
+            n += 1;
+        }
+        writer
+            .start_file(&unique, opts)
+            .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "STORAGE"))?;
+        let mut input = fs::File::open(path)
+            .map_err(|_| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))?;
+        loop {
+            let read_n = input
+                .read(&mut buf)
+                .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "STORAGE"))?;
+            if read_n == 0 {
+                break;
+            }
+            writer
+                .write_all(&buf[..read_n])
+                .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "STORAGE"))?;
+        }
+    }
+    writer
+        .finish()
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "STORAGE"))?;
+    Ok(())
 }
 
 async fn export_download(
@@ -933,8 +1485,8 @@ async fn export_download(
     Path(id): Path<String>,
     Query(q): Query<HashMap<String, String>>,
 ) -> Result<Response, ApiError> {
-    let (s, w) = split_task_id(&id)?;
-    export_work(State(state), Path((s, w)), Query(q)).await
+    let (s, w, ch) = split_download_task_id(&id)?;
+    export_work_impl(state, s, w, ch, q).await
 }
 
 async fn export_work(
@@ -942,50 +1494,257 @@ async fn export_work(
     Path((source, work_id)): Path<(String, String)>,
     Query(q): Query<HashMap<String, String>>,
 ) -> Result<Response, ApiError> {
-    let fmt = q.get("format").map(String::as_str).unwrap_or("cbz");
-    let comic_fmt = match fmt {
-        "pdf" => ComicFormat::Pdf,
-        _ => ComicFormat::Cbz,
-    };
-    let ext = if fmt == "pdf" { "pdf" } else { "cbz" };
-    let mime = if fmt == "pdf" {
-        "application/pdf"
-    } else {
-        "application/vnd.comicbook+zip"
-    };
-    let store = state.store.clone();
-    let dl_dir = state.downloads_dir.to_string_lossy().into_owned();
+    export_work_impl(state, source, work_id, None, q).await
+}
+
+async fn export_work_impl(
+    state: Arc<AppState>,
+    source: String,
+    work_id: String,
+    chapter_opt: Option<String>,
+    q: HashMap<String, String>,
+) -> Result<Response, ApiError> {
+    let fmt = q
+        .get("format")
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "cbz".to_string());
+    let default_pages = state
+        .settings
+        .read()
+        .ok()
+        .and_then(|s| s["pdfPagesPerFile"].as_i64())
+        .unwrap_or(300);
+    let max_pages = q
+        .get("pagesPerFile")
+        .and_then(|s| s.parse::<i64>().ok())
+        .unwrap_or(default_pages)
+        .clamp(0, 5000) as i32;
+    let locale = state
+        .settings
+        .read()
+        .ok()
+        .and_then(|s| s["language"].as_str().filter(|v| !v.is_empty()).map(str::to_string))
+        .unwrap_or_else(|| "zh-CN".to_string());
+
+    let st = state.clone();
     let s_c = source.clone();
     let w_c = work_id.clone();
-    let bytes = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, ApiError> {
-        let chapters = store.download_chapters(s_c.clone(), w_c.clone())?;
-        let ch_ids: Vec<String> = chapters.into_iter().map(|c| c.id).collect();
-        let files = store.export_windows_comic(
-            s_c,
-            w_c,
-            ch_ids,
-            comic_fmt,
-            300,
-            dl_dir,
-            "zh-CN".into(),
-            Request::new(),
-        )?;
-        let out_path = files
-            .first()
-            .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))?;
-        fs::read(out_path).map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "STORAGE"))
-    })
-    .await
-    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    let fmt_c = fmt.clone();
+    let (out_path, filename, mime, ext): (PathBuf, String, &'static str, &'static str) =
+        tokio::task::spawn_blocking(move || -> Result<(PathBuf, String, &'static str, &'static str), ApiError> {
+            let export_root = st.cache_dir.join("exports");
+            fs::create_dir_all(&export_root)
+                .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "STORAGE"))?;
+            cleanup_stale_exports(&export_root);
+            let export_dir = export_root.join(format!("exp-{}", random_hex(8)));
+            fs::create_dir_all(&export_dir)
+                .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "STORAGE"))?;
 
-    let mut res = (StatusCode::OK, bytes).into_response();
+            let info = st
+                .store
+                .download_row_info(s_c.clone(), w_c.clone())
+                .map_err(ApiError::from)?;
+            let work_meta = st
+                .store
+                .library_works()
+                .ok()
+                .and_then(|list| {
+                    list.into_iter()
+                        .find(|w| w.source == s_c && w.work_id == w_c)
+                });
+            let media = work_meta
+                .as_ref()
+                .map(|w| w.media.as_str())
+                .filter(|m| !m.is_empty())
+                .unwrap_or("comic")
+                .to_string();
+            let title = work_meta
+                .as_ref()
+                .map(|w| w.title.clone())
+                .filter(|t| !t.trim().is_empty())
+                .unwrap_or_else(|| w_c.clone());
+            let chapter_id = chapter_opt
+                .or_else(|| info.completed.first().cloned())
+                .or_else(|| info.chapters.first().map(|c| c.id.clone()))
+                .unwrap_or_else(|| "_".to_string());
+
+            if fmt_c == "raw" && media == "video" {
+                let key = ChapterKey {
+                    source: s_c.clone(),
+                    work_id: w_c.clone(),
+                    chapter_id,
+                };
+                let exported = st.store.export_video_episode(
+                    key,
+                    export_dir.to_string_lossy().into_owned(),
+                    Request::new(),
+                )?;
+                let path = PathBuf::from(&exported);
+                let ext_str = path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(|e| e.to_ascii_lowercase())
+                    .unwrap_or_else(|| "mp4".to_string());
+                let (mime, ext) = match ext_str.as_str() {
+                    "zip" => ("application/zip", "zip"),
+                    "webm" => ("video/webm", "webm"),
+                    "mkv" => ("video/x-matroska", "mkv"),
+                    _ => ("video/mp4", "mp4"),
+                };
+                let name = format!("{}.{}", sanitize_export_stem(&title), ext);
+                return Ok((path, name, mime, ext));
+            }
+
+            if fmt_c == "raw" && media == "novel" {
+                let key = ChapterKey {
+                    source: s_c.clone(),
+                    work_id: w_c.clone(),
+                    chapter_id,
+                };
+                let doc = st.store.offline_novel(key, locale, "none".to_string())?;
+                let name = format!("{}.txt", sanitize_export_stem(&title));
+                let out = export_dir.join(&name);
+                fs::write(&out, doc.text.as_bytes())
+                    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "STORAGE"))?;
+                return Ok((out, name, "text/plain; charset=utf-8", "txt"));
+            }
+
+            if fmt_c == "raw" && media == "bundle" {
+                let key = ChapterKey {
+                    source: s_c.clone(),
+                    work_id: w_c.clone(),
+                    chapter_id,
+                };
+                let bundle = st.store.offline_bundle(key.clone())?;
+                let mut resolved: Vec<(PathBuf, String)> = Vec::new();
+                for entry in bundle.entries {
+                    if let Ok(bf) = st.store.bundle_file(key.clone(), entry.id.clone()) {
+                        let p = PathBuf::from(&bf.path);
+                        if p.is_file() {
+                            let safe = sanitize_export_stem(&entry.name);
+                            let fname = match p.extension().and_then(|e| e.to_str()) {
+                                Some(ext) if !safe.to_ascii_lowercase().ends_with(&format!(".{}", ext.to_ascii_lowercase())) => {
+                                    format!("{safe}.{ext}")
+                                }
+                                _ => safe,
+                            };
+                            resolved.push((p, fname));
+                        }
+                    }
+                }
+                if resolved.is_empty() {
+                    return Err(ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"));
+                }
+                if resolved.len() == 1 {
+                    let (p, fname) = resolved.remove(0);
+                    let ext_lower = p
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .map(|e| e.to_ascii_lowercase())
+                        .unwrap_or_default();
+                    let (mime, ext) = match ext_lower.as_str() {
+                        "mp4" => ("video/mp4", "mp4"),
+                        "mp3" => ("audio/mpeg", "mp3"),
+                        "m4a" => ("audio/mp4", "m4a"),
+                        "wav" => ("audio/wav", "wav"),
+                        "flac" => ("audio/flac", "flac"),
+                        "ogg" => ("audio/ogg", "ogg"),
+                        "jpg" | "jpeg" => ("image/jpeg", "jpg"),
+                        "png" => ("image/png", "png"),
+                        "webp" => ("image/webp", "webp"),
+                        "zip" => ("application/zip", "zip"),
+                        _ => ("application/octet-stream", "bin"),
+                    };
+                    return Ok((p, fname, mime, ext));
+                }
+                let zip_name = format!("{}.zip", sanitize_export_stem(&title));
+                let zip_path = export_dir.join(&zip_name);
+                zip_export_files(&zip_path, &resolved)?;
+                return Ok((zip_path, zip_name, "application/zip", "zip"));
+            }
+
+            let comic_fmt = if fmt_c == "pdf" {
+                ComicFormat::Pdf
+            } else {
+                ComicFormat::Cbz
+            };
+            let files = st.store.export_comic(
+                s_c.clone(),
+                w_c.clone(),
+                comic_fmt,
+                max_pages,
+                export_dir.to_string_lossy().into_owned(),
+                st.cache_dir.to_string_lossy().into_owned(),
+                locale,
+                Request::new(),
+            )?;
+            if files.is_empty() {
+                return Err(ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"));
+            }
+            if files.len() == 1 {
+                let fname = files[0].clone();
+                let path = export_dir.join(&fname);
+                if !path.is_file() {
+                    return Err(ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"));
+                }
+                let (mime, ext) = if fmt_c == "pdf" {
+                    ("application/pdf", "pdf")
+                } else {
+                    ("application/vnd.comicbook+zip", "cbz")
+                };
+                return Ok((path, fname, mime, ext));
+            }
+            let pairs: Vec<(PathBuf, String)> = files
+                .into_iter()
+                .map(|f| (export_dir.join(&f), f))
+                .filter(|(p, _)| p.is_file())
+                .collect();
+            if pairs.is_empty() {
+                return Err(ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"));
+            }
+            let zip_name = format!("{}-{}.zip", sanitize_export_stem(&title), fmt_c);
+            let zip_path = export_dir.join(&zip_name);
+            zip_export_files(&zip_path, &pairs)?;
+            Ok((zip_path, zip_name, "application/zip", "zip"))
+        })
+        .await
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+
+    let file = tokio::fs::File::open(&out_path)
+        .await
+        .map_err(|_| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))?;
+    let file_len = file
+        .metadata()
+        .await
+        .map(|m| m.len())
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "STORAGE"))?;
+    let stream = ReaderStream::with_capacity(file, 64 * 1024);
+    let body = Body::from_stream(stream);
+
+    state.log("info", "download.export", Some(&source), None, Some(200));
+
+    let ascii_name = ascii_fallback_filename(&filename, ext);
+    let encoded_name = utf8_percent_encode(&filename, NON_ALPHANUMERIC).to_string();
+    let mut res = (StatusCode::OK, body).into_response();
     res.headers_mut()
         .insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
+    res.headers_mut()
+        .insert(header::CONTENT_LENGTH, HeaderValue::from(file_len));
+    res.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    res.headers_mut().insert(
+        HeaderName::from_static("x-content-type-options"),
+        HeaderValue::from_static("nosniff"),
+    );
     if let Ok(cd) = HeaderValue::from_str(&format!(
-        "attachment; filename=\"{}-{}.{}\"",
-        source, work_id, ext
+        "attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{encoded_name}"
     )) {
         res.headers_mut().insert(header::CONTENT_DISPOSITION, cd);
+    }
+    if let Ok(xf) = HeaderValue::from_str(&encoded_name) {
+        res.headers_mut()
+            .insert(HeaderName::from_static("x-export-filename"), xf);
     }
     Ok(res)
 }
@@ -1009,7 +1768,7 @@ async fn import_cbz(
             .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "STORAGE"))?;
         let file_str = tmp.path().to_string_lossy().into_owned();
         let dl_dir = st.downloads_dir.to_string_lossy().into_owned();
-        let work_id = st.store.import_windows_comic(
+        let work_id = st.store.import_comic(
             file_str,
             raw_name.clone(),
             dl_dir,
@@ -1024,7 +1783,7 @@ async fn import_cbz(
     })
     .await
     .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
-    state.emit_event("download.updated", res.clone());
+    state.emit_download_event(res.clone());
     Ok(Json(res))
 }
 
@@ -1581,7 +2340,7 @@ async fn list_subscription_events(
             }
             if !to_run.is_empty() {
                 let bg = state.clone();
-                std::thread::spawn(move || {
+                spawn_worker_thread("sub-cover-backfill", move || {
                     let mut total = 0usize;
                     for id in to_run {
                         if let Ok(n) = bg.service.backfill_subscription_covers(

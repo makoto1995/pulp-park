@@ -291,7 +291,7 @@ fn spawn_background_workers(state: Arc<AppState>) {
     // Pre-warm plugin manifest cache in background so /api/v1/sources & "Add Subscription" respond instantly.
     {
         let warm_state = state.clone();
-        std::thread::spawn(move || {
+        crate::state::spawn_worker_thread("manifest-warm", move || {
             if let Ok(reg_str) = warm_state.service.plugin_registry(Request::new()) {
                 if let Ok(reg) = serde_json::from_str::<serde_json::Value>(&reg_str) {
                     if let Some(rows) = reg["sources"].as_array() {
@@ -309,7 +309,7 @@ fn spawn_background_workers(state: Arc<AppState>) {
     // Background subscription scheduler (respects subscriptionsEnabled & incognito).
     {
         let sched_state = state.clone();
-        std::thread::spawn(move || {
+        crate::state::spawn_worker_thread("sub-scheduler", move || {
             std::thread::sleep(std::time::Duration::from_secs(15));
             loop {
                 let (enabled, incognito) = sched_state
@@ -381,6 +381,7 @@ pub fn run() {
     };
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
+        .thread_stack_size(8 * 1024 * 1024)
         .enable_all()
         .build()
         .expect("tokio runtime init failed");
@@ -468,8 +469,9 @@ pub fn run() {
                 .store(local_addr.port(), std::sync::atomic::Ordering::Relaxed);
 
             let router = build_router(state.clone());
-            std::thread::spawn(move || {
+            crate::state::spawn_worker_thread("android-http", move || {
                 let rt = tokio::runtime::Builder::new_multi_thread()
+                    .thread_stack_size(8 * 1024 * 1024)
                     .enable_all()
                     .build()
                     .expect("android tokio runtime");

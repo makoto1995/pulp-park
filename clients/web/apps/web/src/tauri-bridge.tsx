@@ -18,6 +18,7 @@ type AndroidNativeBridge = {
   isAndroid?: () => boolean;
   openSiteAuth?: (payloadJson: string) => void;
   shareTextFile?: (filename: string, mimeType: string, content: string) => boolean;
+  downloadAndShare?: (url: string, filename: string, mimeType: string) => boolean;
 };
 
 function getAndroidBridge(): AndroidNativeBridge | undefined {
@@ -50,6 +51,18 @@ export function shareAndroidTextFile(filename: string, mimeType: string, content
   if (!bridge?.shareTextFile) return false;
   try {
     return bridge.shareTextFile(filename, mimeType, content) === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Streams a local loopback export/download URL natively on Android and opens the system share/save sheet. */
+export function downloadAndroidFile(url: string, filename = '', mimeType = ''): boolean {
+  const bridge = getAndroidBridge();
+  if (!bridge?.downloadAndShare) return false;
+  try {
+    const resolved = new URL(url, window.location.origin).href;
+    return bridge.downloadAndShare(resolved, filename, mimeType) === true;
   } catch {
     return false;
   }

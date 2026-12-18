@@ -118,6 +118,8 @@ fn is_allowed_log_event(event: &str) -> bool {
             | "auth.complete"
             | "auth.verify"
             | "subscription.check"
+            | "download.error"
+            | "download.export"
             | "logs.exported"
     )
 }
@@ -359,6 +361,11 @@ impl AppState {
             "payload": payload,
         });
         let _ = self.events_tx.send(evt);
+    }
+
+    pub fn emit_download_event(&self, payload: Value) {
+        self.emit_event("download.statusChanged", payload.clone());
+        self.emit_event("download.updated", payload);
     }
 
     pub fn log(&self, level: &str, event: &str, source: Option<&str>, code: Option<&str>, status: Option<u16>) {
@@ -793,6 +800,52 @@ pub fn ms_to_iso(ms: i64) -> String {
         .unwrap_or_else(iso_now)
 }
 
+/// Spawn a background worker thread with an 8 MiB stack (Android Bionic defaults to 1 MiB,
+/// which overflows when QuickJS + html5ever + image/PDF processing run on background workers)
+/// and catch any unexpected unwind so a single background job never terminates the process.
+pub fn spawn_worker_thread<F>(name: &str, f: F)
+where
+    F: FnOnce() + Send + 'static,
+{
+    let builder = std::thread::Builder::new()
+        .name(name.to_string())
+        .stack_size(8 * 1024 * 1024);
+    let _ = builder.spawn(move || {
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+    });
+}
+
+/// Parse download/offline taskId supporting both `{source}:{workId}` and `{source}:{workId}::{chapterId}`.
+pub fn split_download_task_id(id: &str) -> Result<(String, String, Option<String>), ApiError> {
+    let trimmed = id.trim();
+    if trimmed.is_empty() {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"));
+    }
+    let (work_part, chapter_opt) = match trimmed.rsplit_once("::") {
+        Some((left, ch)) if left.contains(':') && !ch.is_empty() => (left, Some(ch.to_string())),
+        _ => (trimmed, None),
+    };
+    let (source, work_id) = work_part
+        .split_once(':')
+        .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"))?;
+    if source.is_empty() || work_id.is_empty() {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"));
+    }
+    Ok((source.to_string(), work_id.to_string(), chapter_opt))
+}
+
+pub fn make_download_task_id(
+    source: &str,
+    work_id: &str,
+    chapter_id: Option<&str>,
+    multi_chapter: bool,
+) -> String {
+    match chapter_id {
+        Some(ch) if multi_chapter && !ch.is_empty() => format!("{source}:{work_id}::{ch}"),
+        _ => format!("{source}:{work_id}"),
+    }
+}
+
 /// Normalize a plugin-returned work object into the Web frontend `ApiWork` shape.
 pub fn normalize_work(state: &AppState, source: &str, manifest: &Value, raw: &Value) -> Value {
     let work_id = raw["id"]
@@ -1075,7 +1128,9 @@ impl From<SourceFailure> for ApiError {
 impl From<StorageError> for ApiError {
     fn from(err: StorageError) -> Self {
         match err {
-            StorageError::MissingWork => Self::new(StatusCode::NOT_FOUND, "NOT_FOUND"),
+            StorageError::MissingWork | StorageError::UnavailableDownload => {
+                Self::new(StatusCode::NOT_FOUND, "NOT_FOUND")
+            }
             StorageError::Conflict => Self::new(StatusCode::CONFLICT, "CONFLICT"),
             StorageError::Cancelled => Self::new(StatusCode::REQUEST_TIMEOUT, "CANCELLED"),
             StorageError::InvalidProgress | StorageError::InvalidDownload | StorageError::InvalidBackup => {

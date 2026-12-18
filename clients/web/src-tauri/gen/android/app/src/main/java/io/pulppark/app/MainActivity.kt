@@ -21,6 +21,10 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLDecoder
 
 class MainActivity : TauriActivity() {
   private var primaryWebView: WebView? = null
@@ -126,6 +130,134 @@ class MainActivity : TauriActivity() {
       mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
     }
     webView.addJavascriptInterface(AndroidBridge(), "HentaiParkAndroid")
+    webView.setDownloadListener { url, _, contentDisposition, mimeType, _ ->
+      if (isLoopbackHttpUrl(url)) {
+        val suggested = extractFilenameFromHeader(contentDisposition).orEmpty()
+        startLocalDownloadAndShare(url, suggested, mimeType.orEmpty())
+      }
+    }
+  }
+
+  private fun isLoopbackHttpUrl(raw: String?): Boolean {
+    if (raw.isNullOrBlank()) return false
+    return try {
+      val parsed = URL(raw)
+      parsed.protocol == "http" && (parsed.host == "127.0.0.1" || parsed.host == "localhost")
+    } catch (_: Throwable) {
+      false
+    }
+  }
+
+  private fun extractFilenameFromHeader(header: String?): String? {
+    if (header.isNullOrBlank()) return null
+    val utf8Match = Regex("filename\\*=UTF-8''([^;]+)", RegexOption.IGNORE_CASE).find(header)
+    if (utf8Match != null) {
+      val decoded = runCatching { URLDecoder.decode(utf8Match.groupValues[1].trim(), "UTF-8") }.getOrNull()
+      if (!decoded.isNullOrBlank()) return decoded
+    }
+    val plainMatch = Regex("filename=\"?([^\";]+)\"?", RegexOption.IGNORE_CASE).find(header)
+    return plainMatch?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
+  }
+
+  private fun sanitizeExportFilename(raw: String, mime: String): String {
+    val cleaned = raw
+      .trim()
+      .replace(Regex("[/\\\\:*?\"<>|\\p{Cntrl}]"), "_")
+      .trim('.')
+      .take(96)
+    val defaultExt = when {
+      mime.contains("pdf", ignoreCase = true) -> ".pdf"
+      mime.contains("comicbook", ignoreCase = true) -> ".cbz"
+      mime.contains("zip", ignoreCase = true) -> ".zip"
+      mime.contains("mp4", ignoreCase = true) -> ".mp4"
+      mime.contains("webm", ignoreCase = true) -> ".webm"
+      mime.contains("json", ignoreCase = true) -> ".json"
+      mime.contains("text/plain", ignoreCase = true) -> ".txt"
+      else -> ".bin"
+    }
+    if (cleaned.isEmpty()) return "pulppark-export$defaultExt"
+    return if (cleaned.contains('.')) cleaned else "$cleaned$defaultExt"
+  }
+
+  private fun startLocalDownloadAndShare(url: String, filename: String, mimeType: String): Boolean {
+    if (!isLoopbackHttpUrl(url)) return false
+    runOnUiThread {
+      Toast.makeText(this@MainActivity, "正在准备导出文件…", Toast.LENGTH_SHORT).show()
+    }
+    Thread({
+      var conn: HttpURLConnection? = null
+      try {
+        conn = (URL(url).openConnection() as HttpURLConnection).apply {
+          requestMethod = "GET"
+          connectTimeout = 15_000
+          readTimeout = 300_000
+          instanceFollowRedirects = false
+        }
+        val code = conn.responseCode
+        if (code !in 200..299) {
+          runOnUiThread {
+            Toast.makeText(this@MainActivity, "导出失败（状态码 $code）", Toast.LENGTH_LONG).show()
+          }
+          return@Thread
+        }
+        val resolvedMime = conn.contentType
+          ?.substringBefore(';')
+          ?.trim()
+          ?.takeIf { it.isNotEmpty() }
+          ?: mimeType.ifBlank { "application/octet-stream" }
+        val headerName = conn.getHeaderField("X-Export-Filename")
+          ?.takeIf { it.isNotBlank() }
+          ?.let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrNull() }
+          ?: extractFilenameFromHeader(conn.getHeaderField("Content-Disposition"))
+        val safeName = sanitizeExportFilename(headerName ?: filename, resolvedMime)
+
+        val exportDir = File(cacheDir, "exports").apply { mkdirs() }
+        exportDir.listFiles()
+          ?.sortedByDescending { it.lastModified() }
+          ?.drop(5)
+          ?.forEach { runCatching { it.delete() } }
+
+        val outFile = File(exportDir, safeName)
+        conn.inputStream.use { input ->
+          FileOutputStream(outFile).use { output ->
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+              val n = input.read(buf)
+              if (n <= 0) break
+              output.write(buf, 0, n)
+            }
+            output.flush()
+          }
+        }
+        if (!outFile.isFile || outFile.length() == 0L) {
+          runOnUiThread {
+            Toast.makeText(this@MainActivity, "导出文件为空，请重试", Toast.LENGTH_LONG).show()
+          }
+          return@Thread
+        }
+        val uri = FileProvider.getUriForFile(
+          this@MainActivity,
+          "${applicationContext.packageName}.fileprovider",
+          outFile
+        )
+        runOnUiThread {
+          val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = resolvedMime
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, safeName)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+          }
+          startActivity(Intent.createChooser(sendIntent, safeName))
+        }
+      } catch (_: Throwable) {
+        runOnUiThread {
+          Toast.makeText(this@MainActivity, "导出文件失败，请稍后重试", Toast.LENGTH_LONG).show()
+        }
+      } finally {
+        runCatching { conn?.disconnect() }
+      }
+    }, "pulppark-export").start()
+    return true
   }
 
   inner class AndroidBridge {
@@ -190,6 +322,11 @@ class MainActivity : TauriActivity() {
       } catch (_: Throwable) {
         false
       }
+    }
+
+    @JavascriptInterface
+    fun downloadAndShare(url: String, filename: String, mimeType: String): Boolean {
+      return startLocalDownloadAndShare(url, filename, mimeType)
     }
   }
 }

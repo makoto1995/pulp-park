@@ -3387,7 +3387,7 @@ dependencies = [
 
 [[package]]
 name = "pulp-park-tauri"
-version = "1.0.0-rc3"
+version = "1.0.0-rc4"
 dependencies = [
  "async-stream",
  "axum",
@@ -3423,6 +3423,7 @@ dependencies = [
  "webview2-com",
  "windows-core",
  "windows-sys 0.61.2",
+ "zip",
 ]
 
 [[package]]

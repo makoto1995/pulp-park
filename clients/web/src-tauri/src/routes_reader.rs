@@ -1,4 +1,7 @@
-use crate::state::{hex_encode, now_ms, random_hex, ApiError, AppState, MediaAuthRecord};
+use crate::state::{
+    hex_encode, make_download_task_id, now_ms, random_hex, split_download_task_id, ApiError,
+    AppState, MediaAuthRecord,
+};
 use axum::{
     body::Body,
     extract::{Path, Query, State},
@@ -12,19 +15,51 @@ use http_body_util::{BodyExt, Empty};
 use hyper_util::rt::TokioIo;
 use park_ffi::{ChapterKey, Request};
 use park_net::Purpose;
+use percent_encoding::{percent_decode_str, utf8_percent_encode, AsciiSet, CONTROLS};
 use regex::Regex;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet},
     fs,
-    path::PathBuf,
+    io::SeekFrom,
+    path::{Path as FsPath, PathBuf},
     sync::{Arc, OnceLock},
     time::{Duration, SystemTime},
 };
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio::net::TcpStream;
+use tokio_util::io::ReaderStream;
 use tokio_util::sync::CancellationToken;
 use url::Url;
+
+const PATH_SEG_ENCODE_SET: &AsciiSet = &CONTROLS
+    .add(b' ')
+    .add(b'"')
+    .add(b'#')
+    .add(b'%')
+    .add(b'/')
+    .add(b':')
+    .add(b';')
+    .add(b'<')
+    .add(b'>')
+    .add(b'?')
+    .add(b'@')
+    .add(b'[')
+    .add(b'\\')
+    .add(b']')
+    .add(b'^')
+    .add(b'`')
+    .add(b'{')
+    .add(b'|')
+    .add(b'}')
+    .add(b'+')
+    .add(b'&')
+    .add(b'=');
+
+fn encode_url_seg(raw: &str) -> String {
+    utf8_percent_encode(raw, PATH_SEG_ENCODE_SET).to_string()
+}
 
 const ICON_POSITIVE_TTL_SECS: u64 = 7 * 24 * 60 * 60;
 const ICON_NEGATIVE_TTL_MS: u64 = 15 * 60 * 1000;
@@ -45,7 +80,7 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/api/v1/sources/{source}/icon", get(get_source_icon))
         .route("/api/v1/offline/{taskId}", get(get_offline_content))
         .route(
-            "/api/v1/offline/{taskId}/files/{fileId}",
+            "/api/v1/offline/{taskId}/files/{*fileId}",
             get(get_offline_file),
         )
 }
@@ -138,6 +173,16 @@ async fn get_reader(
             "version": 1,
             "requestId": st.req_id(),
         });
+
+        if let Ok(dl_info) = st.store.download_row_info(source.clone(), work_id.clone()) {
+            let multi = dl_info.chapters.len() > 1;
+            let tid = make_download_task_id(&source, &work_id, Some(&chapter_id), multi);
+            if dl_info.completed.iter().any(|c| c == &chapter_id) || dl_info.status == 3 {
+                base["offlineTaskId"] = json!(tid);
+            } else if dl_info.done > 0 {
+                base["partialOfflineTaskId"] = json!(tid);
+            }
+        }
 
         if media_kind == "article" {
             let raw_detail = cached_work
@@ -1394,16 +1439,642 @@ fn binary_response(status: StatusCode, mime: &str, bytes: Vec<u8>, cache: &'stat
     res
 }
 
+fn sha256_hex(input: &str) -> String {
+    hex_encode(&Sha256::digest(input.as_bytes()))
+}
+
+fn resolve_offline_chapter_meta(
+    st: &AppState,
+    task_id: &str,
+) -> Result<(ChapterKey, String, Option<String>, String, String, bool), ApiError> {
+    let (source, work_id, chapter_opt) = split_download_task_id(task_id)?;
+    let info = st
+        .store
+        .download_row_info(source.clone(), work_id.clone())
+        .map_err(|_| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))?;
+    let work_meta = st
+        .store
+        .library_works()
+        .ok()
+        .and_then(|list| list.into_iter().find(|w| w.source == source && w.work_id == work_id));
+
+    let media = work_meta
+        .as_ref()
+        .map(|w| w.media.clone())
+        .filter(|m| !m.is_empty())
+        .unwrap_or_else(|| "comic".to_string());
+    let domain = work_meta.as_ref().and_then(|w| w.content_domain.clone());
+    let work_title = work_meta
+        .as_ref()
+        .map(|w| w.title.clone())
+        .filter(|t| !t.trim().is_empty())
+        .unwrap_or_else(|| work_id.clone());
+
+    let chosen_ch = match chapter_opt {
+        Some(ch_id) => info
+            .chapters
+            .iter()
+            .find(|c| c.id == ch_id)
+            .map(|c| (c.id.clone(), c.title.clone()))
+            .unwrap_or_else(|| (ch_id.clone(), ch_id)),
+        None => info
+            .completed
+            .first()
+            .and_then(|cid| {
+                info.chapters
+                    .iter()
+                    .find(|c| &c.id == cid)
+                    .map(|c| (c.id.clone(), c.title.clone()))
+            })
+            .or_else(|| {
+                info.chapters
+                    .first()
+                    .map(|c| (c.id.clone(), c.title.clone()))
+            })
+            .unwrap_or_else(|| ("_".to_string(), work_title.clone())),
+    };
+    let is_completed =
+        info.completed.iter().any(|c| c == &chosen_ch.0) || info.status == 3;
+
+    let key = ChapterKey {
+        source,
+        work_id,
+        chapter_id: chosen_ch.0,
+    };
+    Ok((key, media, domain, work_title, chosen_ch.1, is_completed))
+}
+
+fn find_pending_comic_dir(st: &AppState, key: &ChapterKey) -> Option<PathBuf> {
+    let root = st
+        .downloads_dir
+        .join(sha256_hex(&key.source))
+        .join(sha256_hex(&key.work_id))
+        .join(sha256_hex(&key.chapter_id));
+    let canonical_dl = st.downloads_dir.canonicalize().ok()?;
+    let canonical_dir = root.canonicalize().ok()?;
+    if canonical_dir.starts_with(&canonical_dl) && canonical_dir.is_dir() {
+        Some(canonical_dir)
+    } else {
+        None
+    }
+}
+
+fn list_pending_comic_files(chapter_dir: &FsPath) -> Vec<String> {
+    let mut files: Vec<String> = Vec::new();
+    if let Ok(raw) = fs::read_to_string(chapter_dir.join("pending.json")) {
+        if let Ok(val) = serde_json::from_str::<Value>(&raw) {
+            if let Some(arr) = val["files"].as_array() {
+                for item in arr {
+                    if let Some(name) = item.as_str().filter(|s| !s.is_empty()) {
+                        let p = chapter_dir.join(name);
+                        if p.is_file() {
+                            files.push(name.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if files.is_empty() {
+        if let Ok(rd) = fs::read_dir(chapter_dir) {
+            for entry in rd.flatten() {
+                if let Some(name) = entry.file_name().to_str() {
+                    let lower = name.to_ascii_lowercase();
+                    if entry.path().is_file()
+                        && (lower.ends_with(".img")
+                            || lower.ends_with(".jpg")
+                            || lower.ends_with(".jpeg")
+                            || lower.ends_with(".png")
+                            || lower.ends_with(".webp")
+                            || lower.ends_with(".gif"))
+                    {
+                        files.push(name.to_string());
+                    }
+                }
+            }
+            files.sort();
+        }
+    }
+    files
+}
+
+fn match_whitelisted_bundle_file(bundle: &park_ffi::BundleFile, rel_req: &str) -> Option<PathBuf> {
+    let clean = rel_req.trim_start_matches('/').replace('\\', "/");
+    if clean.is_empty() || clean.split('/').any(|seg| seg.is_empty() || seg == "." || seg == "..") {
+        return None;
+    }
+    let decoded = percent_decode_str(&clean).decode_utf8_lossy().into_owned();
+    let main_path = PathBuf::from(&bundle.path);
+    let base_dir = main_path.parent()?;
+    for candidate in std::iter::once(&bundle.path).chain(bundle.resources.iter()) {
+        let cand_path = PathBuf::from(candidate);
+        if let Ok(rel) = cand_path.strip_prefix(base_dir) {
+            let rel_norm = rel.to_string_lossy().replace('\\', "/");
+            if rel_norm == clean || rel_norm == decoded {
+                if cand_path.is_file() {
+                    return Some(cand_path);
+                }
+            }
+        }
+    }
+    None
+}
+
 async fn get_offline_content(
-    State(_state): State<Arc<AppState>>,
-    Path(_task_id): Path<String>,
+    State(state): State<Arc<AppState>>,
+    Path(task_id): Path<String>,
+    Query(q): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, ApiError> {
-    Err(ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))
+    let allow_incomplete = matches!(
+        q.get("allowIncomplete").map(String::as_str),
+        Some("true" | "1")
+    );
+    let st = state.clone();
+    let tid = task_id.clone();
+    let payload = tokio::task::spawn_blocking(move || -> Result<Value, ApiError> {
+        let (key, media, domain, work_title, chapter_title, is_completed) =
+            resolve_offline_chapter_meta(&st, &tid)?;
+        let prog = st.store.read(key.clone()).ok().flatten();
+        let enc_task = encode_url_seg(&tid);
+
+        let mut base = json!({
+            "taskId": tid,
+            "source": key.source,
+            "workId": key.work_id,
+            "chapterId": key.chapter_id,
+            "title": if chapter_title.is_empty() { &key.chapter_id } else { &chapter_title },
+            "workTitle": work_title,
+            "mediaKind": media,
+            "incomplete": !is_completed,
+            "pages": [],
+            "files": [],
+            "version": 1,
+            "requestId": st.req_id(),
+        });
+        if let Some(ref p) = prog {
+            base["pageProgress"] = json!(p.page_index);
+            base["videoPosition"] = json!(p.position_seconds);
+        }
+
+        match media.as_str() {
+            "comic" => {
+                let cache_dir = st.cache_dir.to_string_lossy().into_owned();
+                match st.store.chapter_images(key.clone(), cache_dir) {
+                    Ok(images) => {
+                        let count = images.count().max(0) as usize;
+                        let cache_key = format!(
+                            "offline:{}:{}:{}",
+                            key.source, key.work_id, key.chapter_id
+                        );
+                        if let Ok(mut guard) = st.comic_chapters.lock() {
+                            if guard.len() > 24 {
+                                guard.clear();
+                            }
+                            guard.insert(cache_key, images);
+                        }
+                        let pages: Vec<Value> = (0..count)
+                            .map(|idx| {
+                                json!({
+                                    "index": idx,
+                                    "url": format!("/api/v1/offline/{enc_task}/files/page-{idx}"),
+                                })
+                            })
+                            .collect();
+                        base["pages"] = Value::Array(pages);
+                        base["totalCount"] = json!(count);
+                        base["incomplete"] = json!(!is_completed);
+                        Ok(base)
+                    }
+                    Err(_) if allow_incomplete => {
+                        let dir = find_pending_comic_dir(&st, &key)
+                            .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))?;
+                        let pending_files = list_pending_comic_files(&dir);
+                        if pending_files.is_empty() {
+                            return Err(ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"));
+                        }
+                        let pages: Vec<Value> = pending_files
+                            .iter()
+                            .enumerate()
+                            .map(|(idx, fname)| {
+                                json!({
+                                    "index": idx,
+                                    "url": format!(
+                                        "/api/v1/offline/{enc_task}/files/pending-{}",
+                                        encode_url_seg(fname)
+                                    ),
+                                })
+                            })
+                            .collect();
+                        base["totalCount"] = json!(pages.len());
+                        base["pages"] = Value::Array(pages);
+                        base["incomplete"] = json!(true);
+                        Ok(base)
+                    }
+                    Err(e) => Err(ApiError::from(e)),
+                }
+            }
+            "novel" => {
+                let locale = st
+                    .settings
+                    .read()
+                    .ok()
+                    .and_then(|g| g["language"].as_str().filter(|s| !s.is_empty()).map(str::to_string))
+                    .unwrap_or_else(|| "zh-CN".to_string());
+                let doc = st.store.offline_novel(key, locale, "none".to_string())?;
+                let paragraphs: Vec<String> = doc
+                    .text
+                    .split("\n\n")
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .collect();
+                if !doc.title.is_empty() {
+                    base["title"] = json!(doc.title);
+                }
+                base["paragraphs"] = json!(paragraphs);
+                base["content"] = json!(doc.text);
+                base["incomplete"] = json!(false);
+                Ok(base)
+            }
+            "video" => {
+                let bf = st.store.video_file(key)?;
+                let fname = FsPath::new(&bf.path)
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))?;
+                base["mediaUrl"] = json!(format!(
+                    "/api/v1/offline/{enc_task}/files/{}",
+                    encode_url_seg(fname)
+                ));
+                base["incomplete"] = json!(false);
+                Ok(base)
+            }
+            "bundle" => {
+                let bundle = st.store.offline_bundle(key.clone())?;
+                let effective_media = if domain.as_deref() == Some("asmr")
+                    || bundle.kind.eq_ignore_ascii_case("voice")
+                {
+                    "voice"
+                } else if !bundle.blocks.is_empty() {
+                    "article"
+                } else if bundle.entries.iter().any(|e| e.kind == "audio") {
+                    "voice"
+                } else if bundle.entries.iter().any(|e| e.kind == "video") {
+                    "video"
+                } else {
+                    "article"
+                };
+                base["mediaKind"] = json!(effective_media);
+                base["previewOnly"] = json!(bundle.preview_only);
+                base["incomplete"] = json!(!bundle.complete);
+
+                let mut entry_urls: HashMap<String, String> = HashMap::new();
+                let mut files_out: Vec<Value> = Vec::new();
+                let mut primary_media_url: Option<String> = None;
+
+                for (idx, entry) in bundle.entries.iter().enumerate() {
+                    if let Ok(bf) = st.store.bundle_file(key.clone(), entry.id.clone()) {
+                        let url = if FsPath::new(&bf.path)
+                            .extension()
+                            .is_some_and(|e| e.eq_ignore_ascii_case("m3u8"))
+                        {
+                            let fname = FsPath::new(&bf.path)
+                                .file_name()
+                                .and_then(|s| s.to_str())
+                                .unwrap_or("index.m3u8");
+                            format!(
+                                "/api/v1/offline/{enc_task}/files/bundle-hls/{}/{}",
+                                encode_url_seg(&entry.id),
+                                encode_url_seg(fname)
+                            )
+                        } else {
+                            format!(
+                                "/api/v1/offline/{enc_task}/files/bundle-{}",
+                                encode_url_seg(&entry.id)
+                            )
+                        };
+                        if primary_media_url.is_none()
+                            && matches!(entry.kind.as_str(), "audio" | "video")
+                        {
+                            primary_media_url = Some(url.clone());
+                        }
+                        files_out.push(json!({
+                            "id": idx,
+                            "url": url,
+                            "kind": entry.kind,
+                            "name": entry.name,
+                        }));
+                        entry_urls.insert(entry.id.clone(), url);
+                    }
+                }
+
+                if !bundle.blocks.is_empty() {
+                    let mut out_blocks = Vec::new();
+                    for blk in &bundle.blocks {
+                        match blk.kind.as_str() {
+                            "text" => {
+                                if let Some(ref txt) = blk.text {
+                                    out_blocks.push(json!({ "type": "text", "text": txt }));
+                                }
+                            }
+                            "image" | "video" | "audio" => {
+                                if let Some(url) =
+                                    blk.asset.as_deref().and_then(|id| entry_urls.get(id))
+                                {
+                                    let btype = if blk.kind == "audio" {
+                                        "video"
+                                    } else {
+                                        blk.kind.as_str()
+                                    };
+                                    out_blocks.push(json!({ "type": btype, "url": url }));
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    base["blocks"] = Value::Array(out_blocks);
+                } else if let Some(url) = primary_media_url {
+                    base["mediaUrl"] = json!(url);
+                }
+                base["files"] = Value::Array(files_out);
+                Ok(base)
+            }
+            _ => Err(ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND")),
+        }
+    })
+    .await
+    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+
+    Ok(Json(payload))
+}
+
+fn sniff_offline_mime(path: &FsPath, head: &[u8]) -> &'static str {
+    if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+        match ext.to_ascii_lowercase().as_str() {
+            "m3u8" => return "application/vnd.apple.mpegurl",
+            "ts" => return "video/mp2t",
+            "m4s" | "mp4" => return "video/mp4",
+            "webm" => return "video/webm",
+            "mkv" => return "video/x-matroska",
+            "mp3" => return "audio/mpeg",
+            "m4a" => return "audio/mp4",
+            "ogg" => return "audio/ogg",
+            "flac" => return "audio/flac",
+            "wav" => return "audio/wav",
+            "vtt" => return "text/vtt; charset=utf-8",
+            "srt" | "lrc" | "txt" => return "text/plain; charset=utf-8",
+            "jpg" | "jpeg" => return "image/jpeg",
+            "png" => return "image/png",
+            "webp" => return "image/webp",
+            "gif" => return "image/gif",
+            "avif" => return "image/avif",
+            "pdf" => return "application/pdf",
+            "zip" => return "application/zip",
+            _ => {}
+        }
+    }
+    if head.len() >= 8 && &head[0..8] == b"\x89PNG\r\n\x1a\n" {
+        return "image/png";
+    }
+    if head.len() >= 3 && head[0] == 0xFF && head[1] == 0xD8 && head[2] == 0xFF {
+        return "image/jpeg";
+    }
+    if head.len() >= 6 && (&head[0..6] == b"GIF87a" || &head[0..6] == b"GIF89a") {
+        return "image/gif";
+    }
+    if head.len() >= 12 && &head[0..4] == b"RIFF" && &head[8..12] == b"WEBP" {
+        return "image/webp";
+    }
+    if head.len() >= 12 && &head[4..8] == b"ftyp" {
+        if &head[8..12] == b"avif" || &head[8..12] == b"avis" {
+            return "image/avif";
+        }
+        return "video/mp4";
+    }
+    if head.starts_with(b"#EXTM3U") {
+        return "application/vnd.apple.mpegurl";
+    }
+    "application/octet-stream"
+}
+
+fn parse_byte_range(header_val: &str, total: u64) -> Option<(u64, u64)> {
+    if total == 0 {
+        return None;
+    }
+    let spec = header_val.trim().strip_prefix("bytes=")?;
+    let first = spec.split(',').next()?.trim();
+    let (start_s, end_s) = first.split_once('-')?;
+    if start_s.is_empty() {
+        let suffix: u64 = end_s.parse().ok()?;
+        if suffix == 0 {
+            return None;
+        }
+        let start = total.saturating_sub(suffix);
+        return Some((start, total - 1));
+    }
+    let start: u64 = start_s.parse().ok()?;
+    if start >= total {
+        return None;
+    }
+    let end = if end_s.is_empty() {
+        total - 1
+    } else {
+        end_s.parse::<u64>().ok()?.min(total - 1)
+    };
+    if end < start {
+        return None;
+    }
+    Some((start, end))
 }
 
 async fn get_offline_file(
-    State(_state): State<Arc<AppState>>,
-    Path((_task_id, _file_id)): Path<(String, String)>,
+    State(state): State<Arc<AppState>>,
+    method: Method,
+    headers: HeaderMap,
+    Path((task_id, raw_file_id)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
-    Err(ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))
+    let file_id = raw_file_id.trim_start_matches('/').to_string();
+    if file_id.is_empty() {
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"));
+    }
+
+    let st = state.clone();
+    let tid = task_id.clone();
+    let fid = file_id.clone();
+    let resolved_path: PathBuf = tokio::task::spawn_blocking(move || -> Result<PathBuf, ApiError> {
+        let (key, _media, _domain, _wt, _ct, _done) = resolve_offline_chapter_meta(&st, &tid)?;
+
+        if let Some(idx_str) = fid.strip_prefix("page-") {
+            let idx: i32 = idx_str
+                .parse()
+                .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"))?;
+            let cache_key = format!("offline:{}:{}:{}", key.source, key.work_id, key.chapter_id);
+            let cached = st
+                .comic_chapters
+                .lock()
+                .ok()
+                .and_then(|g| g.get(&cache_key).cloned());
+            let images = match cached {
+                Some(img) => img,
+                None => {
+                    let img = st
+                        .store
+                        .chapter_images(key.clone(), st.cache_dir.to_string_lossy().into_owned())?;
+                    if let Ok(mut g) = st.comic_chapters.lock() {
+                        if g.len() > 24 {
+                            g.clear();
+                        }
+                        g.insert(cache_key, img.clone());
+                    }
+                    img
+                }
+            };
+            let page = images.image(idx, false, false, Request::new())?;
+            let p = PathBuf::from(page.path()?);
+            if p.is_file() {
+                return Ok(p);
+            }
+            return Err(ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"));
+        }
+
+        if let Some(pending_enc) = fid.strip_prefix("pending-") {
+            let fname = percent_decode_str(pending_enc)
+                .decode_utf8_lossy()
+                .into_owned();
+            if fname.is_empty()
+                || fname.contains('/')
+                || fname.contains('\\')
+                || fname == "."
+                || fname == ".."
+            {
+                return Err(ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"));
+            }
+            let dir = find_pending_comic_dir(&st, &key)
+                .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))?;
+            let target = dir
+                .join(&fname)
+                .canonicalize()
+                .map_err(|_| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))?;
+            if target.starts_with(&dir) && target.is_file() {
+                return Ok(target);
+            }
+            return Err(ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"));
+        }
+
+        if let Some(rest) = fid.strip_prefix("bundle-hls/") {
+            let (enc_id, rel) = rest
+                .split_once('/')
+                .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))?;
+            let entry_id = percent_decode_str(enc_id).decode_utf8_lossy().into_owned();
+            let bf = st.store.bundle_file(key, entry_id)?;
+            return match_whitelisted_bundle_file(&bf, rel)
+                .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"));
+        }
+
+        if let Some(enc_id) = fid.strip_prefix("bundle-") {
+            let entry_id = percent_decode_str(enc_id).decode_utf8_lossy().into_owned();
+            let bf = st.store.bundle_file(key, entry_id)?;
+            let p = PathBuf::from(&bf.path);
+            if p.is_file() {
+                return Ok(p);
+            }
+            return Err(ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"));
+        }
+
+        // Video primary file or local HLS playlist/segment (strictly verified against park-ffi whitelist)
+        let bf = st.store.video_file(key)?;
+        match_whitelisted_bundle_file(&bf, &fid)
+            .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))
+    })
+    .await
+    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+
+    let mut file = tokio::fs::File::open(&resolved_path)
+        .await
+        .map_err(|_| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))?;
+    let total = file
+        .metadata()
+        .await
+        .map(|m| m.len())
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "STORAGE"))?;
+
+    let mut head_buf = [0u8; 32];
+    let head_n = file.read(&mut head_buf).await.unwrap_or(0);
+    let mime = sniff_offline_mime(&resolved_path, &head_buf[..head_n]);
+
+    if method == Method::HEAD {
+        let mut res = (StatusCode::OK, Body::empty()).into_response();
+        res.headers_mut()
+            .insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
+        res.headers_mut()
+            .insert(header::CONTENT_LENGTH, HeaderValue::from(total));
+        res.headers_mut()
+            .insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+        res.headers_mut().insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("private, max-age=300"),
+        );
+        res.headers_mut().insert(
+            HeaderName::from_static("x-content-type-options"),
+            HeaderValue::from_static("nosniff"),
+        );
+        return Ok(res);
+    }
+
+    if let Some(range_raw) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) {
+        let Some((start, end)) = parse_byte_range(range_raw, total) else {
+            let mut res = (StatusCode::RANGE_NOT_SATISFIABLE, Body::empty()).into_response();
+            if let Ok(cr) = HeaderValue::from_str(&format!("bytes */{total}")) {
+                res.headers_mut().insert(header::CONTENT_RANGE, cr);
+            }
+            res.headers_mut()
+                .insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+            return Ok(res);
+        };
+        let len = end - start + 1;
+        file.seek(SeekFrom::Start(start))
+            .await
+            .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "STORAGE"))?;
+        let stream = ReaderStream::with_capacity(file.take(len), 64 * 1024);
+        let mut res = (StatusCode::PARTIAL_CONTENT, Body::from_stream(stream)).into_response();
+        res.headers_mut()
+            .insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
+        res.headers_mut()
+            .insert(header::CONTENT_LENGTH, HeaderValue::from(len));
+        if let Ok(cr) = HeaderValue::from_str(&format!("bytes {start}-{end}/{total}")) {
+            res.headers_mut().insert(header::CONTENT_RANGE, cr);
+        }
+        res.headers_mut()
+            .insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+        res.headers_mut().insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("private, max-age=300"),
+        );
+        res.headers_mut().insert(
+            HeaderName::from_static("x-content-type-options"),
+            HeaderValue::from_static("nosniff"),
+        );
+        return Ok(res);
+    }
+
+    file.seek(SeekFrom::Start(0))
+        .await
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "STORAGE"))?;
+    let stream = ReaderStream::with_capacity(file, 64 * 1024);
+    let mut res = (StatusCode::OK, Body::from_stream(stream)).into_response();
+    res.headers_mut()
+        .insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
+    res.headers_mut()
+        .insert(header::CONTENT_LENGTH, HeaderValue::from(total));
+    res.headers_mut()
+        .insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    res.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, max-age=300"),
+    );
+    res.headers_mut().insert(
+        HeaderName::from_static("x-content-type-options"),
+        HeaderValue::from_static("nosniff"),
+    );
+    Ok(res)
 }

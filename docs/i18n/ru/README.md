@@ -22,7 +22,7 @@
 
 ## Загрузка и платформы
 
-- **Текущая версия**: [v1.0.0-rc3](https://github.com/makoto1995/pulp-park/releases/tag/v1.0.0-rc3)
+- **Текущая версия**: [v1.0.0-rc4](https://github.com/makoto1995/pulp-park/releases/tag/v1.0.0-rc4)
 
 В этом форке **Windows, Linux и Android** объединены на едином ядре Pure-Rust + Tauri v2 и адаптивном интерфейсе с одинаковым сценарием «Подписки / Библиотека / Источники / Настройки»:
 

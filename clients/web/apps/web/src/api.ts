@@ -929,7 +929,7 @@ export const api = {
     ),
   downloads: (params: { cursor?: string; limit?: number } = {}) =>
     request<ApiEnvelope<DownloadTask>>('/api/v1/downloads' + query(params)),
-  createDownload: (input: DownloadIdentity) =>
+  createDownload: (input: DownloadIdentity & { chapterTitle?: string; mediaKind?: string }) =>
     request<DownloadTask>('/api/v1/downloads', {
       method: 'POST',
       body: JSON.stringify({ ...input, requestKey: requestKey() }),

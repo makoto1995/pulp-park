@@ -280,7 +280,14 @@ export function WorkPage({
               disabled={busy}
               onClick={() =>
                 void operate(() =>
-                  api.createDownload({ source, workId: id, chapterId: firstReadable.chapterId, variant: 'original' }),
+                  api.createDownload({
+                    source,
+                    workId: id,
+                    chapterId: firstReadable.chapterId,
+                    chapterTitle: firstReadable.title,
+                    mediaKind: work.mediaKind,
+                    variant: 'original',
+                  }),
                 )
               }
             >

@@ -13,6 +13,7 @@ import { useDownloadTelemetry } from '../native.js';
 import { PageHeader, StateView, errorMessage, useAsync, useServerVersion } from '../page-ui.js';
 import { GameDownloadList } from './game-download-list.js';
 import { RecordingControls, StopRecording } from '../recording-controls.js';
+import { downloadAndroidFile, isAndroidTauri } from '../tauri-bridge.js';
 
 function PdfExportOptions({ href, close }: { href: string; close: () => void }) {
   const [revision, refresh] = useState(0);
@@ -30,7 +31,9 @@ function PdfExportOptions({ href, close }: { href: string; close: () => void }) 
       if (Number(value) !== stored) await api.updateSettings({ pdfPagesPerFile: Number(value) }, snapshot.data.version);
       const url = new URL(href);
       url.searchParams.set('pagesPerFile', String(Number(value)));
-      window.location.assign(url.href);
+      if (!isAndroidTauri() || !downloadAndroidFile(url.href, '', 'application/pdf')) {
+        window.location.assign(url.href);
+      }
       close();
     } catch (reason) {
       setFailure(errorMessage(reason));
@@ -382,10 +385,13 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string) =>
         <StatusMessage tone="danger" title={t('下载操作失败')}>
           {items.find((item) => item.source === exportSource && item.workId === exportWork)?.workTitle ?? exportWork}
           {' · '}{exportFormat?.toUpperCase()}{' '}
-          <a className="chip" href={exportRetry} onClick={() => {
+          <a className="chip" href={exportRetry} onClick={(event) => {
             const clean = new URL(window.location.href);
             for (const key of ['exportSource', 'exportWork', 'exportFormat']) clean.searchParams.delete(key);
             navigate(clean.pathname + clean.search);
+            if (isAndroidTauri() && downloadAndroidFile(exportRetry)) {
+              event.preventDefault();
+            }
           }}>{t('重试下载')}</a>
         </StatusMessage>
       )}
@@ -471,7 +477,22 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string) =>
                   <CategoryEditor source={head.source} workId={head.workId} title={head.workTitle || head.workId} label={t('选择分类')} />
                   {completedChapters > 0 && head.mediaKind === 'comic' && group.length > 1 ? (
                     <>
-                      <a className="chip" href={exportUrl(head.source, head.workId, 'cbz')}>
+                      <a
+                        className="chip"
+                        href={exportUrl(head.source, head.workId, 'cbz')}
+                        onClick={(event) => {
+                          if (
+                            isAndroidTauri() &&
+                            downloadAndroidFile(
+                              event.currentTarget.href,
+                              (head.workTitle || head.workId) + '.cbz',
+                              'application/vnd.comicbook+zip',
+                            )
+                          ) {
+                            event.preventDefault();
+                          }
+                        }}
+                      >
                         {t('整部CBZ')}
                       </a>
                       <a className="chip" href={exportUrl(head.source, head.workId, 'pdf')} onClick={event => {

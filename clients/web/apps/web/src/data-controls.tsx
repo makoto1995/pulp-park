@@ -1,5 +1,5 @@
 import { uuid } from './uuid.js';
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { confirmAction } from '@hentai-park/design-system';
 import {
   api,
@@ -14,7 +14,7 @@ import {
   type Source,
 } from './api.js';
 import {sharedStateStore, useMediaLifecycle, type ProgressState} from './native.js';
-import { CategoryCatalog, SourceNames } from './app/app-context.js';
+import { AppNavigate, CategoryCatalog, SourceNames, navigateClick } from './app/app-context.js';
 import { MediaPlaceholderIcon, ViewModeToggle } from './browse-ui.js';
 import { CoverImage } from './cover-image.js';
 import { FilePicker } from './file-picker.js';
@@ -26,6 +26,7 @@ import { cropComicMargins, restoreImage } from './image-transform.js';
 import { MediaSurface } from './media-surface.js';
 import { usePreferences } from './preferences.js';
 import { openSubscription } from './subscription-navigation.js';
+import { downloadAndroidFile, isAndroidTauri } from './tauri-bridge.js';
 
 type Row = Record<string, unknown>;
 const key = () => uuid();
@@ -255,6 +256,7 @@ function OfflinePlayback({ content,position,onProgress,onFailure,active }: { con
 }
 
 export function OfflinePage({ taskId }: { taskId: string }) {
+  const navigate = useContext(AppNavigate);
   const allowIncomplete = new URLSearchParams(window.location.search).get('incomplete') === '1';
   const state = useResource<OfflineContent>(
     '/offline/' + encodeURIComponent(taskId) + (allowIncomplete ? '?allowIncomplete=true' : ''),
@@ -272,7 +274,11 @@ export function OfflinePage({ taskId }: { taskId: string }) {
               {t('刷新已下载页')}
             </button>
           ) : null}
-          <a className="secondary-link navigation-link" href="/downloads">
+          <a
+            className="secondary-link navigation-link"
+            href="/downloads"
+            onClick={(event) => navigateClick(event, navigate, '/downloads')}
+          >
             {t('下载')}
           </a>
         </div>
@@ -478,7 +484,15 @@ export function OfflineReader({content, onFailure, active = true, requestedPage 
             .filter((file) => !content.blocks && ['script', 'subtitle', 'attachment'].includes(file.kind))
             .map((file) => (
               <p key={file.id}>
-                <a href={file.url} download>
+                <a
+                  href={file.url}
+                  download
+                  onClick={(event) => {
+                    if (isAndroidTauri() && downloadAndroidFile(file.url)) {
+                      event.preventDefault();
+                    }
+                  }}
+                >
                   {file.kind === 'subtitle' ? t('保存字幕') : file.kind === 'attachment' ? t('保存附件') : t('保存台本')}
                 </a>
               </p>
@@ -732,7 +746,12 @@ export function SubscriptionEventDestination({ id, navigate }: { id: string; nav
   if (state.error || (state.data && !item)) return <section>
     <Notice error={state.error || t('内容不存在或已被删除')} />
     {state.error && <button type="button" onClick={state.reload}>{t('重试')}</button>}
-    <a href="/subscriptions?view=updates">{t('订阅更新')}</a>
+    <a
+      href="/subscriptions?view=updates"
+      onClick={(event) => navigateClick(event, navigate, '/subscriptions?view=updates')}
+    >
+      {t('订阅更新')}
+    </a>
   </section>;
   return <p role="status">{t('正在读取更新…')}</p>;
 }
@@ -1075,8 +1094,23 @@ export function SubscriptionUpdates({
 
 /** Zero-Base64 Server-Side Lossless Streaming Export (CBZ with ComicInfo.xml, lossless PDF, or raw media). */
 export function DownloadExtras({ task }: { task: DownloadTask }) {
+  const navigate = useContext(AppNavigate);
   const [sharing, setSharing] = useState(false);
+  const offlineHref = '/offline/' + encodeURIComponent(task.taskId);
+  const cbzUrl = api.downloadExportUrl(task.taskId, 'cbz');
+  const pdfUrl = api.downloadExportUrl(task.taskId, 'pdf');
   const rawUrl = api.downloadExportUrl(task.taskId, 'raw');
+  const baseLabel = (task.workTitle || task.chapterTitle || task.workId).trim();
+  const handleAndroidExport = (
+    event: MouseEvent<HTMLAnchorElement>,
+    href: string,
+    filename: string,
+    mimeType: string,
+  ) => {
+    if (isAndroidTauri() && downloadAndroidFile(href, filename, mimeType)) {
+      event.preventDefault();
+    }
+  };
   const loadVideo = useCallback(async (signal: AbortSignal) => {
     const response = await fetch(rawUrl, { credentials: 'include', signal });
     if (!response.ok) throw new Error();
@@ -1089,24 +1123,43 @@ export function DownloadExtras({ task }: { task: DownloadTask }) {
   if (task.status !== 'completed') return null;
   return (
     <div className="action-row" style={{ marginTop: 8 }}>
-      <a className="chip navigation-link" href={'/offline/' + encodeURIComponent(task.taskId)}>
+      <a
+        className="chip navigation-link"
+        href={offlineHref}
+        onClick={(event) => navigateClick(event, navigate, offlineHref)}
+      >
         {t('离线打开')}
       </a>
       {task.mediaKind === 'comic' ? (
         <>
-          <a className="chip" download href={api.downloadExportUrl(task.taskId, 'cbz')}>
+          <a
+            className="chip"
+            download
+            href={cbzUrl}
+            onClick={(event) => handleAndroidExport(event, cbzUrl, baseLabel + '.cbz', 'application/vnd.comicbook+zip')}
+          >
             {t('导出CBZ')}
           </a>
-          <a className="chip" download href={api.downloadExportUrl(task.taskId, 'pdf')}>
+          <a
+            className="chip"
+            download
+            href={pdfUrl}
+            onClick={(event) => handleAndroidExport(event, pdfUrl, baseLabel + '.pdf', 'application/pdf')}
+          >
             {t('导出PDF')}
           </a>
         </>
       ) : (
-        <a className="chip" download href={rawUrl}>
+        <a
+          className="chip"
+          download
+          href={rawUrl}
+          onClick={(event) => handleAndroidExport(event, rawUrl, baseLabel, '')}
+        >
           {t('保存文件')}
         </a>
       )}
-      {task.mediaKind === 'video' && typeof navigator.canShare === 'function' && (
+      {task.mediaKind === 'video' && !isAndroidTauri() && typeof navigator.canShare === 'function' && (
         <button className="chip" onClick={() => setSharing(true)}>{t('分享')}</button>
       )}
       {sharing && <FileActionsDialog label={task.chapterTitle || task.workTitle}
