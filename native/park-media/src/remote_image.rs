@@ -384,6 +384,7 @@ impl RemoteImages {
             Route {
                 host,
                 browser_session,
+                max_in_flight: None,
             },
             Priority::Visible,
             Some(entry),
@@ -422,12 +423,25 @@ impl RemoteImages {
                 if token.is_cancelled() {
                     return Err(Error::Cancelled);
                 }
+                if retry > 0 {
+                    let backoff = Duration::from_millis(if retry == 1 { 250 } else { 600 });
+                    io.block_on(async {
+                        tokio::select! {
+                            _ = token.cancelled() => {},
+                            _ = tokio::time::sleep(backoff) => {},
+                        }
+                    });
+                    if token.is_cancelled() {
+                        return Err(Error::Cancelled);
+                    }
+                }
                 let resolved = match resolve(retry, token) {
                     Ok(v) => v,
                     Err(
                         e @ (Error::Cancelled
                         | Error::ConfirmationRequired
                         | Error::FirewallBlocked
+                        | Error::AccessDenied
                         | Error::Limit
                         | Error::Storage),
                     ) => return Err(e),
@@ -494,8 +508,12 @@ impl RemoteImages {
                             token,
                         ) {
                             Ok(asset) => return Ok(asset),
-                            Err(Error::Cancelled) => return Err(Error::Cancelled),
-                            Err(Error::Storage) => return Err(Error::Storage),
+                            Err(
+                                e @ (Error::Cancelled
+                                | Error::Storage
+                                | Error::FirewallBlocked
+                                | Error::Limit),
+                            ) => return Err(e),
                             Err(err) => last = err,
                         }
                     }
@@ -744,6 +762,7 @@ mod tests {
                 Route {
                     host: "image-cdn.tik.porn".into(),
                     browser_session: Some("tikporn".into()),
+                    max_in_flight: None,
                 },
                 Priority::Visible,
                 {
@@ -867,5 +886,87 @@ mod tests {
                 "https://image.hfdqcn.cn/upload_01/a.jpeg?auth_key=123".to_owned(),
             ]
         );
+    }
+
+    #[test]
+    fn access_denied_firewall_and_limit_never_retry() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let dir = tempfile::tempdir().unwrap();
+        let sessions = Arc::new(park_net::Sessions::new(dir.path()));
+        let loader = RemoteImages::new(
+            ImagePool::new(4, 4),
+            Arc::new(Transport::new(None, Transport::public_roots()).unwrap()),
+            &sessions,
+            "ehentai",
+            vec!["e-hentai.org".into()],
+            dir.path().to_path_buf(),
+            &serde_json::Value::Null,
+        )
+        .unwrap();
+        for (idx, expected) in [Error::AccessDenied, Error::FirewallBlocked, Error::Limit]
+            .into_iter()
+            .enumerate()
+        {
+            let attempts = Arc::new(AtomicUsize::new(0));
+            let counter = attempts.clone();
+            let result = loader
+                .load(
+                    &format!("no-retry-{idx}"),
+                    0,
+                    false,
+                    Route {
+                        host: "ehentai".into(),
+                        browser_session: None,
+                        max_in_flight: Some(3),
+                    },
+                    Priority::Visible,
+                    move |_, _| {
+                        counter.fetch_add(1, Ordering::SeqCst);
+                        Err(expected)
+                    },
+                )
+                .wait(|| false);
+            assert_eq!(result.err(), Some(expected));
+            assert_eq!(attempts.load(Ordering::SeqCst), 1);
+        }
+    }
+
+    #[test]
+    fn route_max_in_flight_caps_concurrent_jobs() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let pool = ImagePool::new(8, 6);
+        let active = Arc::new(AtomicUsize::new(0));
+        let peak = Arc::new(AtomicUsize::new(0));
+        let mut tickets = Vec::new();
+        for i in 0..6 {
+            let active = active.clone();
+            let peak = peak.clone();
+            tickets.push(pool.request(
+                ImageKey {
+                    source: "ehentai".into(),
+                    identity: format!("cap-{i}"),
+                    strips: 0,
+                    crop: false,
+                },
+                Route {
+                    host: "ehentai".into(),
+                    browser_session: None,
+                    max_in_flight: Some(2),
+                },
+                Priority::Visible,
+                move |_| {
+                    let cur = active.fetch_add(1, Ordering::SeqCst) + 1;
+                    peak.fetch_max(cur, Ordering::SeqCst);
+                    std::thread::sleep(Duration::from_millis(40));
+                    active.fetch_sub(1, Ordering::SeqCst);
+                    Err(Error::Limit)
+                },
+            ));
+        }
+        for ticket in tickets {
+            let _ = ticket.wait(|| false);
+        }
+        assert!(peak.load(Ordering::SeqCst) <= 2);
+        assert!(peak.load(Ordering::SeqCst) >= 1);
     }
 }

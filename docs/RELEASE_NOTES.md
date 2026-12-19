@@ -2,20 +2,20 @@
 
 ### 修复
 
-- 修复音声（ASMR）类站点无法打开与播放的问题：补齐 Tauri 后端对目录型音声源（`voiceRoot` / `VoiceDirectory`）的根目录与子目录解析、节点元数据缓存，以及 `audio` / `video` / `image` / `script` / `subtitle` 节点类型和 `videoOnly` 形态的正确分发，接入 WebVTT 音声字幕轨、目录曲目上下首导航与直传流媒体格式提示，全部 7 个官方音声源实测可用。
-- 修复老旧 Android System WebView（Chrome 116 以下）打开「发现」页全部站点报错 `AbortSignal.any is not a function` 的运行时兼容问题：新增前端启动兜底补丁（覆盖 `AbortSignal.any`、`AbortSignal.timeout`、`throwIfAborted`、`Array.prototype.at`、`findLastIndex` 等）并将请求超时封装为可控释放的信号组合。
+- 修复 E-Hentai / ExHentai 插件容易触发上游拦截与临时封禁 IP 的问题：将排行榜、发现、最新、热门、搜索、收藏夹与画廊详情全面切换为纯 HTML 解析（附带 `sl=dm_2` 与 `nw=1`），彻底移除高频 `api.php`（`gdata`）调用；补齐 509 配额耗尽与 IP 封禁的零重试熔断链路（含封禁倒计时识别、Sad Panda、`kokomade.jpg` 与 `igneous=mystery` 检测），避免上游告警时后台并发重试放大封禁。
 
 ### 改进
 
-- 全站视觉“去过度卡片化”升级：浅色与深色主画布改为纯净统一底色并搭配轻微分层侧栏，移除泛滥的圆角白盒与投影堆叠；将发现页站点异常占位瘦身为紧凑单行提示条，将站点目录、来源管理、订阅上手向导、设置中心、站点配置分区、作品章节与历史列表重构为克制的编辑级排版与 1px 发丝线结构，仅在封面、继续看、下载任务、站点状态锚点与浮层弹窗处保留精准面层。
+- 优化 E-Hentai / ExHentai 漫画加载与节流架构：采用带随机抖动的分级限流与懒解析单源 3 并发上限保护，持久化画廊 `pToken` 映射（跨热池淘汰与重启复用），并在已登录且具备权限时优先走 Multi-Page Viewer（`/mpv/`）单次拉取全本页码令牌；同时修正 `nl` 换节点去重与单页精确 `Referer`。
+- 优化画廊详情页雪碧图缩略图加载：Tauri 后端与前端 `useMediaGrant` 对同一雪碧图 URL 复用媒体授权与令牌，避免单张雪碧图被拆成 20 次重复请求，大幅降低页面预览的并发开销并提升首屏速度。
 
 ## English
 
 ### Fixes
 
-- Fixed ASMR / Voice sources failing to open or play in the Tauri Rust backend: implemented root and nested `voiceRoot` / `VoiceDirectory` resolution, voice node metadata caching, full node-type dispatch (`audio`, `video`, `image`, `script`, `subtitle`, and `voiceMediaForm: "videoOnly"`), WebVTT subtitle track delivery, in-directory track navigation, and stream format hints; verified across all 7 official ASMR sources.
-- Fixed `AbortSignal.any is not a function` breaking all Discover shelves on older Android System WebView (< Chrome 116) by adding startup runtime polyfills (`AbortSignal.any`, `AbortSignal.timeout`, `throwIfAborted`, `Array.prototype.at`, `findLastIndex`, `Object.hasOwn`, `structuredClone`) and replacing direct `AbortSignal.any` calls with leak-free timeout signal combinators.
+- Fixed E-Hentai / ExHentai triggering upstream rate limits and temporary IP bans: migrated rankings, discovery, latest, popular, search, favorites, and gallery details to direct HTML parsing (`sl=dm_2` + `nw=1`), eliminating unnecessary `api.php` (`gdata`) bursts; fixed error mapping and added fail-fast cooldown circuit breaking for 509 quota exhaustion, temporary IP bans (with expiry parsing), Sad Panda, `kokomade.jpg`, and `igneous=mystery` so blocked requests are never retried 3x in the background.
 
 ### Improvements
 
-- De-carded the app-wide visual language to eliminate excessive boxed-card clutter: adopted a clean unified main canvas paired with a softly tinted sidebar in both Light and Dark themes, compacted Discover source error blocks into sleek single-line inline banners, and transformed Site Directory, Sources management, Subscription onboarding, Settings, Site Configuration sections, chapters, and history into crisp editorial layouts separated by 1px hairlines while reserving intentional surfaces for covers, Continue strips, download tasks, the site status anchor, and floating dialogs.
+- Upgraded E-Hentai / ExHentai loading and throttling: added jittered tiered rate limiting, capped lazy-resolved comic source concurrency to 3 in `park-media`, persisted gallery `pToken` maps across warm-pool evictions and restarts, added Multi-Page Viewer (`/mpv/`) support for eligible signed-in accounts, and improved non-repeating `nl` node switching with per-page `Referer` headers.
+- Deduplicated sprite-sheet thumbnail authorization and media token issuance across the Tauri backend and web `useMediaGrant`, turning 20 redundant sprite-sheet requests on gallery detail pages into a single shared fetch cached by the browser.

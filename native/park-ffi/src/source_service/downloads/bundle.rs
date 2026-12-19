@@ -413,6 +413,7 @@ impl ChapterJob<'_> {
                     Route {
                         host,
                         browser_session: None,
+                        max_in_flight: None,
                     },
                     Priority::Background,
                     move |_, _| ResolvedImage::from_page(&asset, &[&defaults, &asset["headers"]]),

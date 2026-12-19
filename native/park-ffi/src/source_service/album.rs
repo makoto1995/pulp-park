@@ -241,6 +241,7 @@ impl SourceService {
             Route {
                 host: source.clone(),
                 browser_session: None,
+                max_in_flight: None,
             },
             Priority::Visible,
             move |token| {

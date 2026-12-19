@@ -1,4 +1,4 @@
-use crate::state::{iso_now, normalize_work, ApiError, AppState, VoiceNodeMeta};
+use crate::state::{hex_encode, iso_now, normalize_work, ApiError, AppState, VoiceNodeMeta};
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
@@ -8,6 +8,7 @@ use axum::{
 use base64::Engine as _;
 use park_ffi::{BrowseMethod, ChapterKey, OfflineChapter, Request, SitePreference};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::{collections::HashMap, sync::Arc};
 
 pub fn router() -> Router<Arc<AppState>> {
@@ -1415,20 +1416,25 @@ fn authorize_thumbnail_item(
     st: &AppState,
     source: &str,
     work_id: &str,
-    page: i64,
     i: usize,
     item: &Value,
+    shared_by_url: &mut HashMap<String, Value>,
 ) -> Option<Value> {
     let u = item
         .as_str()
         .or_else(|| item["url"].as_str())
         .filter(|s| !s.is_empty())?;
-    let auth = st.authorize_media(
-        source,
-        &format!("thumb:{source}:{work_id}:{page}:{i}"),
-        u,
-        None,
-    );
+    let auth = shared_by_url
+        .entry(u.to_string())
+        .or_insert_with(|| {
+            let mut hasher = Sha256::new();
+            hasher.update(work_id.as_bytes());
+            hasher.update(b"\0");
+            hasher.update(u.as_bytes());
+            let key = format!("thumb:{source}:{}", &hex_encode(&hasher.finalize())[..24]);
+            st.authorize_media(source, &key, u, None)
+        })
+        .clone();
     let mut row = serde_json::Map::new();
     row.insert("index".into(), json!(item["index"].as_i64().unwrap_or(i as i64)));
     row.insert("mediaAuthorization".into(), auth);
@@ -1448,13 +1454,16 @@ async fn get_work_content(
         .get_cached_work(&source, &work_id)
         .and_then(|w| w.get("_rawDetail").cloned())
         .unwrap_or_else(|| json!({}));
+    let mut shared_thumbs = HashMap::new();
     let thumbnails: Vec<Value> = detail
         .get("thumbnails")
         .and_then(Value::as_array)
         .map(|arr| {
             arr.iter()
                 .enumerate()
-                .filter_map(|(i, item)| authorize_thumbnail_item(&state, &source, &work_id, 0, i, item))
+                .filter_map(|(i, item)| {
+                    authorize_thumbnail_item(&state, &source, &work_id, i, item, &mut shared_thumbs)
+                })
                 .collect()
         })
         .unwrap_or_default();
@@ -1611,10 +1620,13 @@ async fn get_work_thumbnails(
     let st = state.clone();
     let out = tokio::task::spawn_blocking(move || -> Result<Value, ApiError> {
         let raw = st.browse_value(&source, BrowseMethod::Thumbnails, json!([work_id, page]))?;
+        let mut shared_thumbs = HashMap::new();
         let items: Vec<Value> = extract_items(&raw)
             .iter()
             .enumerate()
-            .filter_map(|(i, item)| authorize_thumbnail_item(&st, &source, &work_id, page, i, item))
+            .filter_map(|(i, item)| {
+                authorize_thumbnail_item(&st, &source, &work_id, i, item, &mut shared_thumbs)
+            })
             .collect();
         Ok(json!({
             "items": items,

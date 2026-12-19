@@ -34,6 +34,7 @@ pub struct MediaAuthRecord {
     pub comic_page: Option<(String, i32)>,
     pub chunk_resource: Option<Value>,
     pub inline_bytes: Option<(String, Vec<u8>)>,
+    pub issued_token: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -481,6 +482,7 @@ impl AppState {
             comic_page: None,
             chunk_resource: None,
             inline_bytes: None,
+            issued_token: None,
         };
         if let Ok(mut map) = self.media_auths.lock() {
             if map.len() > 8192 {
@@ -512,6 +514,7 @@ impl AppState {
             comic_page: None,
             chunk_resource: None,
             inline_bytes: None,
+            issued_token: Some(auth_id.clone()),
         };
         if let Ok(mut map) = self.media_auths.lock() {
             map.insert(auth_id.clone(), rec.clone());
@@ -546,6 +549,7 @@ impl AppState {
             comic_page: Some((chapter_handle.to_string(), page_index)),
             chunk_resource: None,
             inline_bytes: None,
+            issued_token: Some(auth_id.clone()),
         };
         if let Ok(mut map) = self.media_auths.lock() {
             map.insert(auth_id.clone(), rec.clone());
@@ -579,6 +583,7 @@ impl AppState {
             comic_page: None,
             chunk_resource: Some(resource),
             inline_bytes: None,
+            issued_token: Some(auth_id.clone()),
         };
         if let Ok(mut map) = self.media_auths.lock() {
             if map.len() > 8192 {
@@ -620,6 +625,7 @@ impl AppState {
             comic_page: None,
             chunk_resource: None,
             inline_bytes: Some((mime.to_string(), bytes)),
+            issued_token: Some(auth_id.clone()),
         };
         if let Ok(mut map) = self.media_auths.lock() {
             if map.len() > 8192 {

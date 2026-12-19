@@ -1160,6 +1160,7 @@ impl OfflineImages {
             park_media::Route {
                 host: String::from("local"),
                 browser_session: None,
+                max_in_flight: None,
             },
             priority,
             move |token| {

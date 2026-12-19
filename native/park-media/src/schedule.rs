@@ -21,6 +21,7 @@ pub enum Priority {
 pub struct Route {
     pub host: String,
     pub browser_session: Option<String>,
+    pub max_in_flight: Option<usize>,
 }
 type Output = Result<Arc<ImageAsset>, Error>;
 type Action = Box<dyn FnOnce(&CancellationToken) -> Result<ImageAsset, Error> + Send>;
@@ -136,8 +137,13 @@ impl ImagePool {
                 .jobs
                 .iter()
                 .filter(|(_, j)| {
+                    let host_limit = j
+                        .route
+                        .max_in_flight
+                        .map(|limit| state.per_host.min(limit.max(1)))
+                        .unwrap_or(state.per_host);
                     j.action.is_some()
-                        && state.hosts.get(&j.route.host).copied().unwrap_or(0) < state.per_host
+                        && state.hosts.get(&j.route.host).copied().unwrap_or(0) < host_limit
                         && j.route.browser_session.as_ref().is_none_or(|id| {
                             state.browsers < 4 && state.sessions.get(id).copied().unwrap_or(0) < 2
                         })

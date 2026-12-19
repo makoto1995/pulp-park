@@ -793,6 +793,7 @@ async fn issue_media_token(
     let auth_id = body["authorizationId"]
         .as_str()
         .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"))?;
+    let now = now_ms();
     let record = state
         .media_auths
         .lock()
@@ -800,16 +801,37 @@ async fn issue_media_token(
         .and_then(|m| m.get(auth_id).cloned())
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))?;
 
+    // Reuse an already-issued token for the same authorizationId (e.g., 20 sprite-sheet
+    // thumbnails sharing one sheet URL) so the browser deduplicates the image via HTTP cache.
+    if let Some(existing_token) = record.issued_token.as_ref() {
+        if let Ok(tmap) = state.media_tokens.lock() {
+            if let Some(trec) = tmap.get(existing_token) {
+                if trec.expires_at > now + 300_000 {
+                    return Ok(Json(json!({
+                        "token": existing_token,
+                        "expiresAt": trec.expires_at,
+                        "requestId": state.req_id(),
+                    })));
+                }
+            }
+        }
+    }
+
     let token = format!("mt_{}", random_hex(14));
-    let expires_at = now_ms() + 3600_000;
+    let expires_at = now + 3600_000;
     let mut rec = record;
     rec.expires_at = expires_at;
+    rec.issued_token = Some(token.clone());
     if let Ok(mut tmap) = state.media_tokens.lock() {
         if tmap.len() > 8192 {
-            let now = now_ms();
             tmap.retain(|_, v| v.expires_at > now);
         }
         tmap.insert(token.clone(), rec);
+    }
+    if let Ok(mut amap) = state.media_auths.lock() {
+        if let Some(arec) = amap.get_mut(auth_id) {
+            arec.issued_token = Some(token.clone());
+        }
     }
     Ok(Json(json!({
         "token": token,

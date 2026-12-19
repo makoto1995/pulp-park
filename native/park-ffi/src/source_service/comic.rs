@@ -71,26 +71,50 @@ impl RemoteChapter {
         let browser_session = page["url"]
             .as_str()
             .and_then(|url| self.loader.browser_session_for(url));
-        self.loader.load(&stable, strips, crop, Route { host, browser_session }, priority, move |retry, token| {
-            if page["url"].as_str().is_some_and(|url| !url.is_empty()) {
-                return ResolvedImage::from_page(&page, &[&headers, &page["headers"]]);
-            }
-            let chapter = (key.chapter_id != "_").then_some(&key.chapter_id);
-            let args = json!({"id":key.work_id,"chapterId":chapter,"index":index,"token":page["token"],"retry":retry});
-            let resolved = catalog.invoke_installed(&key.source, "resolveImage", &[args],
-                Invocation::child(Duration::from_secs(45),token), Some(&digest))
-                .map_err(SourceFailure::from)
-                .and_then(|(_, reply)| downloads::checked(reply))
-                .map_err(|failure| match failure {
-                    SourceFailure::Cancelled => park_media::Error::Cancelled,
-                    SourceFailure::ConfirmationRequired => park_media::Error::ConfirmationRequired,
-                    SourceFailure::FirewallBlocked => park_media::Error::FirewallBlocked,
-                    SourceFailure::Limit => park_media::Error::Limit,
-                    SourceFailure::Storage => park_media::Error::Storage,
-                    _ => park_media::Error::Unavailable,
-                })?;
-            ResolvedImage::from_page(&resolved, &[&headers, &page["headers"], &resolved["headers"]])
-        })
+        let lazy_resolve = !page["url"].as_str().is_some_and(|url| !url.is_empty());
+        let max_in_flight = lazy_resolve.then_some(3);
+        self.loader.load(
+            &stable,
+            strips,
+            crop,
+            Route {
+                host,
+                browser_session,
+                max_in_flight,
+            },
+            priority,
+            move |retry, token| {
+                if page["url"].as_str().is_some_and(|url| !url.is_empty()) {
+                    return ResolvedImage::from_page(&page, &[&headers, &page["headers"]]);
+                }
+                let chapter = (key.chapter_id != "_").then_some(&key.chapter_id);
+                let args = json!({"id":key.work_id,"chapterId":chapter,"index":index,"token":page["token"],"retry":retry});
+                let resolved = catalog
+                    .invoke_installed(
+                        &key.source,
+                        "resolveImage",
+                        &[args],
+                        Invocation::child(Duration::from_secs(45), token),
+                        Some(&digest),
+                    )
+                    .map_err(SourceFailure::from)
+                    .and_then(|(_, reply)| downloads::checked(reply))
+                    .map_err(|failure| match failure {
+                        SourceFailure::Cancelled => park_media::Error::Cancelled,
+                        SourceFailure::ConfirmationRequired => {
+                            park_media::Error::ConfirmationRequired
+                        }
+                        SourceFailure::FirewallBlocked => park_media::Error::FirewallBlocked,
+                        SourceFailure::AccessDenied | SourceFailure::LoginRequired => {
+                            park_media::Error::AccessDenied
+                        }
+                        SourceFailure::Limit => park_media::Error::Limit,
+                        SourceFailure::Storage => park_media::Error::Storage,
+                        _ => park_media::Error::Unavailable,
+                    })?;
+                ResolvedImage::from_page(&resolved, &[&headers, &page["headers"], &resolved["headers"]])
+            },
+        )
     }
 }
 
