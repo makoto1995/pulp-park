@@ -417,7 +417,74 @@ export function AccountLoginSpotlight({
       });
   }, [list]);
 
+  const { loggedInSources, loggedOutSources } = useMemo(() => {
+    const loggedIn: Source[] = [];
+    const loggedOut: Source[] = [];
+    for (const item of accountSources) {
+      if (item.account?.loggedIn === true || item.account?.configured === true) loggedIn.push(item);
+      else loggedOut.push(item);
+    }
+    return { loggedInSources: loggedIn, loggedOutSources: loggedOut };
+  }, [accountSources]);
+
   if (!accountSources.length) return null;
+
+  const renderChannelRow = (item: Source, signedInGroup: boolean) => {
+    const manifest = item.manifest ?? {};
+    const acc = manifest.account as { required?: boolean } | undefined;
+    const caps = (manifest.capabilities ?? {}) as Record<string, unknown>;
+    const name = pluginText(manifest, String(manifest.name ?? item.source));
+    const verifiedSignedIn = item.account?.loggedIn === true;
+    const configuredOnly = !verifiedSignedIn && item.account?.configured === true;
+    const accountName = typeof item.account?.name === 'string' ? item.account.name.trim() : '';
+    const href = '/source/' + encodeURIComponent(item.source) + '?tab=manage';
+    const subline = verifiedSignedIn
+      ? accountName || t('已登录')
+      : configuredOnly
+        ? t('Cookie已保存，账号状态尚未验证')
+        : acc?.required
+          ? t('需登录使用')
+          : caps.subscription === true
+            ? t('可同步原站关注')
+            : t('支持账号登录');
+    const stateClass = verifiedSignedIn
+      ? 'is-logged-in'
+      : configuredOnly
+        ? 'is-configured'
+        : 'is-logged-out';
+    const stateText = verifiedSignedIn
+      ? t('已登录')
+      : configuredOnly
+        ? t('已保存')
+        : t('未登录');
+    return (
+      <a
+        key={item.source}
+        className={`account-spotlight-card ${signedInGroup ? stateClass : 'is-logged-out'}`}
+        href={href}
+        onClick={(event) => navigateClick(event, navigate, href)}
+      >
+        <SourceAvatar
+          sourceKey={item.source}
+          name={name}
+          category={String(manifest.category ?? '')}
+          brandColor={typeof manifest.color === 'string' ? manifest.color : undefined}
+          size="sm"
+        />
+        <span className="account-spotlight-copy">
+          <strong>{name}</strong>
+          <small>{subline}</small>
+        </span>
+        <span className={`account-spotlight-state ${stateClass}`}>
+          <span className="account-spotlight-dot" aria-hidden="true" />
+          {stateText}
+        </span>
+        <svg className="account-spotlight-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="m9 6 6 6-6 6" />
+        </svg>
+      </a>
+    );
+  };
 
   return (
     <section className="account-spotlight" aria-label={t('站点账号与代理快捷配置')}>
@@ -425,6 +492,16 @@ export function AccountLoginSpotlight({
         <div>
           <h2>{t('账号登录快捷入口')}</h2>
           <p className="muted">{t('以下站点支持登录以解锁关注列表、高清原图或里站内容，点击即可直接配置。')}</p>
+          <div className="account-spotlight-summary" aria-label={t('账号登录统计')}>
+            <span className="account-spotlight-stat is-logged-in">
+              <span className="account-spotlight-dot" aria-hidden="true" />
+              {t('已登录')} {loggedInSources.length}
+            </span>
+            <span className="account-spotlight-stat is-logged-out">
+              <span className="account-spotlight-dot" aria-hidden="true" />
+              {t('未登录')} {loggedOutSources.length}
+            </span>
+          </div>
         </div>
         <div className="action-row">
           <a
@@ -443,43 +520,39 @@ export function AccountLoginSpotlight({
           </a>
         </div>
       </div>
-      <div className="account-spotlight-grid">
-        {accountSources.map((item) => {
-          const manifest = item.manifest ?? {};
-          const acc = manifest.account as { required?: boolean } | undefined;
-          const caps = (manifest.capabilities ?? {}) as Record<string, unknown>;
-          const name = pluginText(manifest, String(manifest.name ?? item.source));
-          const href = '/source/' + encodeURIComponent(item.source) + '?tab=manage';
-          return (
-            <a
-              key={item.source}
-              className="account-spotlight-card"
-              href={href}
-              onClick={(event) => navigateClick(event, navigate, href)}
-            >
-              <SourceAvatar
-                sourceKey={item.source}
-                name={name}
-                category={String(manifest.category ?? '')}
-                brandColor={typeof manifest.color === 'string' ? manifest.color : undefined}
-                size="sm"
-              />
-              <span className="account-spotlight-copy">
-                <strong>{name}</strong>
-                <small>
-                  {acc?.required
-                    ? t('需登录使用')
-                    : caps.subscription === true
-                      ? t('可同步原站关注')
-                      : t('支持账号登录')}
-                </small>
-              </span>
-              <svg className="account-spotlight-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="m9 6 6 6-6 6" />
-              </svg>
-            </a>
-          );
-        })}
+
+      <div className="account-spotlight-group">
+        <header className="account-spotlight-group-head">
+          <h3 className="account-spotlight-group-title is-logged-in">
+            <span className="account-spotlight-dot" aria-hidden="true" />
+            {t('已登录')}
+            <span className="account-spotlight-group-count">{loggedInSources.length}</span>
+          </h3>
+        </header>
+        {loggedInSources.length ? (
+          <div className="account-spotlight-grid">
+            {loggedInSources.map((item) => renderChannelRow(item, true))}
+          </div>
+        ) : (
+          <p className="account-spotlight-empty">{t('暂无已登录渠道，点击下方站点即可完成登录。')}</p>
+        )}
+      </div>
+
+      <div className="account-spotlight-group">
+        <header className="account-spotlight-group-head">
+          <h3 className="account-spotlight-group-title is-logged-out">
+            <span className="account-spotlight-dot" aria-hidden="true" />
+            {t('未登录')}
+            <span className="account-spotlight-group-count">{loggedOutSources.length}</span>
+          </h3>
+        </header>
+        {loggedOutSources.length ? (
+          <div className="account-spotlight-grid">
+            {loggedOutSources.map((item) => renderChannelRow(item, false))}
+          </div>
+        ) : (
+          <p className="account-spotlight-empty">{t('全部支持的站点均已登录。')}</p>
+        )}
       </div>
     </section>
   );

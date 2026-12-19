@@ -2275,5 +2275,8 @@
   "当前已是最新版本": "Ya tienes la última versión",
   "正在检查更新…": "Buscando actualizaciones…",
   "检查应用更新": "Buscar actualizaciones",
-  "检查更新失败": "Error al buscar actualizaciones"
+  "检查更新失败": "Error al buscar actualizaciones",
+  "账号登录统计": "Resumen de sesiones",
+  "暂无已登录渠道，点击下方站点即可完成登录。": "Aún no hay sitios con sesión iniciada. Toca un sitio abajo para iniciar sesión.",
+  "全部支持的站点均已登录。": "Todos los sitios compatibles tienen sesión iniciada."
 }

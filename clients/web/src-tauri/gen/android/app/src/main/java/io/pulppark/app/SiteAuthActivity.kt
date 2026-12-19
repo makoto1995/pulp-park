@@ -3,20 +3,24 @@ package io.pulppark.app
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Message
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -37,15 +41,22 @@ class SiteAuthActivity : AppCompatActivity() {
     const val EXTRA_ACCOUNT_NAME = "hp_site_auth_account_name"
   }
 
+  private lateinit var webContainer: FrameLayout
   private lateinit var webView: WebView
+  private lateinit var closeBtn: Button
   private lateinit var titleView: TextView
   private lateinit var doneButton: Button
   private lateinit var progressBar: ProgressBar
   private lateinit var statusBanner: TextView
 
+  private val popupStack = mutableListOf<WebView>()
   private var loginId: String = ""
+  private var startUrl: String = ""
   private var syncUrl: String = ""
   private var cookieUrl: String = ""
+  private var defaultTitle: String = "PulpPark 登录"
+  private var customUa: String? = null
+  private var isLoginMode: Boolean = true
   private var domains: List<String> = emptyList()
   private var localStorageKeys: List<String> = emptyList()
   private var syncing: Boolean = false
@@ -57,11 +68,12 @@ class SiteAuthActivity : AppCompatActivity() {
     val raw = intent.getStringExtra(EXTRA_PAYLOAD).orEmpty()
     val payload = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
     loginId = payload.optString("loginId")
-    val startUrl = payload.optString("url")
+    startUrl = payload.optString("url")
     cookieUrl = payload.optString("cookieUrl").ifBlank { startUrl }
     syncUrl = payload.optString("syncUrl")
-    val pageTitle = payload.optString("title").ifBlank { "PulpPark 登录" }
-    val customUa = payload.optString("userAgent").takeIf { it.isNotBlank() && it != "null" }
+    defaultTitle = payload.optString("title").ifBlank { "PulpPark 登录" }
+    isLoginMode = payload.optBoolean("isLogin", true)
+    customUa = payload.optString("userAgent").takeIf { it.isNotBlank() && it != "null" }
     domains = buildList {
       val arr = payload.optJSONArray("domains")
       if (arr != null) {
@@ -106,17 +118,23 @@ class SiteAuthActivity : AppCompatActivity() {
       )
     }
 
-    val closeBtn = Button(this).apply {
+    closeBtn = Button(this).apply {
       text = "✕"
       setTextColor(Color.WHITE)
       setBackgroundColor(Color.TRANSPARENT)
       minimumWidth = dp(40)
       minWidth = dp(40)
-      setOnClickListener { finish() }
+      setOnClickListener {
+        if (popupStack.isNotEmpty()) {
+          closePopup(popupStack.last())
+        } else {
+          finish()
+        }
+      }
     }
 
     titleView = TextView(this).apply {
-      text = pageTitle
+      text = defaultTitle
       setTextColor(Color.WHITE)
       textSize = 15f
       maxLines = 1
@@ -160,76 +178,28 @@ class SiteAuthActivity : AppCompatActivity() {
     }
     root.addView(progressBar)
 
-    webView = WebView(this).apply {
+    webContainer = FrameLayout(this).apply {
       layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+      setBackgroundColor(Color.parseColor("#111318"))
     }
-    root.addView(webView)
+    webView = WebView(this).apply {
+      layoutParams = FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.MATCH_PARENT
+      )
+    }
+    configureWebView(webView, isPopup = false)
+    webContainer.addView(webView)
+    root.addView(webContainer)
     setContentView(root)
-
-    val cookieManager = CookieManager.getInstance()
-    cookieManager.setAcceptCookie(true)
-    cookieManager.setAcceptThirdPartyCookies(webView, true)
-
-    webView.settings.apply {
-      javaScriptEnabled = true
-      domStorageEnabled = true
-      databaseEnabled = true
-      javaScriptCanOpenWindowsAutomatically = true
-      setSupportMultipleWindows(true)
-      mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-      // Strip "; wv" token so Google OAuth and third-party SSO do not reject Android WebView.
-      val baseUa = customUa ?: userAgentString.replace("; wv", "")
-      userAgentString = baseUa
-    }
-
-    webView.webViewClient = object : WebViewClient() {
-      override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-        val scheme = request?.url?.scheme?.lowercase().orEmpty()
-        return scheme != "http" && scheme != "https" && scheme != "about"
-      }
-
-      override fun onPageFinished(view: WebView?, url: String?) {
-        super.onPageFinished(view, url)
-        val t = view?.title?.takeIf { it.isNotBlank() }
-        if (t != null) titleView.text = t
-      }
-    }
-
-    webView.webChromeClient = object : WebChromeClient() {
-      override fun onProgressChanged(view: WebView?, newProgress: Int) {
-        progressBar.progress = newProgress
-        progressBar.visibility = if (newProgress in 1..99) View.VISIBLE else View.INVISIBLE
-      }
-
-      override fun onCreateWindow(
-        view: WebView?,
-        isDialog: Boolean,
-        isUserGesture: Boolean,
-        resultMsg: Message?
-      ): Boolean {
-        // Redirect OAuth popups (e.g. Google/Apple/X sign-in) into the same WebView cleanly.
-        val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
-        val temp = WebView(this@SiteAuthActivity)
-        temp.webViewClient = object : WebViewClient() {
-          override fun shouldOverrideUrlLoading(v: WebView?, req: WebResourceRequest?): Boolean {
-            val target = req?.url?.toString()
-            if (!target.isNullOrBlank()) {
-              webView.loadUrl(target)
-            }
-            temp.destroy()
-            return true
-          }
-        }
-        transport.webView = temp
-        resultMsg.sendToTarget()
-        return true
-      }
-    }
 
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() {
-        if (webView.canGoBack()) {
-          webView.goBack()
+        val active = activeWebView()
+        if (active.canGoBack()) {
+          active.goBack()
+        } else if (popupStack.isNotEmpty()) {
+          closePopup(popupStack.last())
         } else {
           finish()
         }
@@ -239,6 +209,231 @@ class SiteAuthActivity : AppCompatActivity() {
     webView.loadUrl(startUrl)
   }
 
+  private fun activeWebView(): WebView = popupStack.lastOrNull() ?: webView
+
+  private fun sanitizeChromeUserAgent(raw: String): String {
+    // Strip Android WebView markers ("; wv" and "Version/4.0") so Google / Apple OAuth
+    // treats this window as a standard mobile Chrome browser rather than an embedded WebView.
+    return raw
+      .replace("; wv)", ")")
+      .replace("; wv", "")
+      .replace(Regex("\\sVersion/\\d+(?:\\.\\d+)*"), "")
+      .replace(Regex("\\s{2,}"), " ")
+      .trim()
+  }
+
+  private fun updateToolbarState() {
+    val active = activeWebView()
+    closeBtn.text = if (popupStack.isNotEmpty()) "←" else "✕"
+    val t = active.title?.takeIf { it.isNotBlank() && it != "about:blank" }
+    titleView.text = t ?: defaultTitle
+  }
+
+  private fun isTransientOAuthCallbackUrl(url: String?): Boolean {
+    if (url.isNullOrBlank() || url == "about:blank") return true
+    val lower = url.lowercase()
+    return lower.contains("accounts.google.com/gsi/transform") ||
+      lower.contains("accounts.google.com/gsi/intermediate") ||
+      lower.contains("accounts.google.com/o/oauth2/iframe") ||
+      lower.contains("accounts.google.com/o/oauth2/postmessage") ||
+      lower.contains("accounts.google.com/storagerelay")
+  }
+
+  private fun isPrimaryUrlNavigatedPastLogin(url: String?): Boolean {
+    if (url.isNullOrBlank()) return false
+    val cur = url.substringBefore('#')
+    val initial = startUrl.substringBefore('#')
+    return cur != initial && !cur.contains("/i/flow/login", ignoreCase = true)
+  }
+
+  private fun hostMatchesConfiguredDomains(url: String?): Boolean {
+    if (url.isNullOrBlank()) return false
+    val host = runCatching { Uri.parse(url).host?.lowercase().orEmpty() }.getOrDefault("")
+    if (host.isEmpty()) return false
+    return domains.any { raw ->
+      val base = raw.trim().removePrefix("*.").removePrefix(".").lowercase()
+      base.isNotEmpty() && (host == base || host.endsWith(".$base"))
+    }
+  }
+
+  private fun closePopup(target: WebView) {
+    if (!popupStack.remove(target)) return
+    runCatching {
+      target.visibility = View.GONE
+      target.stopLoading()
+      target.webChromeClient = null
+      target.webViewClient = WebViewClient()
+      webContainer.removeView(target)
+      // Defer destroy() until the current WebChromeClient.onCloseWindow frame unwinds.
+      target.post { runCatching { target.destroy() } }
+    }
+    CookieManager.getInstance().flush()
+    val active = activeWebView()
+    active.requestFocus()
+    updateToolbarState()
+    progressBar.visibility = View.INVISIBLE
+  }
+
+  private fun closeStaleTransientPopups() {
+    val stale = popupStack.filter { isTransientOAuthCallbackUrl(it.url) }
+    for (popup in stale) {
+      closePopup(popup)
+    }
+  }
+
+  @SuppressLint("SetJavaScriptEnabled")
+  private fun configureWebView(target: WebView, isPopup: Boolean) {
+    val cookieManager = CookieManager.getInstance()
+    cookieManager.setAcceptCookie(true)
+    cookieManager.setAcceptThirdPartyCookies(target, true)
+
+    target.settings.apply {
+      javaScriptEnabled = true
+      domStorageEnabled = true
+      databaseEnabled = true
+      javaScriptCanOpenWindowsAutomatically = true
+      setSupportMultipleWindows(true)
+      loadWithOverviewMode = true
+      useWideViewPort = true
+      setSupportZoom(true)
+      builtInZoomControls = true
+      displayZoomControls = false
+      mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+      val cleanChromeUa = sanitizeChromeUserAgent(userAgentString)
+      userAgentString = if (isLoginMode) cleanChromeUa else (customUa ?: cleanChromeUa)
+    }
+
+    target.webViewClient = object : WebViewClient() {
+      override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+        val uri = request?.url ?: return false
+        val scheme = uri.scheme?.lowercase().orEmpty()
+        if (scheme == "http" || scheme == "https" || scheme == "about" || scheme == "javascript") {
+          return false
+        }
+        if (scheme == "intent") {
+          // Some mobile OAuth / X pages emit intent:// links carrying a browser_fallback_url.
+          val fallback = runCatching {
+            Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME).getStringExtra("browser_fallback_url")
+          }.getOrNull()
+          if (!fallback.isNullOrBlank() && (fallback.startsWith("https://") || fallback.startsWith("http://"))) {
+            view?.loadUrl(fallback)
+          }
+          return true
+        }
+        // Block external native app deep-links (e.g. twitter://) so authentication stays in-app.
+        return true
+      }
+
+      override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+        super.onPageStarted(view, url, favicon)
+        if (!isPopup && isPrimaryUrlNavigatedPastLogin(url) && popupStack.isNotEmpty()) {
+          // Primary page received OAuth postMessage and moved past the login page; dismiss
+          // any blank OAuth popup that failed to close itself on custom Android WebViews.
+          closeStaleTransientPopups()
+        }
+      }
+
+      override fun onPageFinished(view: WebView?, url: String?) {
+        super.onPageFinished(view, url)
+        CookieManager.getInstance().flush()
+        if (view == activeWebView()) {
+          updateToolbarState()
+        }
+        if (!isPopup && isPrimaryUrlNavigatedPastLogin(url) && popupStack.isNotEmpty()) {
+          closeStaleTransientPopups()
+        }
+        if (isPopup && view != null && isTransientOAuthCallbackUrl(url)) {
+          // Fallback: if an OAuth popup finishes on a blank relay page (e.g. Google GIS transform)
+          // and window.close() was suppressed by WebView, check shortly afterward and dismiss it
+          // when the popup has no visible content and the parent window has already progressed.
+          view.postDelayed({
+            if (!popupStack.contains(view) || isFinishing || isDestroyed) return@postDelayed
+            if (!isTransientOAuthCallbackUrl(view.url)) return@postDelayed
+            if (isPrimaryUrlNavigatedPastLogin(webView.url)) {
+              closePopup(view)
+              return@postDelayed
+            }
+            view.evaluateJavascript(
+              "(function(){try{return (document.body&&document.body.innerText||'').trim().length;}catch(e){return -1;}})()"
+            ) { rawLen ->
+              val textLen = rawLen?.trim()?.toIntOrNull() ?: -1
+              if (textLen == 0 && popupStack.contains(view) && isTransientOAuthCallbackUrl(view.url)) {
+                // Only auto-close an empty relay popup once the parent has auth cookies or navigated.
+                val parentHasSession = hostMatchesConfiguredDomains(webView.url) &&
+                  (CookieManager.getInstance().getCookie(webView.url)?.contains("auth_token=") == true ||
+                    isPrimaryUrlNavigatedPastLogin(webView.url))
+                if (parentHasSession) {
+                  closePopup(view)
+                }
+              }
+            }
+          }, 1200L)
+        }
+      }
+
+      override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && view != null) {
+          if (popupStack.contains(view)) {
+            closePopup(view)
+            return true
+          }
+          Toast.makeText(this@SiteAuthActivity, "登录页面渲染异常，请重新打开登录", Toast.LENGTH_LONG).show()
+          finish()
+          return true
+        }
+        return super.onRenderProcessGone(view, detail)
+      }
+    }
+
+    target.webChromeClient = object : WebChromeClient() {
+      override fun onProgressChanged(view: WebView?, newProgress: Int) {
+        if (view == activeWebView()) {
+          progressBar.progress = newProgress
+          progressBar.visibility = if (newProgress in 1..99) View.VISIBLE else View.INVISIBLE
+        }
+      }
+
+      override fun onReceivedTitle(view: WebView?, title: String?) {
+        if (view == activeWebView()) {
+          updateToolbarState()
+        }
+      }
+
+      override fun onCreateWindow(
+        view: WebView?,
+        isDialog: Boolean,
+        isUserGesture: Boolean,
+        resultMsg: Message?
+      ): Boolean {
+        // Keep OAuth popups (Google GIS / Apple / X SSO) in a real child WebView stacked above
+        // the parent so Chromium preserves window.opener, POST form submissions, and postMessage.
+        val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+        val popup = WebView(this@SiteAuthActivity).apply {
+          layoutParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+          )
+        }
+        configureWebView(popup, isPopup = true)
+        popupStack.add(popup)
+        webContainer.addView(popup)
+        popup.requestFocus()
+        updateToolbarState()
+        transport.webView = popup
+        resultMsg.sendToTarget()
+        return true
+      }
+
+      override fun onCloseWindow(window: WebView?) {
+        if (window != null && popupStack.contains(window)) {
+          closePopup(window)
+        } else if (isPopup) {
+          closePopup(target)
+        }
+      }
+    }
+  }
+
   private fun triggerSyncAndFinish() {
     if (syncing) return
     syncing = true
@@ -246,8 +441,10 @@ class SiteAuthActivity : AppCompatActivity() {
     doneButton.isEnabled = false
     doneButton.text = "验证中…"
 
-    val currentUrl = webView.url ?: cookieUrl
-    val ua = webView.settings.userAgentString
+    // Prefer a WebView currently on one of the target site's domains for localStorage / URL capture.
+    val syncWebView = popupStack.lastOrNull { hostMatchesConfiguredDomains(it.url) } ?: webView
+    val currentUrl = syncWebView.url?.takeIf { it.startsWith("http") } ?: cookieUrl
+    val ua = syncWebView.settings.userAgentString
     CookieManager.getInstance().flush()
 
     if (localStorageKeys.isEmpty()) {
@@ -269,7 +466,7 @@ class SiteAuthActivity : AppCompatActivity() {
           }
         })();
       """.trimIndent()
-      webView.evaluateJavascript(script) { rawResult ->
+      syncWebView.evaluateJavascript(script) { rawResult ->
         val storageObj = runCatching {
           val unquoted = JSONObject("{\"v\":$rawResult}").optString("v", "{}")
           JSONObject(unquoted)
@@ -297,6 +494,7 @@ class SiteAuthActivity : AppCompatActivity() {
       if (clean.isNotEmpty()) {
         probeUrls += "https://$clean/"
         probeUrls += "https://www.$clean/"
+        probeUrls += "https://mobile.$clean/"
         probeUrls += "https://accounts.$clean/"
       }
     }
@@ -441,9 +639,31 @@ class SiteAuthActivity : AppCompatActivity() {
     }.start()
   }
 
+  override fun onResume() {
+    super.onResume()
+    if (::webView.isInitialized) webView.onResume()
+    for (popup in popupStack) popup.onResume()
+  }
+
+  override fun onPause() {
+    for (popup in popupStack) popup.onPause()
+    if (::webView.isInitialized) webView.onPause()
+    super.onPause()
+  }
+
   override fun onDestroy() {
+    for (popup in popupStack.toList()) {
+      runCatching {
+        popup.stopLoading()
+        popup.destroy()
+      }
+    }
+    popupStack.clear()
     if (::webView.isInitialized) {
-      webView.destroy()
+      runCatching {
+        webView.stopLoading()
+        webView.destroy()
+      }
     }
     super.onDestroy()
   }

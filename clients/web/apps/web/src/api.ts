@@ -76,6 +76,12 @@ export type Session = {
   requestId?: string;
 };
 
+export type SourceAccountSummary = {
+  loggedIn: boolean;
+  name?: string | null;
+  configured?: boolean;
+};
+
 export type Source = {
   homeScope?: string;
   source: string;
@@ -85,6 +91,7 @@ export type Source = {
   custom?: boolean;
   availableVersion?: string;
   manifest?: Record<string, unknown>;
+  account?: SourceAccountSummary;
   updatedAt?: string;
   defaultOrder?: number;
   status?: string;

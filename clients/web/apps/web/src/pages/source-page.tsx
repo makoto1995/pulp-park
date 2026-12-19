@@ -991,6 +991,7 @@ export function SourcesPage({ navigate }: { navigate: (to: string) => void }) {
                     <strong>{name}</strong>
                     <small>
                       {desc} · {item.installed === false ? t('未安装') : item.enabled ? t('已启用') : t('已停用')}
+                      {item.account?.loggedIn ? ` · ${t('已登录')}` : ''}
                       {manifest.version ? ` · ${String(manifest.version)}` : ''}
                     </small>
                   </div>
@@ -1133,6 +1134,7 @@ export function SourcePage({
         setCredentials({});
         setCookieDraft('');
         showToast(t('登录凭据已保存'), 'success');
+        window.dispatchEvent(new Event('hp:invalidate'));
       }
     } catch (error) {
       setMessage(errorMessage(error));

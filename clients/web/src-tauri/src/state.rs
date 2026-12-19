@@ -47,6 +47,17 @@ pub struct VoiceNodeMeta {
     pub subtitle_language: Option<String>,
 }
 
+#[derive(Clone, Serialize, Deserialize)]
+pub struct AccountStatusSnapshot {
+    #[serde(rename = "loggedIn")]
+    pub logged_in: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub configured: bool,
+    #[serde(rename = "updatedAt")]
+    pub updated_at: u64,
+}
+
 const MAX_LOG_MEMORY: usize = 2000;
 const MAX_LOG_FILE_BYTES: u64 = 512 * 1024;
 
@@ -290,6 +301,7 @@ pub struct AppState {
     pub game_sessions: Mutex<HashMap<String, NativeGameSession>>,
     pub game_offers_cache: Mutex<HashMap<(String, String), Arc<park_ffi::GameOffers>>>,
     pub verifications: Mutex<HashMap<String, Arc<ManualRead>>>,
+    pub account_snapshots: Mutex<HashMap<String, AccountStatusSnapshot>>,
     pub logs: Mutex<Vec<DiagnosticEntry>>,
     pub next_id: AtomicU64,
 }
@@ -326,6 +338,7 @@ impl AppState {
         let (events_tx, _) = broadcast::channel(256);
 
         let initial_logs = load_persisted_logs(&support_dir);
+        let initial_accounts = load_account_snapshots(&park_root);
 
         Arc::new(Self {
             support_dir,
@@ -361,6 +374,7 @@ impl AppState {
             game_sessions: Mutex::new(HashMap::new()),
             game_offers_cache: Mutex::new(HashMap::new()),
             verifications: Mutex::new(HashMap::new()),
+            account_snapshots: Mutex::new(initial_accounts),
             logs: Mutex::new(initial_logs),
             next_id: AtomicU64::new(1),
         })
@@ -786,6 +800,175 @@ impl AppState {
         }
     }
 
+    pub fn record_account_snapshot(
+        &self,
+        source: &str,
+        logged_in: bool,
+        name: Option<&str>,
+        configured: bool,
+    ) {
+        let clean_name = name
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let snap = AccountStatusSnapshot {
+            logged_in,
+            name: if logged_in { clean_name } else { None },
+            configured: logged_in || configured,
+            updated_at: now_ms(),
+        };
+        let to_save = if let Ok(mut guard) = self.account_snapshots.lock() {
+            guard.insert(source.to_string(), snap);
+            Some(guard.clone())
+        } else {
+            None
+        };
+        if let Some(map) = to_save {
+            save_account_snapshots(&self.park_root, &map);
+        }
+    }
+
+    pub fn account_status_summary(&self, source: &str, manifest: &Value) -> Option<Value> {
+        let account_spec = manifest.get("account").and_then(Value::as_object)?;
+
+        // 1. Read local plugin persisted state (source_state_<key>.json) without any network I/O.
+        let mut store_logged_in = false;
+        let mut store_name: Option<String> = None;
+        let state_file = self.park_root.join(format!("source_state_{source}.json"));
+        if let Ok(bytes) = park_storage::privacy::read(&state_file) {
+            if let Ok(parsed) = serde_json::from_slice::<Value>(&bytes) {
+                let data = &parsed["data"];
+                if let Some(acc) = data.get("account").and_then(Value::as_object) {
+                    if acc.get("loggedIn").and_then(Value::as_bool) != Some(false) {
+                        store_logged_in = true;
+                        store_name = acc
+                            .get("name")
+                            .or_else(|| acc.get("username"))
+                            .or_else(|| acc.get("screenName"))
+                            .and_then(Value::as_str)
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_string)
+                            .or_else(|| {
+                                acc.get("id")
+                                    .and_then(|v| {
+                                        v.as_str()
+                                            .map(str::to_string)
+                                            .or_else(|| v.as_i64().map(|n| n.to_string()))
+                                    })
+                                    .filter(|s| !s.trim().is_empty())
+                                    .map(|id| format!("会员 {id}"))
+                            });
+                    }
+                } else if data["token"]
+                    .as_str()
+                    .is_some_and(|s| !s.trim().is_empty())
+                    || data["managedAccount"]["token"]
+                        .as_str()
+                        .is_some_and(|s| !s.trim().is_empty())
+                {
+                    store_logged_in = true;
+                    store_name = data["name"]
+                        .as_str()
+                        .or_else(|| data["managedAccount"]["name"].as_str())
+                        .or_else(|| data["managedAccount"]["email"].as_str())
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string);
+                } else if data["fanslyLoggedIn"].as_bool() == Some(true)
+                    || data["fanslyToken"]
+                        .as_str()
+                        .is_some_and(|s| !s.trim().is_empty())
+                {
+                    store_logged_in = true;
+                } else if data.get("session").is_some_and(|v| {
+                    !v.is_null() && v.as_str().map(|s| !s.trim().is_empty()).unwrap_or(true)
+                }) {
+                    store_logged_in = true;
+                }
+            }
+        }
+
+        // 2. Check local isolated cookie partition for this source.
+        let req_cookies: Vec<String> = account_spec
+            .get("requiredCookies")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| {
+                        v.as_str()
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_string)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let is_cookie_account = account_spec.get("type").and_then(Value::as_str) == Some("cookies");
+        let mut has_required_cookies = false;
+        let mut has_any_cookie = false;
+        if is_cookie_account {
+            let probe = account_spec
+                .get("cookieUrl")
+                .and_then(Value::as_str)
+                .or_else(|| manifest.get("homepage").and_then(Value::as_str))
+                .and_then(|raw| url::Url::parse(raw).ok());
+            if let Some(url) = probe {
+                let domains = park_storage::cookies::declared_domains(manifest);
+                if let Ok(sess) = self.sessions.partition(source, park_net::Purpose::Source) {
+                    if let Ok(jar_cookies) = sess.cookies(&url, &domains) {
+                        has_any_cookie = !jar_cookies.is_empty();
+                        if !req_cookies.is_empty() {
+                            has_required_cookies = req_cookies.iter().all(|k| {
+                                jar_cookies
+                                    .get(k)
+                                    .is_some_and(|v| !v.trim().is_empty())
+                            });
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Merge with persisted verified status snapshot (covers cookie-only sites without requiredCookies).
+        let cached = self
+            .account_snapshots
+            .lock()
+            .ok()
+            .and_then(|m| m.get(source).cloned());
+
+        let logged_in = if is_cookie_account && !req_cookies.is_empty() {
+            has_required_cookies
+        } else if store_logged_in {
+            true
+        } else if cached.as_ref().is_some_and(|c| c.logged_in) {
+            !is_cookie_account || has_any_cookie
+        } else {
+            false
+        };
+
+        let name = if logged_in {
+            cached
+                .as_ref()
+                .filter(|c| c.logged_in)
+                .and_then(|c| c.name.clone())
+                .or(store_name)
+        } else {
+            None
+        };
+
+        let configured = logged_in
+            || (cached.as_ref().is_some_and(|c| c.configured)
+                && (!is_cookie_account || has_any_cookie))
+            || (!req_cookies.is_empty() && has_required_cookies);
+
+        Some(json!({
+            "loggedIn": logged_in,
+            "name": name,
+            "configured": configured,
+        }))
+    }
+
     pub fn persist_settings(&self, next: &Value) -> Result<u64, std::io::Error> {
         let _ = fs::create_dir_all(&self.park_root);
         let path = self.park_root.join("settings.json");
@@ -908,6 +1091,27 @@ pub fn default_settings() -> Value {
         "shortVideoPreload": 2,
         "shortVideoKeep": 2
     })
+}
+
+fn load_account_snapshots(park_root: &Path) -> HashMap<String, AccountStatusSnapshot> {
+    if let Ok(bytes) = fs::read(park_root.join("account-status-cache.json")) {
+        if let Ok(map) = serde_json::from_slice::<HashMap<String, AccountStatusSnapshot>>(&bytes) {
+            return map;
+        }
+    }
+    HashMap::new()
+}
+
+fn save_account_snapshots(park_root: &Path, map: &HashMap<String, AccountStatusSnapshot>) {
+    let _ = fs::create_dir_all(park_root);
+    let path = park_root.join("account-status-cache.json");
+    let tmp = park_root.join("account-status-cache.json.tmp");
+    if let Ok(bytes) = serde_json::to_vec(map) {
+        if fs::write(&tmp, bytes).is_ok() {
+            let _ = fs::rename(&tmp, &path).or_else(|_| fs::copy(&tmp, &path).map(|_| ()));
+            let _ = fs::remove_file(&tmp);
+        }
+    }
 }
 
 fn load_settings_file(park_root: &PathBuf) -> Value {

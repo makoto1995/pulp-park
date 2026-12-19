@@ -131,7 +131,8 @@ fn load_all_sources_sync(state: &AppState) -> Result<Vec<Value>, ApiError> {
         });
         let official = row["origin"].as_str() == Some("bundled")
             || row["official"].as_bool().unwrap_or(true);
-        items.push(json!({
+        let account_summary = state.account_status_summary(&key, &manifest);
+        let mut entry = json!({
             "source": key,
             "enabled": enabled,
             "installed": true,
@@ -142,7 +143,11 @@ fn load_all_sources_sync(state: &AppState) -> Result<Vec<Value>, ApiError> {
             "updatedAt": row["updatedAt"].as_str().unwrap_or(&iso_now()),
             "defaultOrder": idx,
             "status": if enabled { "ready" } else { "disabled" },
-        }));
+        });
+        if let Some(acc) = account_summary {
+            entry["account"] = acc;
+        }
+        items.push(entry);
     }
     Ok(items)
 }

@@ -157,23 +157,27 @@ async fn get_source_account(
     Path(key): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
     let svc = state.service.clone();
-    let acc = tokio::task::spawn_blocking(move || svc.site_account(key, Request::new()))
+    let key_c = key.clone();
+    let acc = tokio::task::spawn_blocking(move || svc.site_account(key_c, Request::new()))
         .await
         .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))?;
     match acc {
-        Ok(a) => Ok(Json(json!({
-            "loggedIn": a.logged_in,
-            "name": if a.name.is_empty() { Value::Null } else { json!(a.name) },
-            "configured": a.configured,
-            "verified": true,
-            "account": {
+        Ok(a) => {
+            state.record_account_snapshot(&key, a.logged_in, Some(&a.name), a.configured);
+            Ok(Json(json!({
                 "loggedIn": a.logged_in,
                 "name": if a.name.is_empty() { Value::Null } else { json!(a.name) },
                 "configured": a.configured,
                 "verified": true,
-            },
-            "requestId": state.req_id(),
-        }))),
+                "account": {
+                    "loggedIn": a.logged_in,
+                    "name": if a.name.is_empty() { Value::Null } else { json!(a.name) },
+                    "configured": a.configured,
+                    "verified": true,
+                },
+                "requestId": state.req_id(),
+            })))
+        }
         Err(park_ffi::SourceFailure::Unsupported) => Ok(Json(json!({
             "loggedIn": false,
             "configured": false,
@@ -277,6 +281,7 @@ async fn post_source_login(
         None,
         None,
     );
+    state.record_account_snapshot(&key, acc.logged_in, Some(&acc.name), acc.configured);
     Ok(Json(json!({
         "status": "completed",
         "account": {
@@ -301,6 +306,7 @@ async fn post_source_logout(
     })
     .await
     .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))?;
+    state.record_account_snapshot(&key, false, None, false);
     state.log("info", "auth.logout", Some(&key), Some("OK"), None);
     Ok(Json(json!({
         "loggedIn": false,
@@ -335,6 +341,7 @@ async fn delete_source_cookies(
     })
         .await
         .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    state.record_account_snapshot(&key, false, None, false);
     Ok(Json(json!({
         "source": key,
         "status": "cleared",
@@ -551,7 +558,11 @@ async fn open_native_webview_session(
             .and_then(|m| m["account"]["cookieUrl"].as_str())
             .unwrap_or(&target_url)
             .to_string();
-        let ua_opt = doc_session.as_ref().and_then(|d| d.user_agent());
+        let ua_opt = if is_login {
+            None
+        } else {
+            doc_session.as_ref().and_then(|d| d.user_agent())
+        };
         let port = state.loopback_port.load(std::sync::atomic::Ordering::Relaxed);
         let sync_url = format!("http://127.0.0.1:{port}/api/v1/source-logins/{login_id}/android-sync");
 
@@ -1016,6 +1027,7 @@ async fn complete_login_browser(
     let source = sess.source.clone();
     let doc_opt = sess.document.clone();
     let ls_keys_c = ls_keys.clone();
+    let expected_origin_c = expected_origin.clone();
     let res = tokio::task::spawn_blocking(move || -> Result<Value, ApiError> {
         let allowed_domains: Vec<String> = manifest_opt
             .as_ref()
@@ -1023,9 +1035,23 @@ async fn complete_login_browser(
             .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
             .unwrap_or_default();
 
+        // If the WebView finished on a third-party/blank URL, fall back to the source's
+        // declared origin so valid source cookies collected from CookieManager still attach.
+        let finish_url = {
+            let cur_ok = url::Url::parse(&cur_url)
+                .ok()
+                .and_then(|u| u.host_str().map(str::to_string))
+                .is_some_and(|h| cookie_matches_domains(Some(&h), &allowed_domains));
+            if cur_ok || expected_origin_c.is_empty() {
+                cur_url.clone()
+            } else {
+                format!("{}/", expected_origin_c.trim_end_matches('/'))
+            }
+        };
+
         // Filter out third-party OAuth cookies (e.g. accounts.google.com) so only the
         // target source's own cookies are persisted to park_net and passed to account.login().
-        let cur_host = url::Url::parse(&cur_url)
+        let cur_host = url::Url::parse(&finish_url)
             .ok()
             .and_then(|u| u.host_str().map(|s| s.to_ascii_lowercase()))
             .unwrap_or_default();
@@ -1075,7 +1101,7 @@ async fn complete_login_browser(
 
         if is_verify {
             if let Some(doc) = doc_opt {
-                let _ = doc.finish_verification(cur_url, cookie_headers, ua);
+                let _ = doc.finish_verification(finish_url, cookie_headers, ua);
             }
             return Ok(json!({
                 "status": "completed",
@@ -1087,15 +1113,24 @@ async fn complete_login_browser(
 
         if let Some(doc) = doc_opt {
             if !cookie_headers.is_empty() {
-                let _ = doc.finish_login(cur_url, cookie_headers);
+                // Persist both login cookies and the WebView User-Agent together so
+                // Cloudflare-backed sources (e.g. MissAV) keep cf_clearance + UA aligned.
+                if doc
+                    .finish_verification(finish_url.clone(), cookie_headers.clone(), ua.clone())
+                    .is_err()
+                {
+                    let _ = doc.finish_login(finish_url.clone(), cookie_headers.clone());
+                }
             }
         }
 
-        // For plugins with account.fields or localStorageKeys (e.g. Telegram, Fansly, E-Hentai, Pixiv, FANBOX),
+        // For plugins with non-empty account.fields or localStorageKeys (e.g. Telegram, Fansly, E-Hentai, Pixiv, FANBOX),
         // synthesize `session` JSON when account.type == "session" and invoke plugin account.login() explicitly.
         if let Some(manifest) = manifest_opt {
             let acc_type = manifest["account"]["type"].as_str().unwrap_or("");
-            let fields_arr = manifest["account"]["fields"].as_array();
+            let fields_arr = manifest["account"]["fields"]
+                .as_array()
+                .filter(|arr| !arr.is_empty());
             if acc_type == "session"
                 && fields_arr.is_some_and(|arr| arr.iter().any(|f| f["key"] == "session"))
                 && !ls_keys_c.is_empty()
@@ -1177,18 +1212,30 @@ async fn complete_login_browser(
             }
         }
 
+        let has_session_cookie = cookie_map.keys().any(|name| {
+            let lower = name.to_ascii_lowercase();
+            !matches!(
+                lower.as_str(),
+                "cf_clearance" | "__cf_bm" | "user_uuid" | "_ga" | "_gid" | "_gat"
+            ) && !lower.starts_with("_ga_")
+        });
+
         match st.service.site_account(source, Request::new()) {
-            Ok(a) => Ok(json!({
+            Ok(a) if a.logged_in => Ok(json!({
                 "status": "completed",
                 "account": {
-                    "loggedIn": a.logged_in,
+                    "loggedIn": true,
                     "name": a.name,
-                    "configured": a.configured,
+                    "configured": true,
                     "verified": true,
                 },
                 "requestId": st.req_id(),
             })),
-            Err(_) => Ok(json!({
+            Ok(_) => Err(ApiError::source_error(
+                StatusCode::UNAUTHORIZED,
+                "LOGIN_REQUIRED",
+            )),
+            Err(_) if has_session_cookie => Ok(json!({
                 "status": "completed",
                 "account": {
                     "loggedIn": false,
@@ -1197,6 +1244,10 @@ async fn complete_login_browser(
                 },
                 "requestId": st.req_id(),
             })),
+            Err(_) => Err(ApiError::source_error(
+                StatusCode::UNAUTHORIZED,
+                "LOGIN_REQUIRED",
+            )),
         }
     })
     .await
@@ -1205,6 +1256,11 @@ async fn complete_login_browser(
         Ok(val) => {
             let logged_in = val["account"]["loggedIn"].as_bool().unwrap_or(false);
             let verified = val["verification"].as_str() == Some("completed");
+            if !verified {
+                let acc_name = val["account"]["name"].as_str();
+                let configured = val["account"]["configured"].as_bool().unwrap_or(logged_in);
+                state.record_account_snapshot(&sess.source, logged_in, acc_name, configured);
+            }
             let evt = if verified { "auth.verify" } else { "auth.complete" };
             let code = if verified || logged_in {
                 "OK"

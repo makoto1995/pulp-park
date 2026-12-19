@@ -173,8 +173,11 @@ impl SourceService {
     ) -> Result<SiteAccount> {
         let call = plugins::budget(&request);
         let manifest = self.catalog.manifest(&source, call.clone())?;
-        let fields_opt = manifest["account"]["fields"].as_array();
+        let fields_opt = manifest["account"]["fields"]
+            .as_array()
+            .filter(|arr| !arr.is_empty());
         let ls_keys_opt = manifest["account"]["localStorageKeys"].as_array();
+        let is_cookie_account = manifest["account"]["type"].as_str() == Some("cookies");
         if let Some(fields) = fields_opt {
             if values.is_empty()
                 || values.len() > 32
@@ -196,6 +199,18 @@ impl SourceService {
                 || values.len() > 32
                 || values.iter().any(|(key, v)| {
                     v.len() > 262144 || !ls_keys.iter().any(|k| k.as_str() == Some(key.as_str()))
+                })
+            {
+                return Err(SourceFailure::Unsupported);
+            }
+        } else if is_cookie_account {
+            if values.is_empty()
+                || values.len() > 64
+                || values.iter().any(|(key, v)| {
+                    key.trim().is_empty()
+                        || key.len() > 256
+                        || v.len() > 262144
+                        || key.bytes().any(|b| b <= 32 || b >= 127 || matches!(b, b';' | b'='))
                 })
             {
                 return Err(SourceFailure::Unsupported);

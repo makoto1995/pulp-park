@@ -114,6 +114,7 @@ export function SourceManagement({
         body: JSON.stringify({ ...(action === 'managed' ? { confirmed: enableFlag, enabled: enableFlag } : {}), requestKey: uuid() }),
       });
       await reload();
+      window.dispatchEvent(new Event('hp:invalidate'));
       setNotice(t('账号状态已更新。'));
       showToast(t('账号状态已更新。'), 'success');
     } catch (error) {
@@ -169,7 +170,9 @@ export function SourceManagement({
                 quietSuccess
                 triggerClassName={isLoggedIn ? 'secondary-link' : 'primary-link'}
                 onCompleted={() => {
-                  void reload().catch((error) => setNotice(failure(error)));
+                  void reload()
+                    .then(() => window.dispatchEvent(new Event('hp:invalidate')))
+                    .catch((error) => setNotice(failure(error)));
                 }}
               />
             </div>
@@ -180,7 +183,11 @@ export function SourceManagement({
               type="button"
               className="secondary-link"
               disabled={busy}
-              onClick={() => void reload().catch((error) => setNotice(failure(error)))}
+              onClick={() =>
+                void reload()
+                  .then(() => window.dispatchEvent(new Event('hp:invalidate')))
+                  .catch((error) => setNotice(failure(error)))
+              }
             >
               {t('刷新账号状态')}
             </button>
