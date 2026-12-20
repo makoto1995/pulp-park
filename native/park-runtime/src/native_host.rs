@@ -347,10 +347,7 @@ impl NativeHost {
         if let Some(map) = args["headers"].as_object() {
             for (name, value) in map {
                 let key = name.to_ascii_lowercase();
-                if matches!(
-                    key.as_str(),
-                    "cookie" | "authorization" | "proxy-authorization"
-                ) {
+                if matches!(key.as_str(), "cookie" | "proxy-authorization") {
                     continue;
                 }
                 HeaderName::from_bytes(name.as_bytes()).map_err(|_| Error::Config)?;
@@ -696,6 +693,48 @@ mod browser_tests {
         assert_eq!(calls[0]["hasSiteHeaders"], true);
         assert_eq!(calls[1]["resetContext"], true);
         assert_eq!(calls[1]["allowChallenge"], false);
+    }
+
+    #[test]
+    fn browser_preserves_authorization_but_strips_cookie_and_proxy_auth() {
+        let root = tempfile::tempdir().unwrap();
+        let sessions = Sessions::new(root.path());
+        let transport = Arc::new(Transport::new(None, Transport::public_roots()).unwrap());
+        let browser = Arc::new(Browser(Mutex::new(Vec::new())));
+        let host = NativeHost::registered_with_browser(
+            root.path(),
+            "demo",
+            vec!["example.com".into()],
+            Value::Null,
+            &sessions,
+            transport,
+            None,
+            Some(browser.clone()),
+        )
+        .unwrap();
+        let result = host
+            .browser_request(
+                json!({
+                    "url": "https://example.com/graphql",
+                    "origin": "https://example.com/",
+                    "method": "GET",
+                    "headers": {
+                        "Authorization": "Bearer public-web-token",
+                        "X-CSRF-Token": "abc123",
+                        "Cookie": "secret=1",
+                        "Proxy-Authorization": "Basic leak"
+                    }
+                }),
+                &Invocation::new(Duration::from_secs(5)),
+            )
+            .unwrap();
+        assert_eq!(result["body"], "OK");
+        let calls = browser.0.lock().unwrap();
+        let headers = calls[0]["headers"].as_object().unwrap();
+        assert_eq!(headers.get("authorization").and_then(Value::as_str), Some("Bearer public-web-token"));
+        assert_eq!(headers.get("x-csrf-token").and_then(Value::as_str), Some("abc123"));
+        assert!(!headers.contains_key("cookie"));
+        assert!(!headers.contains_key("proxy-authorization"));
     }
 
     #[test]

@@ -1119,7 +1119,8 @@ async fn run_fetch_mode(
     let mut js_headers = serde_json::Map::new();
     for (k, v) in p.headers {
         // Forbidden browser JS fetch headers (referer/origin/user-agent) are injected at CDP Fetch stage.
-        if !matches!(k.as_str(), "referer" | "origin" | "user-agent" | "host" | "cookie") {
+        // Public site API Authorization headers (e.g. X web bearer token) are allowed in same-origin fetch.
+        if !matches!(k.as_str(), "referer" | "origin" | "user-agent" | "host" | "cookie" | "proxy-authorization") {
             js_headers.insert(k.clone(), Value::String(v.clone()));
         }
     }
@@ -1342,7 +1343,7 @@ async fn run_fetch_mode(
                         }
                     }
                     for (k, v) in p.headers {
-                        if matches!(k.as_str(), "cookie" | "authorization" | "proxy-authorization") {
+                        if matches!(k.as_str(), "cookie" | "proxy-authorization") {
                             continue;
                         }
                         merged.retain(|(ek, _)| !ek.eq_ignore_ascii_case(k));
@@ -1835,7 +1836,7 @@ async fn handle_doc_event(
             }
             if res_type == "Document" && !is_redirect && !req_headers.is_empty() {
                 for (k, v) in req_headers {
-                    if matches!(k.as_str(), "cookie" | "authorization" | "proxy-authorization") {
+                    if matches!(k.as_str(), "cookie" | "proxy-authorization") {
                         continue;
                     }
                     out_headers.retain(|(ek, _)| !ek.eq_ignore_ascii_case(k));

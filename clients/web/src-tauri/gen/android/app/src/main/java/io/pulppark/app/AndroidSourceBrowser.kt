@@ -415,12 +415,15 @@ internal class AndroidSourceBrowser(
       val credentials = input.optString("credentials", "include").let {
         if (it in setOf("omit", "same-origin", "include")) it else "include"
       }
+      val hasApiHeaders = hasApiRequestHeaders(input)
       val blankDocument = !input.optBoolean("allowDocument", true) ||
         (mediaSession == null && input.optString("redirect") == "error") ||
-        credentials == "omit"
+        credentials == "omit" ||
+        (mediaSession == null && hasApiHeaders)
 
       val baseKey = "$source\u0000${origin.lowercase()}" + when {
         mediaSession != null -> "\u0000media:$mediaSession"
+        credentials == "omit" -> "\u0000anon"
         blankDocument -> "\u0000blank"
         input.has("documentDomains") -> "\u0000image"
         else -> ""
@@ -976,6 +979,22 @@ internal class AndroidSourceBrowser(
       val domain = domains.optString(it).trim('.').lowercase()
       domain.isNotEmpty() && (host.equals(domain, true) || host.endsWith(".$domain", true))
     }
+  }
+
+  private fun hasApiRequestHeaders(input: JSONObject): Boolean {
+    val headers = input.optJSONObject("headers") ?: return false
+    val keys = headers.keys()
+    while (keys.hasNext()) {
+      val rawKey = keys.next()
+      val key = rawKey.lowercase()
+      val value = headers.optString(rawKey).lowercase()
+      if (key.startsWith("x-") || key == "authorization" || key == "content-type" ||
+        (key == "accept" && value.contains("json"))
+      ) {
+        return true
+      }
+    }
+    return false
   }
 
   private fun canReadDocument(input: JSONObject): Boolean {
