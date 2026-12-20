@@ -22,7 +22,7 @@
 
 ## ダウンロードと対応環境
 
-- **最新バージョン**：[v1.0.5](https://github.com/makoto1995/pulp-park/releases/tag/v1.0.5)
+- **最新バージョン**：[v1.0.6](https://github.com/makoto1995/pulp-park/releases/tag/v1.0.6)
 
 本フォークでは **Windows・Linux・Android** を単一の純 Rust + Tauri v2 コアとレスポンシブ UI に統合し、3 プラットフォーム共通の「購読 / 本棚 / ソース / 設定」ワークフローを提供します：
 
