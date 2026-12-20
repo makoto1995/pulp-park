@@ -48,7 +48,7 @@ Park.register({
   },
   key: 'hanime1',
   name: 'Hanime1',
-  version: '0.0.12', minAppVersion: '0.13.6',
+  version: '0.0.13', minAppVersion: '0.13.6',
   type: 'video',
   category: 'anime',
   color: '#E5355F',
@@ -128,34 +128,89 @@ Park.register({
     return Park.html.parse(res.body);
   },
 
+  absUrl(raw) {
+    if (!raw) return '';
+    try { return new URL(String(raw).trim(), this.BASE).href; } catch (_) { return ''; }
+  },
+
+  extractDuration(el) {
+    if (!el) return '';
+    const text = Park.html.text(el);
+    const m = /(?:\d+:)?\d{1,2}:\d{2}/.exec(text);
+    return m ? m[0] : '';
+  },
+
   parseCards(doc) {
     const items = [];
     const seen = new Set();
+    const pushItem = (id, title, rawCover, duration, forcePortrait = false) => {
+      if (!id || seen.has(id)) return;
+      const cleanTitle = String(title || '').replace(/\s+/g, ' ').trim();
+      const cover = this.absUrl(rawCover);
+      if (!cleanTitle || !cover) return;
+      seen.add(id);
+      const portrait = forcePortrait || /\/image\/cover\//.test(cover);
+      items.push({
+        id,
+        title: cleanTitle,
+        cover,
+        coverAspect: portrait ? 268 / 394 : 16 / 9,
+        duration: duration || '',
+      });
+    };
+
+    // 1. 新版列表/搜索/相关卡片容器（div[class^="horizontal-card"] / div[class^="video-item-container"]）
+    for (const card of doc.querySelectorAll('div[class^="horizontal-card"], div[class^="video-item-container"], .playlist-hover-wrap[data-href]')) {
+      const linkEl = card.querySelector('a[href*="watch?v="]');
+      const href = card.getAttribute('data-href') || (linkEl && linkEl.getAttribute('href')) || '';
+      const m = /watch\?v=(\d+)/.exec(href);
+      if (!m || seen.has(m[1])) continue;
+      const img = card.querySelector('img[class^="main-thumb"], img.main-thumb, img');
+      const titleEl = card.querySelector('div.title, h4.video-title a, h4.video-title, .home-rows-videos-title, .card-mobile-title, .title');
+      const title = Park.html.text(titleEl)
+        || card.getAttribute('title')
+        || (img && (img.getAttribute('alt') || img.getAttribute('title')))
+        || '';
+      const rawCover = img && (img.getAttribute('src') || img.getAttribute('data-src') || img.getAttribute('data-original')) || '';
+      const durEl = card.querySelector('div[class^="thumb-container"] div[class^="duration"], .thumb-container .duration, .card-mobile-duration, .duration');
+      pushItem(m[1], title, rawCover, this.extractDuration(durEl), false);
+    }
+
+    // 2. 简化版竖版卡片（如裏番 .home-rows-videos-wrapper）及旧版 a[href*="watch?v="] 结构兼容兜底
     for (const a of doc.querySelectorAll('a[href*="watch?v="]')) {
       const m = /watch\?v=(\d+)/.exec(a.getAttribute('href') || '');
       if (!m || seen.has(m[1])) continue;
-      const titleEl = a.querySelector('.home-rows-videos-title, .card-mobile-title, .title');
-      const img = a.querySelector('img');
-      const title = Park.html.text(titleEl) || (img && (img.getAttribute('alt') || img.getAttribute('title'))) || '';
-      if (!title || !img) continue;
-      seen.add(m[1]);
-      const src = img.getAttribute('src') || img.getAttribute('data-src') || '';
-      const duration = Park.html.text(a.querySelector('.card-mobile-duration, .duration'));
-      const portrait = /\/image\/cover\//.test(src);
-      items.push({
-        id: m[1],
-        title,
-        cover: src,
-        coverAspect: portrait ? 268 / 394 : 16 / 9,
-        duration: /^\d+:\d+/.test(duration) ? duration.match(/^[\d:]+/)[0] : '',
-      });
+      const img = a.querySelector('img[class^="main-thumb"], img');
+      if (!img) continue;
+      const container = a.closest('.home-rows-videos-div, .video-card-inner, .card-mobile-panel, .content-padding-new > div') || a;
+      const titleEl = a.querySelector('.home-rows-videos-title, .card-mobile-title, div.title, h4.video-title, .title')
+        || (container !== a ? container.querySelector('.home-rows-videos-title, .card-mobile-title, div.title, h4.video-title, .title') : null);
+      const title = Park.html.text(titleEl)
+        || a.getAttribute('title')
+        || img.getAttribute('alt')
+        || img.getAttribute('title')
+        || '';
+      const rawCover = img.getAttribute('src') || img.getAttribute('data-src') || img.getAttribute('data-original') || '';
+      const durEl = a.querySelector('.card-mobile-duration, .duration')
+        || (container !== a ? container.querySelector('.card-mobile-duration, .duration') : null);
+      const isSimplified = !!a.closest('.home-rows-videos-wrapper') || !!a.querySelector('.home-rows-videos-title');
+      pushItem(m[1], title, rawCover, this.extractDuration(durEl), isSimplified);
     }
+
     return items;
   },
 
   maxPage(doc) {
     let max = 0;
-    for (const a of doc.querySelectorAll('a.page-link')) {
+    const skipInput = doc.querySelector('input#skip-page-input');
+    if (skipInput) {
+      const oninput = skipInput.getAttribute('oninput') || '';
+      const m = /validateNumberInput\s*\(\s*this\s*,\s*\d+\s*,\s*(\d+)\s*\)/.exec(oninput);
+      if (m) max = Math.max(max, Number(m[1]));
+      const maxAttr = Number(skipInput.getAttribute('max'));
+      if (Number.isInteger(maxAttr) && maxAttr > 0) max = Math.max(max, maxAttr);
+    }
+    for (const a of doc.querySelectorAll('a.page-link, ul.pagination a[href]')) {
       const m = /[?&]page=(\d+)/.exec(a.getAttribute('href') || '');
       if (m) max = Math.max(max, Number(m[1]));
     }
@@ -203,20 +258,44 @@ Park.register({
     } catch (_) { return null; }
   },
 
+  parseQuality(raw, url) {
+    const label = String(raw || '').trim();
+    if (/4k|2160/i.test(label)) return 2160;
+    const fromLabel = /(\d{3,4})/.exec(label);
+    if (fromLabel) return Number(fromLabel[1]);
+    const fromUrl = /[-_](\d{3,4})p\.mp4/i.exec(String(url || ''));
+    return fromUrl ? Number(fromUrl[1]) : 0;
+  },
+
   parseSources(doc) {
     const found = new Map();
     const add = (quality, value) => {
       const url = this.mediaUrl(value);
-      if (url && Number.isInteger(quality) && quality >= 144 && quality <= 4320 && !found.has(quality)) found.set(quality, url);
+      if (!url) return;
+      const q = Number.isInteger(quality) && quality >= 144 && quality <= 4320 ? quality : (this.parseQuality('', url) || 720);
+      if (!found.has(q)) found.set(q, url);
     };
     for (const s of doc.querySelectorAll('video source[src]')) {
-      const q = Number(s.getAttribute('size')) || Number((/-(\d{3,4})p\.mp4/.exec(s.getAttribute('src')) || [])[1]);
-      add(q, s.getAttribute('src'));
+      const src = s.getAttribute('src');
+      const q = this.parseQuality(s.getAttribute('size') || s.getAttribute('label'), src);
+      add(q, src);
     }
     for (const a of doc.querySelectorAll('[data-url*=".mp4"], a[href*=".mp4"]')) {
       const url = a.getAttribute('data-url') || a.getAttribute('href');
-      const m = /-(\d{3,4})p\.mp4/.exec(url);
-      if (m) add(Number(m[1]), url);
+      const q = this.parseQuality(a.getAttribute('size') || a.getAttribute('data-quality') || Park.html.text(a), url);
+      if (q) add(q, url);
+    }
+    if (!found.size) {
+      for (const script of doc.querySelectorAll('#player-div-wrapper script, script')) {
+        const text = script.textContent || '';
+        if (!text || text.indexOf('.mp4') === -1) continue;
+        const single = /(?:const|let|var)\s+source\s*=\s*['"](https?:\/\/[^'"\s]+\.mp4[^'"\s]*)['"]/.exec(text);
+        if (single) add(this.parseQuality('', single[1]), single[1]);
+        for (const m of text.matchAll(/["']url["']\s*:\s*["'](https?:\/\/[^"'\\]+\.mp4[^"'\\]*)["']/g)) {
+          add(this.parseQuality('', m[1]), m[1]);
+        }
+        if (found.size) break;
+      }
     }
     return [...found.entries()].sort((a, b) => b[0] - a[0]).map(([quality, url]) => ({ quality, url }));
   },
@@ -276,27 +355,50 @@ Park.register({
       if (!tags.some((t) => t.name === name)) tags.push({ name, keyword: '', filters: { tags: [tag], genre: '全部' } });
     }
     const artist = Park.html.text(doc.querySelector('#video-artist-name'));
-    // Each playlist entry is a thumbnail link plus a separate text link with the same href.
+    // 支持新版 #playlist-scroll .playlist-hover-wrap[data-href] 以及旧版 #playlist-scroll a[href*="watch?v="]
     const series = [];
-    const seriesTitles = {};
-    const playlist = [...doc.querySelectorAll('#playlist-scroll a[href*="watch?v="]')];
-    for (const a of playlist) {
-      const m = /watch\?v=(\d+)/.exec(a.getAttribute('href'));
-      if (m && !a.querySelector('img') && Park.html.text(a)) seriesTitles[m[1]] = Park.html.text(a);
+    const playlistRoot = doc.querySelector('#playlist-scroll');
+    if (playlistRoot) {
+      for (const item of playlistRoot.querySelectorAll('.playlist-hover-wrap[data-href]')) {
+        const m = /watch\?v=(\d+)/.exec(item.getAttribute('data-href') || '');
+        if (!m || series.some((s) => s.id === m[1])) continue;
+        const img = item.querySelector('.thumb-container img.main-thumb, img[class^="main-thumb"], img');
+        const title = Park.html.text(item.querySelector('h4.video-title a, h4.video-title, .title'))
+          || (img && img.getAttribute('alt'))
+          || `#${m[1]}`;
+        const cover = this.absUrl(img && (img.getAttribute('src') || img.getAttribute('data-src')));
+        if (!cover) continue;
+        series.push({
+          id: m[1],
+          title,
+          cover,
+          coverAspect: 16 / 9,
+          duration: this.extractDuration(item.querySelector('.thumb-container .duration, .duration')),
+        });
+      }
+      if (!series.length) {
+        const seriesTitles = {};
+        const playlist = [...playlistRoot.querySelectorAll('a[href*="watch?v="]')];
+        for (const a of playlist) {
+          const m = /watch\?v=(\d+)/.exec(a.getAttribute('href') || '');
+          if (m && !a.querySelector('img') && Park.html.text(a)) seriesTitles[m[1]] = Park.html.text(a);
+        }
+        for (const a of playlist) {
+          const m = /watch\?v=(\d+)/.exec(a.getAttribute('href') || '');
+          const img = a.querySelector('img');
+          if (!m || !img || series.some((s) => s.id === m[1])) continue;
+          series.push({
+            id: m[1],
+            title: seriesTitles[m[1]] || img.getAttribute('alt') || `#${m[1]}`,
+            cover: this.absUrl(img.getAttribute('src') || img.getAttribute('data-src')),
+            coverAspect: 16 / 9,
+            duration: this.extractDuration(a.querySelector('.duration')),
+          });
+        }
+      }
     }
-    for (const a of playlist) {
-      const m = /watch\?v=(\d+)/.exec(a.getAttribute('href'));
-      const img = a.querySelector('img');
-      if (!m || !img || series.some((s) => s.id === m[1])) continue;
-      series.push({
-        id: m[1],
-        title: seriesTitles[m[1]] || img.getAttribute('alt') || `#${m[1]}`,
-        cover: img.getAttribute('src') || '',
-        coverAspect: 16 / 9,
-        duration: (Park.html.text(a.querySelector('.duration')).match(/^[\d:]+/) || [''])[0],
-      });
-    }
-    const related = this.parseCards(doc).filter((it) => it.id !== String(id) && !series.some((s) => s.id === it.id));
+    const relatedRoot = doc.querySelector('#related-tabcontent') || doc;
+    const related = this.parseCards(relatedRoot).filter((it) => it.id !== String(id) && !series.some((s) => s.id === it.id));
     const video = doc.querySelector('video');
     const sources = this.parseSources(doc);
     return {

@@ -1,3 +1,4 @@
+mod android_browser_bridge;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod browser_engine;
 mod embedded;
@@ -180,6 +181,7 @@ fn build_router(state: Arc<AppState>) -> Router {
         .merge(routes_accounts::router())
         .merge(routes_tavern::router())
         .merge(routes_webview_windows::router())
+        .merge(android_browser_bridge::router())
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             api_diagnostics_middleware,
@@ -218,12 +220,12 @@ fn init_core(support_dir: PathBuf, cache_dir: PathBuf) -> Result<Arc<AppState>, 
         .map_err(|e| format!("open_library failed: {e:?}"))?;
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    let service = {
+    let (service, android_browser) = {
         let browser_engine = Box::new(browser_engine::CdpSourceBrowser::new(
             &cache_dir,
             proxy_url.clone(),
         ));
-        SourceService::new_with_browser(
+        let svc = SourceService::new_with_browser(
             support_dir.to_string_lossy().into_owned(),
             cache_dir.to_string_lossy().into_owned(),
             POLYFILLS_JS.to_string(),
@@ -231,18 +233,27 @@ fn init_core(support_dir: PathBuf, cache_dir: PathBuf) -> Result<Arc<AppState>, 
             system_roots.clone(),
             browser_engine,
         )
-        .map_err(|e| format!("SourceService::new_with_browser failed: {e:?}"))?
+        .map_err(|e| format!("SourceService::new_with_browser failed: {e:?}"))?;
+        (svc, None)
     };
 
     #[cfg(any(target_os = "android", target_os = "ios"))]
-    let service = SourceService::new(
-        support_dir.to_string_lossy().into_owned(),
-        cache_dir.to_string_lossy().into_owned(),
-        POLYFILLS_JS.to_string(),
-        proxy_url.clone(),
-        system_roots.clone(),
-    )
-    .map_err(|e| format!("SourceService::new failed: {e:?}"))?;
+    let (service, android_browser) = {
+        let bridge = android_browser_bridge::AndroidBrowserBridge::new();
+        let adapter = Box::new(android_browser_bridge::AndroidSourceBrowserAdapter(
+            bridge.clone(),
+        ));
+        let svc = SourceService::new_with_browser(
+            support_dir.to_string_lossy().into_owned(),
+            cache_dir.to_string_lossy().into_owned(),
+            POLYFILLS_JS.to_string(),
+            proxy_url.clone(),
+            system_roots.clone(),
+            adapter,
+        )
+        .map_err(|e| format!("SourceService::new_with_browser failed: {e:?}"))?;
+        (svc, Some(bridge))
+    };
 
     if let Ok(index_val) = serde_json::from_str::<serde_json::Value>(SOURCES_INDEX_JSON) {
         let scripts = EmbeddedBundledScripts;
@@ -273,6 +284,7 @@ fn init_core(support_dir: PathBuf, cache_dir: PathBuf) -> Result<Arc<AppState>, 
         system_roots,
         store,
         service,
+        android_browser,
     );
     state.log_detail(
         "info",
@@ -467,6 +479,14 @@ pub fn run() {
             state
                 .loopback_port
                 .store(local_addr.port(), std::sync::atomic::Ordering::Relaxed);
+            if let Some(bridge) = state.android_browser.as_ref() {
+                let mut handshake_dirs: Vec<&std::path::Path> =
+                    vec![state.cache_dir.as_path(), state.support_dir.as_path()];
+                if let Some(parent) = state.cache_dir.parent() {
+                    handshake_dirs.push(parent);
+                }
+                bridge.write_handshake_files(&handshake_dirs, local_addr.port());
+            }
 
             let router = build_router(state.clone());
             crate::state::spawn_worker_thread("android-http", move || {

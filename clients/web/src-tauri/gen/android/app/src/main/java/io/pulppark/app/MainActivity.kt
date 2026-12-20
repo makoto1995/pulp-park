@@ -30,6 +30,7 @@ import java.net.URLDecoder
 class MainActivity : TauriActivity() {
   private var primaryWebView: WebView? = null
   private var lastBackPressMs: Long = 0L
+  private var browserWorker: AndroidBrowserWorker? = null
 
   private val siteAuthLauncher = registerForActivityResult(
     ActivityResultContracts.StartActivityForResult()
@@ -57,6 +58,11 @@ class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+
+    browserWorker = AndroidBrowserWorker(applicationContext).also { worker ->
+      worker.browser.attach(this)
+      worker.start()
+    }
 
     val nightMode = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
     val barBg = if (nightMode) Color.parseColor("#13151B") else Color.parseColor("#F7F8FA")
@@ -117,6 +123,22 @@ class MainActivity : TauriActivity() {
         }
       }
     })
+  }
+
+  override fun onResume() {
+    super.onResume()
+    browserWorker?.browser?.attach(this)
+  }
+
+  override fun onPause() {
+    browserWorker?.browser?.detach()
+    super.onPause()
+  }
+
+  override fun onDestroy() {
+    browserWorker?.stop()
+    browserWorker = null
+    super.onDestroy()
   }
 
   @SuppressLint("SetJavaScriptEnabled")

@@ -303,6 +303,7 @@ pub struct AppState {
     pub verifications: Mutex<HashMap<String, Arc<ManualRead>>>,
     pub account_snapshots: Mutex<HashMap<String, AccountStatusSnapshot>>,
     pub logs: Mutex<Vec<DiagnosticEntry>>,
+    pub android_browser: Option<Arc<crate::android_browser_bridge::AndroidBrowserBridge>>,
     pub next_id: AtomicU64,
 }
 
@@ -314,6 +315,7 @@ impl AppState {
         system_roots: Vec<Vec<u8>>,
         store: Arc<ProgressStore>,
         service: Arc<SourceService>,
+        android_browser: Option<Arc<crate::android_browser_bridge::AndroidBrowserBridge>>,
     ) -> Arc<Self> {
         let park_root = support_dir.join("park");
         let downloads_dir = park_root.join("downloads");
@@ -376,6 +378,7 @@ impl AppState {
             verifications: Mutex::new(HashMap::new()),
             account_snapshots: Mutex::new(initial_accounts),
             logs: Mutex::new(initial_logs),
+            android_browser,
             next_id: AtomicU64::new(1),
         })
     }

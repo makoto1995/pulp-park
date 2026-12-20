@@ -2228,13 +2228,17 @@ fn classify_challenge(
         let head = String::from_utf8_lossy(&body[..body.len().min(65536)]);
         let lower = head.to_ascii_lowercase();
         let is_waf_block = status == 403
-            && (lower.contains("attention required! | cloudflare")
-                || lower.contains("sorry, you have been blocked")
-                || lower.contains("error 1020"));
+            && lower.contains("cf-error-details")
+            && (lower.contains("you have been blocked")
+                || lower.contains("why have i been blocked")
+                || lower.contains("error 1020")
+                || lower.contains("error 1006")
+                || lower.contains("error 1009"));
         if is_waf_block {
             return (false, true);
         }
         let is_challenge = lower.contains("just a moment...")
+            || lower.contains("attention required! | cloudflare")
             || lower.contains("_cf_chl_opt")
             || lower.contains("cf-turnstile")
             || lower.contains("challenges.cloudflare.com")
