@@ -1,25 +1,266 @@
-/* Rule34Video：静态 KVS 数据，拒绝执行播放器脚本。 */
+/* Rule34Video：静态 KVS 数据，拒绝执行播放器脚本；支持内置网页与账号密码双通道登录。 */
 Park.register({
   i18n: {
-    "zh-Hant": {"同人动画与游戏角色短片（R34Video），支持评分榜、搜索和多清晰度 MP4": "同人動畫與遊戲角色短片（R34Video），支援評分榜、搜尋和多畫質 MP4"},
-    "ja": {"同人动画与游戏角色短片（R34Video），支持评分榜、搜索和多清晰度 MP4": "同人アニメ・ゲームキャラクター動画（R34Video）。評価順・検索・複数画質の MP4 に対応"},
-    "ko": {"同人动画与游戏角色短片（R34Video），支持评分榜、搜索和多清晰度 MP4": "동인 애니메이션과 게임 캐릭터 영상(R34Video); 평점순, 검색 및 다양한 MP4 화질 지원"},
-    "en": {"同人动画与游戏角色短片（R34Video），支持评分榜、搜索和多清晰度 MP4": "Fan animations and game character clips (R34Video) with ratings, search and multiple MP4 qualities"},
-    "es": {"同人动画与游戏角色短片（R34Video），支持评分榜、搜索和多清晰度 MP4": "Animaciones de fans y personajes de videojuegos (R34Video), con clasificación, búsqueda y varias calidades MP4"},
-    "ru": {"同人动画与游戏角色短片（R34Video），支持评分榜、搜索和多清晰度 MP4": "Фанатская анимация и ролики с игровыми персонажами (R34Video): рейтинг, поиск и MP4 разного качества"},
-    "ar": {"同人动画与游戏角色短片（R34Video），支持评分榜、搜索和多清晰度 MP4": "رسوم المعجبين ومقاطع شخصيات الألعاب (R34Video) مع التقييم والبحث وجودات MP4 متعددة"},
+    "zh-Hant": {
+      "同人动画与游戏角色短片（R34Video），支持账号登录、收藏、评分榜、搜索和多清晰度 MP4": "同人動畫與遊戲角色短片（R34Video），支援帳號登入、收藏、評分榜、搜尋和多畫質 MP4",
+      "Rule34Video 账号": "Rule34Video 帳號",
+      "支持内置网页登录，或直接填写用户名/邮箱与密码登录；登录后可查看原站收藏并解锁更高清晰度。": "支援內建網頁登入，或直接填寫使用者名稱／信箱與密碼登入；登入後可查看原站收藏並解鎖更高畫質。",
+      "用户名 / 邮箱": "使用者名稱／信箱",
+      "密码": "密碼",
+      "请输入用户名/邮箱和密码": "請輸入使用者名稱／信箱和密碼",
+      "用户名或密码错误": "使用者名稱或密碼錯誤",
+      "请先登录 Rule34Video": "請先登入 Rule34Video",
+      "请先登录 Rule34Video 后查看收藏": "請先登入 Rule34Video 後查看收藏",
+      "排行": "排行",
+      "最新": "最新",
+      "热门": "熱門",
+      "分类": "分類",
+      "我的收藏": "我的收藏",
+    },
+    "ja": {
+      "同人动画与游戏角色短片（R34Video），支持账号登录、收藏、评分榜、搜索和多清晰度 MP4": "同人アニメ・ゲームキャラクター動画（R34Video）。ログイン・お気に入り・評価順・検索・複数画質 MP4 に対応",
+      "Rule34Video 账号": "Rule34Video アカウント",
+      "支持内置网页登录，或直接填写用户名/邮箱与密码登录；登录后可查看原站收藏并解锁更高清晰度。": "アプリ内 Web ログインまたはユーザー名・メールとパスワードでログインできます。お気に入り閲覧や高画質再生に対応します。",
+      "用户名 / 邮箱": "ユーザー名 / メール",
+      "密码": "パスワード",
+      "请输入用户名/邮箱和密码": "ユーザー名・メールとパスワードを入力してください",
+      "用户名或密码错误": "ユーザー名またはパスワードが正しくありません",
+      "请先登录 Rule34Video": "先に Rule34Video にログインしてください",
+      "请先登录 Rule34Video 后查看收藏": "お気に入りを見るには Rule34Video にログインしてください",
+      "排行": "評価順",
+      "最新": "新着",
+      "热门": "人気",
+      "分类": "カテゴリ",
+      "我的收藏": "お気に入り",
+    },
+    "ko": {
+      "同人动画与游戏角色短片（R34Video），支持账号登录、收藏、评分榜、搜索和多清晰度 MP4": "동인 애니메이션과 게임 캐릭터 영상(R34Video); 로그인, 즐겨찾기, 평점순, 검색 및 다양한 MP4 화질 지원",
+      "Rule34Video 账号": "Rule34Video 계정",
+      "支持内置网页登录，或直接填写用户名/邮箱与密码登录；登录后可查看原站收藏并解锁更高清晰度。": "내장 웹 로그인 또는 사용자명/이메일과 비밀번호로 로그인할 수 있으며, 즐겨찾기와 고화질 재생을 지원합니다.",
+      "用户名 / 邮箱": "사용자명 / 이메일",
+      "密码": "비밀번호",
+      "请输入用户名/邮箱和密码": "사용자명/이메일과 비밀번호를 입력하세요",
+      "用户名或密码错误": "사용자명 또는 비밀번호가 올바르지 않습니다",
+      "请先登录 Rule34Video": "먼저 Rule34Video에 로그인하세요",
+      "请先登录 Rule34Video 后查看收藏": "즐겨찾기를 보려면 Rule34Video에 로그인하세요",
+      "排行": "평점순",
+      "最新": "최신",
+      "热门": "인기",
+      "分类": "카테고리",
+      "我的收藏": "즐겨찾기",
+    },
+    "en": {
+      "同人动画与游戏角色短片（R34Video），支持账号登录、收藏、评分榜、搜索和多清晰度 MP4": "Fan animations and game character clips (R34Video) with account login, favourites, ratings, search and multiple MP4 qualities",
+      "Rule34Video 账号": "Rule34Video Account",
+      "支持内置网页登录，或直接填写用户名/邮箱与密码登录；登录后可查看原站收藏并解锁更高清晰度。": "Sign in via the built-in web page or with your username/email and password to view favourites and unlock higher video qualities.",
+      "用户名 / 邮箱": "Username / Email",
+      "密码": "Password",
+      "请输入用户名/邮箱和密码": "Enter your username/email and password",
+      "用户名或密码错误": "Invalid username or password",
+      "请先登录 Rule34Video": "Please sign in to Rule34Video first",
+      "请先登录 Rule34Video 后查看收藏": "Sign in to Rule34Video first to view your favourites",
+      "排行": "Top Rated",
+      "最新": "Latest",
+      "热门": "Most Popular",
+      "分类": "Categories",
+      "我的收藏": "Favourites",
+    },
+    "es": {
+      "同人动画与游戏角色短片（R34Video），支持账号登录、收藏、评分榜、搜索和多清晰度 MP4": "Animaciones de fans y personajes de videojuegos (R34Video) con inicio de sesión, favoritos, clasificación, búsqueda y varias calidades MP4",
+      "Rule34Video 账号": "Cuenta de Rule34Video",
+      "支持内置网页登录，或直接填写用户名/邮箱与密码登录；登录后可查看原站收藏并解锁更高清晰度。": "Inicia sesión en la web integrada o con tu usuario/correo y contraseña para ver tus favoritos y desbloquear mayor calidad.",
+      "用户名 / 邮箱": "Usuario / Correo",
+      "密码": "Contraseña",
+      "请输入用户名/邮箱和密码": "Introduce tu usuario/correo y contraseña",
+      "用户名或密码错误": "Usuario o contraseña incorrectos",
+      "请先登录 Rule34Video": "Inicia sesión en Rule34Video primero",
+      "请先登录 Rule34Video 后查看收藏": "Inicia sesión en Rule34Video para ver tus favoritos",
+      "排行": "Mejor valorados",
+      "最新": "Recientes",
+      "热门": "Más populares",
+      "分类": "Categorías",
+      "我的收藏": "Favoritos",
+    },
+    "ru": {
+      "同人动画与游戏角色短片（R34Video），支持账号登录、收藏、评分榜、搜索和多清晰度 MP4": "Фанатская анимация и ролики с игровыми персонажами (R34Video): вход, избранное, рейтинг, поиск и MP4 разного качества",
+      "Rule34Video 账号": "Аккаунт Rule34Video",
+      "支持内置网页登录，或直接填写用户名/邮箱与密码登录；登录后可查看原站收藏并解锁更高清晰度。": "Войдите через встроенную страницу или по логину/email и паролю, чтобы открыть избранное и высокое качество.",
+      "用户名 / 邮箱": "Логин / Email",
+      "密码": "Пароль",
+      "请输入用户名/邮箱和密码": "Введите логин/email и пароль",
+      "用户名或密码错误": "Неверный логин или пароль",
+      "请先登录 Rule34Video": "Сначала войдите в Rule34Video",
+      "请先登录 Rule34Video 后查看收藏": "Войдите в Rule34Video, чтобы открыть избранное",
+      "排行": "По рейтингу",
+      "最新": "Новое",
+      "热门": "Популярное",
+      "分类": "Категории",
+      "我的收藏": "Избранное",
+    },
+    "ar": {
+      "同人动画与游戏角色短片（R34Video），支持账号登录、收藏、评分榜、搜索和多清晰度 MP4": "رسوم المعجبين ومقاطع شخصيات الألعاب (R34Video) مع تسجيل الدخول والمفضلة والتقييم والبحث وجودات MP4 متعددة",
+      "Rule34Video 账号": "حساب Rule34Video",
+      "支持内置网页登录，或直接填写用户名/邮箱与密码登录；登录后可查看原站收藏并解锁更高清晰度。": "سجّل الدخول عبر صفحة الويب المدمجة أو باسم المستخدم/البريد وكلمة المرور لعرض المفضلة وفتح الجودات الأعلى.",
+      "用户名 / 邮箱": "اسم المستخدم / البريد",
+      "密码": "كلمة المرور",
+      "请输入用户名/邮箱和密码": "أدخل اسم المستخدم/البريد وكلمة المرور",
+      "用户名或密码错误": "اسم المستخدم أو كلمة المرور غير صحيحة",
+      "请先登录 Rule34Video": "يُرجى تسجيل الدخول إلى Rule34Video أولاً",
+      "请先登录 Rule34Video 后查看收藏": "سجّل الدخول إلى Rule34Video أولاً لعرض المفضلة",
+      "排行": "الأعلى تقييماً",
+      "最新": "الأحدث",
+      "热门": "الأكثر شعبية",
+      "分类": "التصنيفات",
+      "我的收藏": "المفضلة",
+    },
   },
-  key: 'rule34video', name: 'Rule34Video', version: '0.0.13', minAppVersion: '0.13.6', type: 'video', category: 'anime',
+  key: 'rule34video', name: 'Rule34Video', version: '0.0.14', minAppVersion: '0.13.6', type: 'video', category: 'anime',
   language: 'en', color: '#88AA44', homepage: 'https://rule34video.com',
-  description: '同人动画与游戏角色短片（R34Video），支持评分榜、搜索和多清晰度 MP4',
+  description: '同人动画与游戏角色短片（R34Video），支持账号登录、收藏、评分榜、搜索和多清晰度 MP4',
   domains: ['rule34video.com'], network: {mode: 'native', vpnHint: true},
   media: {mode: 'native', scope: 'session', origin: 'https://rule34video.com'},
   imageHeaders: {Referer: 'https://rule34video.com/'},
-  defaultFeed: 'rating', feeds: [{key: 'rating', label: '排行'}, {key: 'categories', label: '分类', options: [
-    {key: 'group', label: '分类', default: 'categories', dynamic: true, values: []},
-    {key: 'range', label: '索引', default: '0', dynamic: true, dependsOn: ['group'], values: []},
-    {key: 'category', label: '标签', default: '', dynamic: true, dependsOn: ['group', 'range'], values: []},
-  ]}],
+  defaultFeed: 'rating',
+  feeds: [
+    {key: 'rating', label: '排行'},
+    {key: 'latest', label: '最新'},
+    {key: 'popular', label: '热门'},
+    {key: 'categories', label: '分类', options: [
+      {key: 'group', label: '分类', default: 'categories', dynamic: true, values: []},
+      {key: 'range', label: '索引', default: '0', dynamic: true, dependsOn: ['group'], values: []},
+      {key: 'category', label: '标签', default: '', dynamic: true, dependsOn: ['group', 'range'], values: []},
+    ]},
+    {key: 'favorites', label: '我的收藏'},
+  ],
+
+  extractProfileName(doc, html) {
+    const selectors = [
+      '.member_profile_info h1',
+      '.profile-info h1',
+      '.profile_header h1',
+      '.user-name',
+      '.user_name',
+      '.hv-acct-name',
+      'a[href*="/my/"] .name',
+      '.member-header h1',
+    ];
+    for (const sel of selectors) {
+      const text = Park.html.text(doc.querySelector(sel));
+      if (text && !/^(?:log\s*in|sign\s*up|welcome|my\s+profile|profile|account)$/i.test(text)) {
+        return text.slice(0, 64);
+      }
+    }
+    const m = /"username"\s*:\s*"([^"]{1,64})"/.exec(html)
+      || /memberzone_my_profile[\s\S]{0,400}?"display_name"\s*:\s*"([^"]{1,64})"/.exec(html);
+    if (m && m[1]) return m[1];
+    return '';
+  },
+
+  isLoggedOutPage(url, html, doc) {
+    try {
+      const u = new URL(url);
+      if (u.searchParams.has('login') || /^\/login(?:-required)?\/?$/i.test(u.pathname)) return true;
+    } catch (_) {}
+    if (doc.querySelector('[data-rd-auth="login"]')) return true;
+    if (doc.querySelector('a#login[href*="/login"]') && !doc.querySelector('a[href*="/logout"]')) return true;
+    if (!/\/logout\/?|member_logout|action=logout/i.test(html) && /\/login-required\//i.test(html) && !/\/my\/favourites\//i.test(html)) {
+      return true;
+    }
+    return false;
+  },
+
+  account: {
+    type: 'password',
+    title: 'Rule34Video 账号',
+    hint: '支持内置网页登录，或直接填写用户名/邮箱与密码登录；登录后可查看原站收藏并解锁更高清晰度。',
+    loginUrl: 'https://rule34video.com/login/',
+    cookieUrl: 'https://rule34video.com/',
+    requiredCookies: [],
+    fields: [
+      {key: 'username', label: '用户名 / 邮箱'},
+      {key: 'password', label: '密码', secret: true},
+    ],
+    async login(values) {
+      const username = String(values?.username || '').trim();
+      const password = String(values?.password || '');
+
+      if (username || password) {
+        if (!username || !password) {
+          throw Park.error('LOGIN_REQUIRED', '请输入用户名/邮箱和密码');
+        }
+        const loginPage = await this.page(this.BASE + '/login/');
+        const csrfInput = loginPage.doc.querySelector('input[name="remember_me_csrf_token"]');
+        const csrf = csrfInput?.getAttribute('value')
+          || /name=["']remember_me_csrf_token["'][^>]*value=["']([^"']+)["']/i.exec(loginPage.html)?.[1]
+          || '';
+        const form = new URLSearchParams();
+        if (csrf) form.set('remember_me_csrf_token', csrf);
+        form.set('username', username);
+        form.set('pass', password);
+        form.set('remember_me', '1');
+        form.set('action', 'login');
+        form.set('email_link', this.BASE + '/email/');
+        form.set('mode', 'async');
+        form.set('format', 'json');
+
+        const res = await this.http.request({
+          url: this.BASE + '/login/',
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+            'X-Requested-With': 'XMLHttpRequest',
+            Referer: this.BASE + '/login/',
+            Origin: this.BASE,
+            Accept: 'application/json, text/javascript, */*; q=0.01',
+          },
+          body: form.toString(),
+          timeout: 20000,
+        });
+        let data = null;
+        try { data = res.json(); } catch (_) {}
+        if (!res.ok || data?.status === 'failure' || (Array.isArray(data?.errors) && data.errors.length > 0)) {
+          throw Park.error('LOGIN_REQUIRED', '用户名或密码错误');
+        }
+        this.store.set('accountHint', username);
+      }
+
+      const status = await this.account.status.call(this);
+      if (!status.loggedIn) {
+        throw Park.error('LOGIN_REQUIRED', username ? '用户名或密码错误' : '请先登录 Rule34Video');
+      }
+      await this.store.flush();
+      return {name: status.name || username || 'Rule34Video'};
+    },
+    async logout() {
+      try {
+        await this.http.get(this.BASE + '/logout/', {timeout: 10000});
+      } catch (_) {}
+      await this.cookies.clear(this.BASE + '/');
+      this.store.set('account', null);
+      this.store.set('accountHint', null);
+      await this.store.flush();
+    },
+    async status() {
+      const cookies = await this.cookies.get(this.BASE + '/');
+      const keys = Object.keys(cookies || {}).filter(k => cookies[k]);
+      const hasSession = keys.some(k => /^(?:PHPSESSID|kt_member)$/i.test(k));
+      if (!hasSession) {
+        this.store.set('account', null);
+        return {loggedIn: false, name: '', configured: false};
+      }
+      const {html, doc, url} = await this.page(this.BASE + '/my/');
+      if (this.isLoggedOutPage(url, html, doc)) {
+        this.store.set('account', null);
+        return {loggedIn: false, name: '', configured: true};
+      }
+      const cached = this.store.get('account');
+      const hint = String(this.store.get('accountHint') || '').trim();
+      const name = this.extractProfileName(doc, html) || String(cached?.name || '').trim() || hint || 'Rule34Video';
+      this.store.set('account', {name});
+      return {loggedIn: true, name, configured: true};
+    },
+  },
+
   catalogCache: new Map(),
   async catalog(group, offset = 0) {
     if (!['body', 'positions', 'moments', 'camera', 'motion', 'sizes', 'style', 'characters', 'categories', 'other'].includes(group) || !Number.isInteger(offset) || offset < 0 || offset > 100000 || offset % 100) throw Park.error('CONFIG', '筛选参数无效');
@@ -86,6 +327,22 @@ Park.register({
     }
     return null;
   },
+  async pathFeed(basePath, req, requireLogin = false) {
+    const page = Math.max(1, Math.floor(Number(req.page) || 1));
+    const url = this.BASE + basePath + (page > 1 ? page + '/' : '');
+    const {html, doc, url: finalUrl} = await this.page(url);
+    if (requireLogin && this.isLoggedOutPage(finalUrl, html, doc)) {
+      throw Park.error('LOGIN_REQUIRED', '请先登录 Rule34Video 后查看收藏');
+    }
+    const items = this.cards(doc);
+    const next = [...doc.querySelectorAll('.pagination a[href], a[rel="next"]')].some(a => {
+      const href = a.getAttribute('href');
+      if (href && this.siteUrl(href)?.pathname === basePath + (page + 1) + '/') return true;
+      const params = a.getAttribute('data-parameters') || '';
+      return new RegExp('(?:^|;)(?:from|from_videos|from_fav_videos):0*' + (page + 1) + '(?:;|$)').test(params);
+    });
+    return {items, page, hasNext: next};
+  },
   async listing(req, keyword) {
     const page = Math.max(1, Math.floor(Number(req.page) || 1));
     const sort = String(req.filters?.sort || '');
@@ -103,7 +360,16 @@ Park.register({
     const result = await this.page(url), items = this.cards(result.doc), cursor = this.nextPage(result.doc, result.url, page + 1, keyword);
     return {items, page, hasNext: !!cursor, cursor};
   },
-  async feed(key, req) {
+  async feed(key, req = {}) {
+    if (key === 'latest') return this.pathFeed('/latest-updates/', req);
+    if (key === 'popular') return this.pathFeed('/most-popular/', req);
+    if (key === 'favorites') {
+      const cookies = await this.cookies.get(this.BASE + '/');
+      if (!Object.keys(cookies || {}).some(k => /^(?:PHPSESSID|kt_member)$/i.test(k) && cookies[k])) {
+        throw Park.error('LOGIN_REQUIRED', '请先登录 Rule34Video 后查看收藏');
+      }
+      return this.pathFeed('/my/favourites/videos/', req, true);
+    }
     if (key === 'categories') {
       const category = String(req.options?.category || '');
       if (!category) return this.listing(req);
@@ -169,7 +435,7 @@ Park.register({
       out.push({quality, label, format: 'mp4', url: u.href, headers: {Referer: referer}});
     }
     out.sort((a, b) => b.quality - a.quality);
-    const best = out.find(x => x.quality <= 720) || out[out.length - 1];
+    const best = out.find(x => x.quality <= 1080) || out[out.length - 1];
     if (best) best.preferred = true;
     return out;
   },

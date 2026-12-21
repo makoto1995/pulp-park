@@ -1212,7 +1212,40 @@ async fn complete_login_browser(
                 }
             }
 
-            if let Some(fields) = fields_arr {
+            if acc_type == "password" {
+                // Password accounts that also provide a web loginUrl support dual login:
+                // - When localStorageKeys are declared (e.g. Iwara JWT `token`), extract those keys and invoke sign_in().
+                // - Otherwise (e.g. Rule34Video cookie session), cookies were already persisted above;
+                //   fall through to site_account() status verification.
+                if !ls_keys_c.is_empty() {
+                    let mut matched = HashMap::new();
+                    for key in &ls_keys_c {
+                        if let Some(v) = cookie_map.get(key).filter(|s| !s.trim().is_empty()) {
+                            matched.insert(key.clone(), v.clone());
+                        }
+                    }
+                    if matched.is_empty() {
+                        return Err(ApiError::source_error(
+                            StatusCode::UNAUTHORIZED,
+                            "LOGIN_REQUIRED",
+                        ));
+                    }
+                    let acc = st
+                        .service
+                        .sign_in(source.clone(), matched, Request::new())
+                        .map_err(ApiError::from)?;
+                    return Ok(json!({
+                        "status": "completed",
+                        "account": {
+                            "loggedIn": acc.logged_in,
+                            "name": acc.name,
+                            "configured": acc.configured,
+                            "verified": true,
+                        },
+                        "requestId": st.req_id(),
+                    }));
+                }
+            } else if let Some(fields) = fields_arr {
                 let mut matched = HashMap::new();
                 let mut missing_required = false;
                 for field in fields {

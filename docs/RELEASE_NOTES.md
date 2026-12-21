@@ -1,17 +1,23 @@
 ## 中文
 
+### 新增功能
+
+- **Iwara**（`iwara.js` `0.0.8`）新增账号登录与分区支持：支持内置网页登录（自动同步令牌）与邮箱/用户名密码直登，自动刷新访问令牌，并新增最新、趋势、关注动态分区、内容分级（全部 / R-18 / 全年龄）与排序筛选。
+- **Rule34Video**（`rule34video.js` `0.0.14`）新增账号登录与收藏支持：支持内置网页登录与用户名/邮箱密码直登，新增最新、热门与我的收藏分区，登录后可查看原站收藏并解锁 1080P/4K 高清清晰度。
+
 ### 改进与修复
 
-- 修复阅读较长漫画或本子后返回列表页，卡片封面批量失效并提示「内容不存在或已被移除」且点击「重试封面」无法恢复的问题。
-- 优化封面与图片授权缓存：同一封面改为稳定去重并直链加载、延长图片授权有效期并支持访问续期，淘汰缓存时改用温和 LRU 并优先保留封面，不再整表清空；遇到极端失效时可自动重新签发恢复。
-- 优化阅读翻页时的后台同步与历史分页：保存阅读进度不再触发全量书架、下载、设置与站点列表重拉，历史记录接口改为先分页再加载封面元数据，显著降低长时间阅读时的耗电与卡顿。
-- 同步修复自托管 Web 端图片授权在访问后有效期缩短及超限误淘汰封面的问题。
+- 打通桌面、Android 与自托管 Web 端对「账号密码 + 内置网页登录」双通道站点的登录校验逻辑，使网页登录后可正确同步会话 Cookie 或本地令牌并完成登录态验证。
+- 修正 Iwara 视频缩略图按原站指定的封面帧号取图，避免部分视频封面显示黑帧，并补充关键词订阅支持。
 
 ## English
 
+### New Features
+
+- Added account login and expanded feeds to **Iwara** (`iwara.js` `0.0.8`): supports built-in web login (auto-syncing the refresh token) and direct email/username + password login with automatic access token refresh, plus Latest, Trending, Subscriptions feeds, rating filters (All / R-18 / General), and sorting.
+- Added account login and favourites support to **Rule34Video** (`rule34video.js` `0.0.14`): supports built-in web login and direct username/email + password login, plus Latest, Most Popular, and Favourites feeds with unlocked 1080P/4K quality selection.
+
 ### Improvements & Fixes
 
-- Fixed an issue where returning to the gallery or source list after reading a long comic caused all cover cards to fail with "Content does not exist or has been removed" even after tapping "Retry cover".
-- Improved cover and image authorization caching with deterministic deduplication, 1-RTT direct image URLs, 24-hour sliding TTLs, gentle LRU eviction that prioritizes covers instead of clearing the whole cache, and automatic recovery for stale cover tokens.
-- Reduced background request churn while turning comic pages by scoping progress updates away from full library/downloads/settings/sources reloads and paginating history records before authorizing covers.
-- Aligned self-hosted Web API image authorization TTLs and LRU eviction so active gallery covers remain valid during extended reading sessions.
+- Enabled dual-channel web + password authentication handling across Desktop, Android, and self-hosted Web backends so browser logins on password-type sites properly sync session cookies or localStorage tokens and verify account status.
+- Fixed Iwara video cover thumbnails to use the upstream `thumbnail` frame index instead of always requesting frame `00`, and enabled keyword update subscriptions.

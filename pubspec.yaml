@@ -2,7 +2,7 @@ name: hentai_park
 description: "HentaiPark - pluggable multi-source comic, video, novel & game client"
 publish_to: 'none'
 
-version: 1.0.9+100019
+version: 1.0.10+100020
 
 environment:
   sdk: ^3.13.5

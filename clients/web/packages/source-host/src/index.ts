@@ -2354,7 +2354,13 @@ export class SourceHost {
       this.privateStates.set(source, staged);
       try {
         await this.setCookies(source, cookies);
-        const result = await this.account(source, 'login', values, { ...options, internalTransaction: true });
+        const op =
+          record.manifest.account.type === 'password' &&
+          !(record.manifest.account.localStorageKeys?.length) &&
+          Object.keys(values).length === 0
+            ? 'status'
+            : 'login';
+        const result = await this.account(source, op, values, { ...options, internalTransaction: true });
         if (!result.loggedIn && !(result.verified === false && result.configured === true)) {
           throw new HostError('LOGIN_REQUIRED', 'browser account was not verified');
         }

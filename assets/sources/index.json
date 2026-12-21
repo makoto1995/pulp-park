@@ -296,21 +296,21 @@
     {
       "key": "rule34video",
       "name": "Rule34Video",
-      "version": "0.0.13",
+      "version": "0.0.14",
       "type": "video",
       "category": "anime",
       "file": "rule34video.js",
-      "description": "同人动画与游戏角色短片（R34Video），支持评分榜、搜索和多清晰度 MP4",
+      "description": "同人动画与游戏角色短片（R34Video），支持账号登录、收藏、评分榜、搜索和多清晰度 MP4",
       "minAppVersion": "0.13.6"
     },
     {
       "key": "iwara",
       "name": "Iwara",
-      "version": "0.0.7",
+      "version": "0.0.8",
       "type": "video",
       "category": "anime",
       "file": "iwara.js",
-      "description": "动画与创作视频，支持搜索、分级与多清晰度播放",
+      "description": "动画与创作视频，支持账号登录、关注动态、搜索、分级与多清晰度播放",
       "minAppVersion": "0.13.6"
     },
     {
