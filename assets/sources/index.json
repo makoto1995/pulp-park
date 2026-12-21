@@ -464,6 +464,16 @@
       "minAppVersion": "0.9.2"
     },
     {
+      "key": "jiuse",
+      "name": "九色",
+      "version": "0.0.1",
+      "type": "video",
+      "category": "adult",
+      "file": "jiuse.js",
+      "description": "国产自拍与成人视频站，支持多榜单、搜索、多线路 HLS 播放与自定义镜像域名",
+      "minAppVersion": "0.13.6"
+    },
+    {
       "key": "tikporn",
       "name": "Tik.porn",
       "version": "0.0.11",
@@ -890,6 +900,16 @@
       "category": "novel",
       "file": "storiesonline.js",
       "minAppVersion": "0.9.2"
+    },
+    {
+      "key": "diyibanzhu",
+      "name": "第一版主网",
+      "description": "中文成人小说站，支持人气榜、排行榜、书库分页、搜索、完整目录与自定义镜像域名",
+      "version": "0.0.1",
+      "type": "novel",
+      "category": "novel",
+      "file": "diyibanzhu.js",
+      "minAppVersion": "0.13.6"
     },
     {
       "key": "itchio",

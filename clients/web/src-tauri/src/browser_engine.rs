@@ -40,6 +40,8 @@ use std::os::windows::{io::AsRawHandle, process::CommandExt};
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+#[cfg(windows)]
+const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
 
 const CONFIRMATION_JS: &str = include_str!("../../../../native/park-ffi/src/confirmation.js");
 const DEFAULT_MAX_BYTES: usize = 16 * 1024 * 1024;
@@ -81,7 +83,8 @@ fn attach_kill_on_close_job(child: &Child) -> Option<WinJob> {
     use windows_sys::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
         SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        JOB_OBJECT_LIMIT_BREAKAWAY_OK, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK,
     };
     unsafe {
         let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
@@ -89,7 +92,9 @@ fn attach_kill_on_close_job(child: &Child) -> Option<WinJob> {
             return None;
         }
         let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
-        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            | JOB_OBJECT_LIMIT_BREAKAWAY_OK
+            | JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK;
         let ok = SetInformationJobObject(
             job,
             JobObjectExtendedLimitInformation,
@@ -290,32 +295,54 @@ impl CdpClient {
     }
 }
 
-fn find_browser_executable() -> Option<PathBuf> {
-    for var in ["PULPPARK_BROWSER_PATH", "HENTAIPARK_BROWSER_PATH", "CHROME_EXECUTABLE_PATH", "PLAYWRIGHT_EXECUTABLE_PATH"] {
+fn find_browser_executables() -> Vec<PathBuf> {
+    let mut candidates = Vec::<PathBuf>::new();
+    for var in [
+        "PULPPARK_BROWSER_PATH",
+        "HENTAIPARK_BROWSER_PATH",
+        "CHROME_EXECUTABLE_PATH",
+        "PLAYWRIGHT_EXECUTABLE_PATH",
+    ] {
         if let Ok(raw) = env::var(var) {
             let p = PathBuf::from(raw.trim());
             if p.is_file() {
-                return Some(p);
+                candidates.push(p);
             }
         }
     }
-    let mut candidates = Vec::<PathBuf>::new();
     #[cfg(windows)]
     {
         let pf = env::var_os("ProgramFiles").map(PathBuf::from);
         let pf86 = env::var_os("ProgramFiles(x86)").map(PathBuf::from);
         let local = env::var_os("LOCALAPPDATA").map(PathBuf::from);
         for root in [&pf86, &pf, &local].into_iter().flatten() {
-            candidates.push(root.join("Microsoft").join("Edge").join("Application").join("msedge.exe"));
+            let app_dir = root.join("Microsoft").join("Edge").join("Application");
+            candidates.push(app_dir.join("msedge.exe"));
+            // Staged background Edge update binary fallback if primary msedge.exe exits early.
+            candidates.push(app_dir.join("new_msedge.exe"));
         }
         for root in [&pf, &pf86, &local].into_iter().flatten() {
-            candidates.push(root.join("Google").join("Chrome").join("Application").join("chrome.exe"));
+            candidates.push(
+                root.join("Google")
+                    .join("Chrome")
+                    .join("Application")
+                    .join("chrome.exe"),
+            );
         }
         for root in [&pf, &pf86, &local].into_iter().flatten() {
-            candidates.push(root.join("BraveSoftware").join("Brave-Browser").join("Application").join("brave.exe"));
+            candidates.push(
+                root.join("BraveSoftware")
+                    .join("Brave-Browser")
+                    .join("Application")
+                    .join("brave.exe"),
+            );
         }
         if let Some(root) = &local {
-            candidates.push(root.join("Chromium").join("Application").join("chrome.exe"));
+            candidates.push(
+                root.join("Chromium")
+                    .join("Application")
+                    .join("chrome.exe"),
+            );
         }
     }
     #[cfg(not(windows))]
@@ -331,7 +358,121 @@ fn find_browser_executable() -> Option<PathBuf> {
             candidates.push(PathBuf::from(p));
         }
     }
-    candidates.into_iter().find(|p| p.is_file())
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    for p in candidates {
+        if p.is_file() && seen.insert(p.clone()) {
+            out.push(p);
+        }
+    }
+    out
+}
+
+/// Strip inherited Chromium/Edge/WebView2/Electron environment variables so launching
+/// PulpPark directly from a browser Downloads bar (e.g. Edge) cannot poison child headless Chromium.
+fn apply_clean_browser_env(cmd: &mut Command) {
+    #[cfg(windows)]
+    {
+        cmd.env_clear();
+        const SAFE_KEYS: &[&str] = &[
+            "SystemRoot",
+            "WINDIR",
+            "SystemDrive",
+            "TEMP",
+            "TMP",
+            "LOCALAPPDATA",
+            "APPDATA",
+            "USERPROFILE",
+            "HOMEPATH",
+            "HOMEDRIVE",
+            "ProgramFiles",
+            "ProgramFiles(x86)",
+            "ProgramW6432",
+            "ProgramData",
+            "CommonProgramFiles",
+            "CommonProgramFiles(x86)",
+            "PUBLIC",
+            "ALLUSERSPROFILE",
+            "ComSpec",
+            "OS",
+            "PROCESSOR_ARCHITECTURE",
+            "PROCESSOR_ARCHITEW6432",
+            "NUMBER_OF_PROCESSORS",
+            "COMPUTERNAME",
+            "USERNAME",
+            "USERDOMAIN",
+            "USERDNSDOMAIN",
+            "LOGONSERVER",
+            "SESSIONNAME",
+            "PATHEXT",
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "ALL_PROXY",
+            "NO_PROXY",
+            "http_proxy",
+            "https_proxy",
+            "all_proxy",
+            "no_proxy",
+        ];
+        for key in SAFE_KEYS {
+            if let Some(val) = env::var_os(key) {
+                cmd.env(key, val);
+            }
+        }
+        if let Some(raw_path) = env::var_os("PATH") {
+            let cleaned: Vec<PathBuf> = env::split_paths(&raw_path)
+                .filter(|dir| {
+                    let lower = dir.to_string_lossy().to_ascii_lowercase();
+                    !lower.contains("\\microsoft\\edge\\application")
+                        && !lower.contains("\\microsoft\\edgewebview\\application")
+                        && !lower.contains("\\google\\chrome\\application")
+                })
+                .collect();
+            if let Ok(joined) = env::join_paths(cleaned) {
+                cmd.env("PATH", joined);
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        for (k, _) in env::vars_os() {
+            let upper = k.to_string_lossy().to_ascii_uppercase();
+            if upper.starts_with("CHROME_")
+                || upper.starts_with("EDGE_")
+                || upper.starts_with("MSEDGE_")
+                || upper.starts_with("CHROMIUM_")
+                || upper.starts_with("ELECTRON_")
+                || upper.starts_with("MOJO_")
+                || upper.starts_with("WEBVIEW2_")
+            {
+                cmd.env_remove(&k);
+            }
+        }
+    }
+}
+
+fn cleanup_stale_profiles(cache_dir: &Path) {
+    let Ok(entries) = fs::read_dir(cache_dir) else {
+        return;
+    };
+    let my_prefix = format!("cdp-profile-{}-", std::process::id());
+    let now = SystemTime::now();
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        if !name_str.starts_with("cdp-profile-") || name_str.starts_with(&my_prefix) {
+            continue;
+        }
+        let stale = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| now.duration_since(t).ok())
+            .is_none_or(|age| age > Duration::from_secs(600));
+        if stale {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
 }
 
 fn clean_headless_ua(raw: &str) -> String {
@@ -355,6 +496,7 @@ struct BrowserManager {
 
 impl BrowserManager {
     fn new(cache_dir: PathBuf, proxy_url: String) -> Self {
+        cleanup_stale_profiles(&cache_dir);
         Self {
             cache_dir,
             proxy_url,
@@ -366,64 +508,74 @@ impl BrowserManager {
         }
     }
 
-    async fn ensure_browser(&self) -> Result<Arc<BrowserProc>, &'static str> {
-        let live_proxy = {
-            let detected = crate::proxy::detect_system_http_proxy();
-            if detected.is_empty() {
-                self.proxy_url.clone()
-            } else {
-                detected
-            }
-        };
-        let mut guard = self.proc_slot.lock().await;
-        if let Some(existing) = guard.as_ref() {
-            if existing.is_alive() && existing.active_proxy == live_proxy {
-                return Ok(existing.clone());
-            }
-        }
-        // Drop old browser proc before spawning a fresh one, and clear stale context handles.
-        *guard = None;
-        self.contexts.lock().await.clear();
-
-        let exe = find_browser_executable().ok_or("UNSUPPORTED")?;
+    async fn spawn_browser_candidate(
+        &self,
+        exe: &Path,
+        live_proxy: &str,
+        attempt_idx: usize,
+    ) -> Result<Arc<BrowserProc>, &'static str> {
         let ts = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_millis())
             .unwrap_or(0);
-        let user_data_dir = self
-            .cache_dir
-            .join(format!("cdp-profile-{}-{}", std::process::id(), ts));
+        let user_data_dir = self.cache_dir.join(format!(
+            "cdp-profile-{}-{}-{}",
+            std::process::id(),
+            ts,
+            attempt_idx
+        ));
         let _ = fs::create_dir_all(&user_data_dir);
 
-        let mut cmd = Command::new(&exe);
-        cmd.arg("--headless=new")
-            .arg("--remote-debugging-port=0")
-            .arg("--remote-debugging-address=127.0.0.1")
-            .arg(format!("--user-data-dir={}", user_data_dir.display()))
-            .arg("--enable-logging=stderr")
-            .arg("--no-first-run")
-            .arg("--no-default-browser-check")
-            .arg("--disable-extensions")
-            .arg("--disable-background-networking")
-            .arg("--disable-sync")
-            .arg("--disable-translate")
-            .arg("--disable-component-update")
-            .arg("--disable-gpu")
-            .arg("--mute-audio")
-            .arg("--disable-blink-features=AutomationControlled")
-            .arg("--window-size=1280,800")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped());
-        if !live_proxy.is_empty() {
-            cmd.arg(format!("--proxy-server={live_proxy}"));
-        }
-        #[cfg(windows)]
-        {
-            cmd.creation_flags(CREATE_NO_WINDOW);
-        }
+        let build_cmd = |extra_flags: u32| {
+            let mut cmd = Command::new(exe);
+            apply_clean_browser_env(&mut cmd);
+            cmd.current_dir(&user_data_dir)
+                .arg("--headless=new")
+                .arg("--remote-debugging-port=0")
+                .arg("--remote-debugging-address=127.0.0.1")
+                .arg(format!("--user-data-dir={}", user_data_dir.display()))
+                .arg("--enable-logging=stderr")
+                .arg("--no-first-run")
+                .arg("--no-default-browser-check")
+                .arg("--disable-background-mode")
+                .arg("--no-service-autorun")
+                .arg("--disable-extensions")
+                .arg("--disable-background-networking")
+                .arg("--disable-sync")
+                .arg("--disable-translate")
+                .arg("--disable-component-update")
+                .arg("--disable-gpu")
+                .arg("--mute-audio")
+                .arg("--disable-blink-features=AutomationControlled")
+                .arg("--disable-features=msSmartScreenProtection,msEdgeLockScreen,msEdgeOnRamp,msWebOOUI,msPdfOOUI")
+                .arg("--disable-client-side-phishing-detection")
+                .arg("--safebrowsing-disable-auto-update")
+                .arg("--window-size=1280,800")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped());
+            if !live_proxy.is_empty() {
+                cmd.arg(format!("--proxy-server={live_proxy}"));
+            }
+            #[cfg(windows)]
+            {
+                cmd.creation_flags(CREATE_NO_WINDOW | extra_flags);
+            }
+            #[cfg(not(windows))]
+            {
+                let _ = extra_flags;
+            }
+            cmd
+        };
 
-        let mut child = cmd.spawn().map_err(|_| "UNSUPPORTED")?;
+        #[cfg(windows)]
+        let mut child = match build_cmd(CREATE_BREAKAWAY_FROM_JOB).spawn() {
+            Ok(c) => c,
+            Err(_) => build_cmd(0).spawn().map_err(|_| "UNSUPPORTED")?,
+        };
+        #[cfg(not(windows))]
+        let mut child = build_cmd(0).spawn().map_err(|_| "UNSUPPORTED")?;
+
         #[cfg(windows)]
         let job = attach_kill_on_close_job(&child);
 
@@ -498,17 +650,53 @@ impl BrowserManager {
             .unwrap_or("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
         let default_ua = clean_headless_ua(raw_ua);
 
-        let proc = Arc::new(BrowserProc {
+        Ok(Arc::new(BrowserProc {
             cdp,
             default_ua,
-            active_proxy: live_proxy,
+            active_proxy: live_proxy.to_string(),
             child: StdMutex::new(Some(child)),
             user_data_dir,
             #[cfg(windows)]
             _job: job,
-        });
-        *guard = Some(proc.clone());
-        Ok(proc)
+        }))
+    }
+
+    async fn ensure_browser(&self) -> Result<Arc<BrowserProc>, &'static str> {
+        let live_proxy = {
+            let detected = crate::proxy::detect_system_http_proxy();
+            if detected.is_empty() {
+                self.proxy_url.clone()
+            } else {
+                detected
+            }
+        };
+        let mut guard = self.proc_slot.lock().await;
+        if let Some(existing) = guard.as_ref() {
+            if existing.is_alive() && existing.active_proxy == live_proxy {
+                return Ok(existing.clone());
+            }
+        }
+        // Drop old browser proc before spawning a fresh one, and clear stale context handles.
+        *guard = None;
+        self.contexts.lock().await.clear();
+
+        let executables = find_browser_executables();
+        if executables.is_empty() {
+            return Err("UNSUPPORTED");
+        }
+        let mut last_err = "NETWORK";
+        for (idx, exe) in executables.iter().enumerate() {
+            match self.spawn_browser_candidate(exe, &live_proxy, idx).await {
+                Ok(proc) => {
+                    *guard = Some(proc.clone());
+                    return Ok(proc);
+                }
+                Err(code) => {
+                    last_err = code;
+                }
+            }
+        }
+        Err(last_err)
     }
 
     async fn get_or_create_context(

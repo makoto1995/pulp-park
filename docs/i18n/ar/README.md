@@ -24,7 +24,7 @@
 
 ## التنزيل والمنصات
 
-- **الإصدار الحالي**: [v1.0.7](https://github.com/makoto1995/pulp-park/releases/tag/v1.0.7)
+- **الإصدار الحالي**: [v1.0.8](https://github.com/makoto1995/pulp-park/releases/tag/v1.0.8)
 
 يوحّد هذا التفرّع أنظمة **Windows وLinux وAndroid** على نواة Rust خالصة + Tauri v2 وواجهة متجاوبة واحدة، ليقدّم نفس تجربة «الاشتراكات / المكتبة / المصادر / الإعدادات» عبر المنصات الثلاث:
 

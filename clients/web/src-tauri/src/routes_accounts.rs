@@ -758,6 +758,59 @@ async fn read_webview_local_storage(
     HashMap::new()
 }
 
+#[cfg(windows)]
+async fn read_webview_user_agent(win: &tauri::WebviewWindow) -> Option<String> {
+    let (tx, rx) = tokio::sync::oneshot::channel::<String>();
+    let tx_slot = Arc::new(std::sync::Mutex::new(Some(tx)));
+    let tx_outer = tx_slot.clone();
+    let eval_res = win.with_webview(move |wv| {
+        let ctrl = wv.controller();
+        let Ok(core) = (unsafe { ctrl.CoreWebView2() }) else {
+            if let Ok(mut g) = tx_outer.lock() {
+                if let Some(s) = g.take() {
+                    let _ = s.send(String::new());
+                }
+            }
+            return;
+        };
+        let js_h = windows_core::HSTRING::from("navigator.userAgent || ''");
+        let tx_cb = tx_outer.clone();
+        let handler = webview2_com::ExecuteScriptCompletedHandler::create(Box::new(
+            move |_err, result: String| {
+                if let Ok(mut g) = tx_cb.lock() {
+                    if let Some(s) = g.take() {
+                        let _ = s.send(result);
+                    }
+                }
+                Ok(())
+            },
+        ));
+        if unsafe { core.ExecuteScript(&js_h, &handler) }.is_err() {
+            if let Ok(mut g) = tx_outer.lock() {
+                if let Some(s) = g.take() {
+                    let _ = s.send(String::new());
+                }
+            }
+        }
+    });
+    if eval_res.is_err() {
+        return None;
+    }
+    let raw = match tokio::time::timeout(std::time::Duration::from_secs(2), rx).await {
+        Ok(Ok(s)) => s,
+        _ => return None,
+    };
+    serde_json::from_str::<String>(&raw)
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+#[cfg(all(not(windows), not(any(target_os = "android", target_os = "ios"))))]
+async fn read_webview_user_agent(_win: &tauri::WebviewWindow) -> Option<String> {
+    None
+}
+
 fn manifest_login_origin(manifest: &Value) -> String {
     manifest["account"]["cookieUrl"]
         .as_str()
@@ -991,13 +1044,8 @@ async fn complete_login_browser(
     let mut raw_cookies: Vec<(Option<String>, String, String)> = sess.android_cookies.clone();
     #[allow(unused_mut)]
     let mut storage: HashMap<String, String> = sess.android_storage.clone();
-    let ua = sess
-        .android_ua
-        .clone()
-        .or_else(|| sess.document.as_ref().and_then(|d| d.user_agent()))
-        .unwrap_or_else(|| {
-            "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36".into()
-        });
+    #[allow(unused_mut)]
+    let mut webview_ua: Option<String> = None;
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
@@ -1015,12 +1063,26 @@ async fn complete_login_browser(
                         ));
                     }
                 }
+                webview_ua = read_webview_user_agent(&win).await;
                 if !is_verify && !ls_keys.is_empty() {
                     storage = read_webview_local_storage(&win, &expected_origin, &ls_keys).await;
                 }
             }
         }
     }
+    let default_ua = if cfg!(any(target_os = "android", target_os = "ios")) {
+        "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+    } else if cfg!(windows) {
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0"
+    } else {
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    };
+    let ua = sess
+        .android_ua
+        .clone()
+        .or(webview_ua)
+        .or_else(|| sess.document.as_ref().and_then(|d| d.user_agent()))
+        .unwrap_or_else(|| default_ua.into());
     let _ = &expected_origin;
 
     let st = state.clone();

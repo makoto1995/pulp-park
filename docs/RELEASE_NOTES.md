@@ -1,15 +1,25 @@
 ## 中文
 
+### 新增功能
+
+- 新增 **九色（91PORNY）** 成人视频插件（`jiuse.js` `0.0.1`）：支持当前最热、本月最热、最近更新、高清视频、91原创及 9 个扩展榜单、关键词/作者/标签搜索与多线路原生 HLS 播放，同时兼容新版与经典镜像模板，并在站点设置中提供自定义镜像域名选项。
+- 新增 **第一版主网** 小说插件（`diyibanzhu.js` `0.0.1`）：支持人气榜、排行榜（点击/推荐/字数）、书库游标分页、纯 GET 搜索、长篇多页目录自动合集、章内分页拼接与纯文本阅读，并在站点设置中提供自定义镜像域名选项。
+
 ### 改进与修复
 
-- 将 X（Twitter）插件（`x.js` `0.0.31`）主页面与只读 GraphQL 查询统一切换至 `network.mode = "browser"`，在桌面端（CDP Chromium）与安卓端（System WebView）均使用真实浏览器 TLS/HTTP2 指纹发请求，大幅降低裸 HTTP 客户端触发 X 账号风控的风险；静态 CDN 脚本与匿名 FxTwitter 公开接口显式保持原生传输且不附带 X Cookie。
-- 打通框架层同源只读浏览器请求对 `Authorization` 请求头的安全透传（[native_host.rs](../native/park-runtime/src/native_host.rs)、[browser_engine.rs](../clients/web/src-tauri/src/browser_engine.rs)、[AndroidSourceBrowser.kt](../clients/web/src-tauri/gen/android/app/src/main/java/io/pulppark/app/AndroidSourceBrowser.kt)），同时继续严格剥离 `Cookie` 与 `Proxy-Authorization`；安卓端对带 API 头的请求自动采用同源空白文档发起 `fetch()`，避免误导航至 `api.x.com` 根路径并与匿名请求隔离在不同 WebView Profile 中。
-- 降低 X 插件风控行为：添加 `@用户名` 订阅时不再暗中调用 `FriendshipsCreate` 自动关注，未登录状态下可通过 `api.fxtwitter.com` 直接添加公开博主订阅并浏览公开图片/视频；同步关注与社群列表增加 `700ms` 翻页节流与 10 页上限，防止零延时连刷触发限流。
+- 修复 Windows 桌面端从浏览器下载栏（如 Microsoft Edge）直接启动应用时，内置无头浏览器因继承父进程环境或 Job 限制而秒退，导致 MissAV 等浏览器模式站点持续提示「连接失败」的问题；现会在启动无头浏览器前清洗环境、脱离父进程 Job、支持多浏览器候选回退并自动清理过期临时目录。
+- 修复 Windows 桌面端内置无头 Microsoft Edge 访问 MissAV 等站点详情页时被 SmartScreen 警告页拦截导致标题异常或无法解析播放线路的问题（保持完整 TLS 证书校验不变）。
+- 修复 Windows 桌面端完成网页登录/站点验证时回退保存移动端 User-Agent 的问题，改为直接读取登录窗口真实 WebView2 User-Agent，保持 Cookie 与 UA 一致。
 
 ## English
 
+### New Features
+
+- Added the **Jiuse (91PORNY)** adult video plugin (`jiuse.js` `0.0.1`) with hot/monthly/latest/HD/original feeds, 9 extra boards, keyword/creator/tag search, multi-CDN native HLS playback, dual-template support across mirrors, and a custom mirror domain setting.
+- Added the **Diyibanzhu** Chinese novel plugin (`diyibanzhu.js` `0.0.1`) with popularity/ranking/latest/word-count feeds, cursor pagination, GET-based search, automatic multi-page chapter aggregation, intra-chapter sub-page concatenation, and a custom mirror domain setting.
+
 ### Improvements & Fixes
 
-- Switched the X (Twitter) plugin (`x.js` `0.0.31`) home bootstrap and read-only GraphQL queries to `network.mode = "browser"`, routing requests through real Chromium/WebView TLS & HTTP/2 fingerprints on both desktop and Android to reduce automated-client risk; static CDN scripts and public FxTwitter endpoints explicitly stay on native transport without X cookies.
-- Enabled safe same-origin `Authorization` header passthrough in browser-mode read requests across `park-runtime`, desktop `CdpSourceBrowser`, and `AndroidSourceBrowser.kt` (while continuing to strip `Cookie` and `Proxy-Authorization`), and added blank same-origin document fetching on Android for API-header requests (e.g. `api.x.com`) with separate WebView profiles for anonymous vs. credentialed fetches.
-- Reduced X anti-bot triggers: resolving `@handle` subscriptions no longer issues background `FriendshipsCreate` mutations and works anonymously for public creators (including public image/video viewing via FxTwitter), and full following/community list fetches now apply `700ms` pacing with a 10-page cap.
+- Fixed an issue on Windows desktop where launching PulpPark directly from a browser Downloads bar (e.g. Microsoft Edge) passed parent browser environment/Job state to the embedded headless browser, causing immediate exits and persistent connection errors on browser-mode sites such as MissAV; headless launches now sanitize environment variables, break away from parent jobs, fall back across installed Chromium browsers, and prune stale profile directories.
+- Fixed Microsoft Edge SmartScreen interstitials hijacking headless fetches of MissAV detail pages on Windows desktop while preserving strict TLS certificate verification.
+- Fixed Windows desktop web login/verification persisting a fallback mobile User-Agent instead of reading the real WebView2 `navigator.userAgent`, keeping verification cookies and User-Agent aligned.
