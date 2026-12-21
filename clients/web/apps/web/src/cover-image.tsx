@@ -67,6 +67,7 @@ export const CoverImage = memo(function CoverImage({
   const coverBlur = useSharedSelector((s) => s.coverBlur);
   const direct = directImageUrl(authorization);
   const [attempt, setAttempt] = useState(0);
+  const [useTokenFallback, setUseTokenFallback] = useState(false);
   const [fallbackToken, setFallbackToken] = useState<string>();
   const [error, setError] = useState<string>();
   const [unblurred, setUnblurred] = useState(false);
@@ -81,9 +82,17 @@ export const CoverImage = memo(function CoverImage({
   }, []);
 
   useEffect(() => {
+    setUseTokenFallback(false);
+    setFallbackToken(undefined);
+    setError(undefined);
+  }, [direct, authorization.authorizationId, authorization.resourceKey]);
+
+  const preferDirect = Boolean(direct) && !useTokenFallback;
+
+  useEffect(() => {
     setError(undefined);
     setFallbackToken(undefined);
-    if (direct) return;
+    if (preferDirect) return;
     const abort = new AbortController();
     void api
       .mediaToken(authorization, abort.signal)
@@ -96,9 +105,9 @@ export const CoverImage = memo(function CoverImage({
         }
       });
     return () => abort.abort();
-  }, [direct, authorization.authorizationId, authorization.resourceKey, attempt]);
+  }, [preferDirect, authorization.authorizationId, authorization.resourceKey, attempt]);
 
-  const base = direct ?? (fallbackToken ? mediaUrl(fallbackToken) : undefined);
+  const base = preferDirect ? direct : fallbackToken ? mediaUrl(fallbackToken) : undefined;
   let resolvedSrc = base;
   if (base && (coverRevision || attempt || buster)) {
     const url = new URL(base, window.location.href);
@@ -123,7 +132,11 @@ export const CoverImage = memo(function CoverImage({
               e.preventDefault();
               e.stopPropagation();
               setError(undefined);
-              setAttempt((n) => n + 1);
+              if (direct && !useTokenFallback) {
+                setUseTokenFallback(true);
+              } else {
+                setAttempt((n) => n + 1);
+              }
             }}
           >
             {retryLabel}
@@ -137,7 +150,14 @@ export const CoverImage = memo(function CoverImage({
             alt={alt}
             loading={eager ? 'eager' : 'lazy'}
             decoding="async"
-            onError={() => setError(t('图片加载失败，请重试。'))}
+            onError={() => {
+              if (preferDirect) {
+                // Direct URL may have expired or been evicted; transparently recover via token endpoint once.
+                setUseTokenFallback(true);
+              } else {
+                setError(t('图片加载失败，请重试。'));
+              }
+            }}
           />
           {allowUnblur && coverBlur ? (
             <button

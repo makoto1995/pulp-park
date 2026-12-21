@@ -254,6 +254,13 @@ export class SourceCatalog {
     this.authorizations.delete(id);
   }
 
+  private touchAuthorization(id: string, entry: NonNullable<ReturnType<typeof this.authorizations.get>>) {
+    const ttl = entry.image ? 24 * 60 * 60_000 : 6 * 60 * 60_000;
+    entry.expires = Math.max(entry.expires, Date.now() + ttl);
+    this.authorizations.delete(id);
+    this.authorizations.set(id, entry);
+  }
+
   private coverAuthorization(source: string, resourceKey: string, url: string | undefined,
     sessionId: string, refresh?: () => Promise<string>) {
     // 只复用同一会话、插件工件和资源的有效授权。上游地址变化时浏览器需要重新取图。
@@ -261,6 +268,7 @@ export class SourceCatalog {
     const previousId = this.coverAuthorizations.get(key);
     const previous = previousId && this.authorizations.get(previousId);
     if (url && previous && previous.url === url && previous.expires > Date.now()) {
+      this.touchAuthorization(previousId, previous);
       return { source, resourceKey, authorizationId: previousId, directUrl: '/api/v1/media/direct/' + previousId };
     }
     const result = this.authorization(source, resourceKey, url, sessionId, refresh, undefined, true);
@@ -273,12 +281,25 @@ export class SourceCatalog {
 
   private authorization(source: string, resourceKey: string, url: string|undefined, sessionId: string, refresh?: () => Promise<string|{url:string;hls?:InlineHls;mediaContext?:string}>, hls?:InlineHls,image=false,mediaContext?:string,attachment?:MediaAttachment,playlist=false,scope?:'session') {
     const manifest = this.manifest(source); const domains = [...new Set([...manifest.domains,...(manifest.media?.domains ?? []),...(manifest.imageNetwork?.domains ?? [])])];
-    if(this.authorizations.size>=8192){const now=Date.now();for (const [key, value] of this.authorizations) if (value.expires < now) this.forgetAuthorization(key);while(this.authorizations.size>=8192)this.forgetAuthorization(this.authorizations.keys().next().value!);}
-    const authorizationId = randomBytes(24).toString('base64url'); this.authorizations.set(authorizationId,{source,resourceKey,url,domains,sessionId,artifact:this.registered(source).packagePath,expires:Date.now()+60*60_000,refresh,hls,image,mediaContext,attachment,playlist,scope});
+    const maxAuthorizations = 32768;
+    if (this.authorizations.size >= maxAuthorizations) {
+      const now = Date.now();
+      for (const [key, value] of this.authorizations) if (value.expires < now) this.forgetAuthorization(key);
+      if (this.authorizations.size >= maxAuthorizations) {
+        for (const [key, value] of this.authorizations) {
+          if (this.authorizations.size < maxAuthorizations) break;
+          if (!value.coverKey) this.forgetAuthorization(key);
+        }
+        while (this.authorizations.size >= maxAuthorizations) this.forgetAuthorization(this.authorizations.keys().next().value!);
+      }
+    }
+    const ttl = image ? 24 * 60 * 60_000 : 6 * 60 * 60_000;
+    const authorizationId = randomBytes(24).toString('base64url'); this.authorizations.set(authorizationId,{source,resourceKey,url,domains,sessionId,artifact:this.registered(source).packagePath,expires:Date.now()+ttl,refresh,hls,image,mediaContext,attachment,playlist,scope});
     return { source,resourceKey,authorizationId,...(image?{directUrl:'/api/v1/media/direct/'+authorizationId}:{}) };
   }
   async resolveDirectImageToken(authorizationId:string,sessionId:string,issueGrant:(grant:Omit<MediaGrant,'expiresAt'|'resources'>)=>Promise<{token:string;expiresAt:number}>,signal?:AbortSignal):Promise<string>{
     const entry=this.authorizations.get(authorizationId);if(!entry||!entry.image||entry.sessionId!==sessionId||entry.expires<=Date.now())throw fail('NOT_FOUND',404);
+    this.touchAuthorization(authorizationId, entry);
     if(entry.cachedToken&&entry.cachedTokenExpires&&entry.cachedTokenExpires>Date.now()+5_000)return entry.cachedToken;
     const grant=await this.authorize(entry.source,entry.resourceKey,authorizationId,sessionId,signal);
     const issued=await issueGrant(grant);
@@ -287,7 +308,7 @@ export class SourceCatalog {
   }
   async authorize(source:string,resourceKey:string,authorizationId:string,sessionId:string,signal?:AbortSignal):Promise<Omit<MediaGrant,'expiresAt'|'resources'>>{
     const entry=this.authorizations.get(authorizationId);if(!entry||entry.source!==source||entry.resourceKey!==resourceKey||entry.sessionId!==sessionId||entry.expires<=Date.now())throw fail('NOT_FOUND',404);if(this.registered(source).packagePath!==entry.artifact)throw fail('CONFIG',409);
-    const refreshed=entry.refresh&&(entry.issued||entry.url===undefined)?await entry.refresh(signal):entry.url;if(this.authorizations.get(authorizationId)!==entry)throw fail('CANCELLED',499);entry.issued=true;if(refreshed===undefined)throw fail('PARSE');if(this.registered(source).packagePath!==entry.artifact)throw fail('CONFIG',409);entry.expires=Date.now()+30*60_000;
+    const refreshed=entry.refresh&&(entry.issued||entry.url===undefined)?await entry.refresh(signal):entry.url;if(this.authorizations.get(authorizationId)!==entry)throw fail('CANCELLED',499);entry.issued=true;if(refreshed===undefined)throw fail('PARSE');if(this.registered(source).packagePath!==entry.artifact)throw fail('CONFIG',409);this.touchAuthorization(authorizationId, entry);
     const url=typeof refreshed==='string'?refreshed:refreshed.url,hls=typeof refreshed==='string'?entry.hls:refreshed.hls,mediaContext=typeof refreshed==='string'?entry.mediaContext:refreshed.mediaContext;
     const data=/^data:(image\/(?:png|jpeg|gif|webp)|text\/vtt);base64,([A-Za-z0-9+/]+={0,2})$/.exec(url);
     let chosen:MediaCandidate|undefined;

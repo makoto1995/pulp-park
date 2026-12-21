@@ -1,6 +1,7 @@
 use crate::state::{
-    hex_encode, make_download_task_id, now_ms, random_hex, split_download_task_id, ApiError,
-    AppState, MediaAuthRecord, VoiceNodeMeta,
+    hex_encode, is_stream_media_url, make_download_task_id, now_ms, random_hex,
+    split_download_task_id, ApiError, AppState, MediaAuthRecord, VoiceNodeMeta,
+    MEDIA_COVER_TTL_MS, MEDIA_EPHEMERAL_TTL_MS,
 };
 use axum::{
     body::Body,
@@ -629,12 +630,7 @@ async fn get_reader(
         let count = ch_images.count().max(0);
         let aspects = ch_images.aspects();
         let handle_id = format!("ch_{}", random_hex(10));
-        if let Ok(mut map) = st.comic_chapters.lock() {
-            if map.len() > 24 {
-                map.clear();
-            }
-            map.insert(handle_id.clone(), ch_images);
-        }
+        st.put_comic_chapter(handle_id.clone(), ch_images);
         let mut pages = Vec::with_capacity(count as usize);
         for i in 0..count {
             let auth = st.authorize_comic_page(
@@ -794,19 +790,33 @@ async fn issue_media_token(
         .as_str()
         .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"))?;
     let now = now_ms();
-    let record = state
-        .media_auths
-        .lock()
-        .ok()
-        .and_then(|m| m.get(auth_id).cloned())
-        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))?;
+    let mut record = state.touch_and_get_media_auth(auth_id);
+    if record.is_none() {
+        if let (Some(src), Some(rkey)) = (body["source"].as_str(), body["resourceKey"].as_str()) {
+            let st = state.clone();
+            let src_s = src.to_string();
+            let rkey_s = rkey.to_string();
+            record = tokio::task::spawn_blocking(move || st.reauthorize_stored_cover(&src_s, &rkey_s))
+                .await
+                .ok()
+                .flatten();
+        }
+    }
+    let record = record.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))?;
 
     // Reuse an already-issued token for the same authorizationId (e.g., 20 sprite-sheet
     // thumbnails sharing one sheet URL) so the browser deduplicates the image via HTTP cache.
     if let Some(existing_token) = record.issued_token.as_ref() {
-        if let Ok(tmap) = state.media_tokens.lock() {
-            if let Some(trec) = tmap.get(existing_token) {
+        if let Ok(mut tmap) = state.media_tokens.lock() {
+            if let Some(trec) = tmap.get_mut(existing_token) {
                 if trec.expires_at > now + 300_000 {
+                    let ttl = if trec.pinned_cover {
+                        MEDIA_COVER_TTL_MS
+                    } else {
+                        MEDIA_EPHEMERAL_TTL_MS
+                    };
+                    trec.last_used_at = now;
+                    trec.expires_at = trec.expires_at.max(now + ttl);
                     return Ok(Json(json!({
                         "token": existing_token,
                         "expiresAt": trec.expires_at,
@@ -818,19 +828,22 @@ async fn issue_media_token(
     }
 
     let token = format!("mt_{}", random_hex(14));
-    let expires_at = now + 3600_000;
+    let ttl = if record.pinned_cover {
+        MEDIA_COVER_TTL_MS
+    } else {
+        MEDIA_EPHEMERAL_TTL_MS
+    };
+    let expires_at = now + ttl;
     let mut rec = record;
     rec.expires_at = expires_at;
+    rec.last_used_at = now;
     rec.issued_token = Some(token.clone());
-    if let Ok(mut tmap) = state.media_tokens.lock() {
-        if tmap.len() > 8192 {
-            tmap.retain(|_, v| v.expires_at > now);
-        }
-        tmap.insert(token.clone(), rec);
-    }
+    state.insert_media_token(token.clone(), rec);
     if let Ok(mut amap) = state.media_auths.lock() {
         if let Some(arec) = amap.get_mut(auth_id) {
             arec.issued_token = Some(token.clone());
+            arec.last_used_at = now;
+            arec.expires_at = arec.expires_at.max(expires_at);
         }
     }
     Ok(Json(json!({
@@ -844,10 +857,18 @@ async fn renew_media_token(
     State(state): State<Arc<AppState>>,
     Path(token): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    let expires_at = now_ms() + 3600_000;
+    let now = now_ms();
+    let mut expires_at = now + MEDIA_EPHEMERAL_TTL_MS;
     let mut found = false;
     if let Ok(mut tmap) = state.media_tokens.lock() {
         if let Some(rec) = tmap.get_mut(&token) {
+            let ttl = if rec.pinned_cover {
+                MEDIA_COVER_TTL_MS
+            } else {
+                MEDIA_EPHEMERAL_TTL_MS
+            };
+            expires_at = now + ttl;
+            rec.last_used_at = now;
             rec.expires_at = expires_at;
             found = true;
         }
@@ -869,17 +890,7 @@ async fn serve_media(
     req_headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let rec: MediaAuthRecord = state
-        .media_tokens
-        .lock()
-        .ok()
-        .and_then(|m| m.get(&token).cloned())
-        .or_else(|| {
-            state
-                .media_auths
-                .lock()
-                .ok()
-                .and_then(|m| m.get(&token).cloned())
-        })
+        .touch_and_get_media_record(&token)
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))?;
 
     // 0. Inline memory payload (WebVTT subtitles, voice attachment images)
@@ -895,10 +906,7 @@ async fn serve_media(
     // 1. Comic page via native ChapterImages (handles descrambling + disk/mem cache)
     if let Some((handle_id, page_idx)) = rec.comic_page.clone() {
         let ch = state
-            .comic_chapters
-            .lock()
-            .ok()
-            .and_then(|m| m.get(&handle_id).cloned())
+            .get_comic_chapter(&handle_id)
             .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))?;
         let bytes = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, ApiError> {
             let page = ch
@@ -1003,28 +1011,7 @@ async fn serve_media(
     }
 
     // 2.8. Remote streaming video/audio (e.g. X/Twitter MP4, Reddit video, myfans HLS/MP4)
-    let wants_stream = rec
-        .headers
-        .as_ref()
-        .and_then(|h| h.get("x-hp-stream"))
-        .is_some_and(|v| v == "1")
-        || {
-            let path_lower = Url::parse(&rec.url)
-                .ok()
-                .map(|u| u.path().to_ascii_lowercase())
-                .unwrap_or_default();
-            path_lower.ends_with(".mp4")
-                || path_lower.ends_with(".webm")
-                || path_lower.ends_with(".m3u8")
-                || path_lower.ends_with(".mov")
-                || path_lower.ends_with(".mp3")
-                || path_lower.ends_with(".m4a")
-                || path_lower.ends_with(".wav")
-                || path_lower.ends_with(".flac")
-                || path_lower.ends_with(".ogg")
-                || path_lower.ends_with(".aac")
-                || path_lower.ends_with(".opus")
-        };
+    let wants_stream = is_stream_media_url(&rec.url, rec.headers.as_ref());
     if wants_stream && !rec.url.is_empty() {
         let target_url = if let Some(res) = q.get("resource").filter(|s| !s.is_empty()) {
             Url::parse(&rec.url)
@@ -2066,12 +2053,7 @@ async fn get_offline_content(
                             "offline:{}:{}:{}",
                             key.source, key.work_id, key.chapter_id
                         );
-                        if let Ok(mut guard) = st.comic_chapters.lock() {
-                            if guard.len() > 24 {
-                                guard.clear();
-                            }
-                            guard.insert(cache_key, images);
-                        }
+                        st.put_comic_chapter(cache_key, images);
                         let pages: Vec<Value> = (0..count)
                             .map(|idx| {
                                 json!({
@@ -2349,23 +2331,14 @@ async fn get_offline_file(
                 .parse()
                 .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"))?;
             let cache_key = format!("offline:{}:{}:{}", key.source, key.work_id, key.chapter_id);
-            let cached = st
-                .comic_chapters
-                .lock()
-                .ok()
-                .and_then(|g| g.get(&cache_key).cloned());
+            let cached = st.get_comic_chapter(&cache_key);
             let images = match cached {
                 Some(img) => img,
                 None => {
                     let img = st
                         .store
                         .chapter_images(key.clone(), st.cache_dir.to_string_lossy().into_owned())?;
-                    if let Ok(mut g) = st.comic_chapters.lock() {
-                        if g.len() > 24 {
-                            g.clear();
-                        }
-                        g.insert(cache_key, img.clone());
-                    }
+                    st.put_comic_chapter(cache_key, img.clone());
                     img
                 }
             };

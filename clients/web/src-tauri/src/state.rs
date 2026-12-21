@@ -22,6 +22,13 @@ use std::{
 use tauri::AppHandle;
 use tokio::sync::broadcast;
 
+pub const MEDIA_AUTH_MAX_ENTRIES: usize = 32_768;
+pub const MEDIA_TOKEN_MAX_ENTRIES: usize = 32_768;
+const MEDIA_INLINE_MAX_ENTRIES: usize = 256;
+pub const MEDIA_COVER_TTL_MS: u64 = 24 * 3600_000;
+pub const MEDIA_EPHEMERAL_TTL_MS: u64 = 6 * 3600_000;
+const COMIC_CHAPTER_MAX_ENTRIES: usize = 32;
+
 #[derive(Clone)]
 #[allow(dead_code)]
 pub struct MediaAuthRecord {
@@ -29,12 +36,121 @@ pub struct MediaAuthRecord {
     pub url: String,
     pub resource_key: String,
     pub expires_at: u64,
+    pub last_used_at: u64,
+    pub pinned_cover: bool,
     pub headers: Option<HashMap<String, String>>,
     pub local_url: Option<String>,
     pub comic_page: Option<(String, i32)>,
     pub chunk_resource: Option<Value>,
     pub inline_bytes: Option<(String, Vec<u8>)>,
     pub issued_token: Option<String>,
+}
+
+pub fn is_stream_media_url(url: &str, headers: Option<&HashMap<String, String>>) -> bool {
+    if headers
+        .and_then(|h| h.get("x-hp-stream"))
+        .is_some_and(|v| v == "1")
+    {
+        return true;
+    }
+    let path_lower = url::Url::parse(url)
+        .ok()
+        .map(|u| u.path().to_ascii_lowercase())
+        .unwrap_or_default();
+    path_lower.ends_with(".mp4")
+        || path_lower.ends_with(".webm")
+        || path_lower.ends_with(".m3u8")
+        || path_lower.ends_with(".mov")
+        || path_lower.ends_with(".mp3")
+        || path_lower.ends_with(".m4a")
+        || path_lower.ends_with(".wav")
+        || path_lower.ends_with(".flac")
+        || path_lower.ends_with(".ogg")
+        || path_lower.ends_with(".aac")
+        || path_lower.ends_with(".opus")
+}
+
+pub fn is_pinned_cover_key(resource_key: &str) -> bool {
+    resource_key.starts_with("cover:")
+        || resource_key.starts_with("rank:")
+        || resource_key.starts_with("sub-ev:")
+        || resource_key.starts_with("post-preview:")
+}
+
+pub fn deterministic_media_auth_id(
+    salt: &str,
+    source: &str,
+    resource_key: &str,
+    url: &str,
+    headers: Option<&HashMap<String, String>>,
+) -> String {
+    let mut h = Sha256::new();
+    h.update(b"PulpPark MediaAuth v1\0");
+    h.update(salt.as_bytes());
+    h.update(b"\0");
+    h.update(source.as_bytes());
+    h.update(b"\0");
+    h.update(resource_key.as_bytes());
+    h.update(b"\0");
+    h.update(url.as_bytes());
+    if let Some(map) = headers {
+        let mut pairs: Vec<(&String, &String)> = map.iter().collect();
+        pairs.sort_by(|a, b| a.0.cmp(b.0));
+        for (k, v) in pairs {
+            h.update(b"\0");
+            h.update(k.as_bytes());
+            h.update(b"=");
+            h.update(v.as_bytes());
+        }
+    }
+    let digest = hex_encode(&h.finalize());
+    format!("auth_{}", &digest[..24])
+}
+
+/// Evict expired records first; if still at or above `max_entries`, evict the oldest
+/// ~25% by `(pinned_cover, last_used_at)` so non-cover ephemeral records (like comic pages)
+/// are reclaimed before long-lived gallery/list covers. Never wipes the entire map.
+pub fn prune_media_map(
+    map: &mut HashMap<String, MediaAuthRecord>,
+    max_entries: usize,
+    now: u64,
+) {
+    if map.len() < max_entries {
+        return;
+    }
+    map.retain(|_, v| v.expires_at > now);
+    if map.len() < max_entries {
+        return;
+    }
+    let keep = (max_entries * 3 / 4).min(max_entries.saturating_sub(1));
+    let drop_n = map.len().saturating_sub(keep);
+    if drop_n == 0 {
+        return;
+    }
+    let mut order: Vec<(String, bool, u64)> = map
+        .iter()
+        .map(|(k, v)| (k.clone(), v.pinned_cover, v.last_used_at))
+        .collect();
+    order.sort_by_key(|(_, pinned, last_used)| (*pinned, *last_used));
+    for (key, _, _) in order.into_iter().take(drop_n) {
+        map.remove(&key);
+    }
+}
+
+fn prune_inline_media_entries(map: &mut HashMap<String, MediaAuthRecord>, max_inline: usize) {
+    let mut inline: Vec<(String, u64)> = map
+        .iter()
+        .filter(|(_, v)| v.inline_bytes.is_some())
+        .map(|(k, v)| (k.clone(), v.last_used_at))
+        .collect();
+    if inline.len() < max_inline {
+        return;
+    }
+    inline.sort_by_key(|(_, last_used)| *last_used);
+    let drop_n = inline.len().saturating_sub(max_inline / 2);
+    for (key, _) in inline.into_iter().take(drop_n) {
+        map.remove(&key);
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -285,6 +401,7 @@ pub struct AppState {
     pub settings_version: AtomicU64,
     pub settings: RwLock<Value>,
     pub events_tx: broadcast::Sender<Value>,
+    pub media_auth_salt: String,
     pub media_auths: Mutex<HashMap<String, MediaAuthRecord>>,
     pub media_tokens: Mutex<HashMap<String, MediaAuthRecord>>,
     pub manifest_cache: Mutex<HashMap<String, Value>>,
@@ -292,7 +409,7 @@ pub struct AppState {
     pub post_cache: Mutex<HashMap<(String, String), Value>>,
     pub playback_sessions: Mutex<HashMap<String, Arc<park_ffi::PlaybackSession>>>,
     pub video_lines_cache: Mutex<HashMap<(String, String, String), Arc<park_ffi::VideoLines>>>,
-    pub comic_chapters: Mutex<HashMap<String, Arc<park_ffi::ChapterImages>>>,
+    pub comic_chapters: Mutex<HashMap<String, (Arc<park_ffi::ChapterImages>, u64)>>,
     pub voice_nodes: Mutex<HashMap<(String, String, String), VoiceNodeMeta>>,
     pub voice_dir_children: Mutex<HashMap<(String, String, String), Vec<String>>>,
     pub icon_neg_cache: Mutex<HashMap<String, u64>>,
@@ -337,6 +454,7 @@ impl AppState {
 
         let session_id = random_hex(16);
         let csrf_token = random_hex(16);
+        let media_auth_salt = random_hex(16);
         let (events_tx, _) = broadcast::channel(256);
 
         let initial_logs = load_persisted_logs(&support_dir);
@@ -360,6 +478,7 @@ impl AppState {
             settings_version: AtomicU64::new(1),
             settings: RwLock::new(settings),
             events_tx,
+            media_auth_salt,
             media_auths: Mutex::new(HashMap::new()),
             media_tokens: Mutex::new(HashMap::new()),
             manifest_cache: Mutex::new(HashMap::new()),
@@ -480,6 +599,126 @@ impl AppState {
         hex_encode(&h.finalize())
     }
 
+    pub fn insert_media_token(&self, token: String, rec: MediaAuthRecord) {
+        if let Ok(mut tmap) = self.media_tokens.lock() {
+            let now = now_ms();
+            if !tmap.contains_key(&token) {
+                prune_media_map(&mut tmap, MEDIA_TOKEN_MAX_ENTRIES, now);
+            }
+            tmap.insert(token, rec);
+        }
+    }
+
+    pub fn touch_and_get_media_auth(&self, auth_id: &str) -> Option<MediaAuthRecord> {
+        let now = now_ms();
+        let mut map = self.media_auths.lock().ok()?;
+        let rec = map.get_mut(auth_id)?;
+        let ttl = if rec.pinned_cover {
+            MEDIA_COVER_TTL_MS
+        } else {
+            MEDIA_EPHEMERAL_TTL_MS
+        };
+        rec.last_used_at = now;
+        rec.expires_at = rec.expires_at.max(now + ttl);
+        Some(rec.clone())
+    }
+
+    pub fn touch_and_get_media_record(&self, token: &str) -> Option<MediaAuthRecord> {
+        let now = now_ms();
+        if let Ok(mut tmap) = self.media_tokens.lock() {
+            if let Some(rec) = tmap.get_mut(token) {
+                let ttl = if rec.pinned_cover {
+                    MEDIA_COVER_TTL_MS
+                } else {
+                    MEDIA_EPHEMERAL_TTL_MS
+                };
+                rec.last_used_at = now;
+                rec.expires_at = rec.expires_at.max(now + ttl);
+                return Some(rec.clone());
+            }
+        }
+        if let Ok(mut amap) = self.media_auths.lock() {
+            if let Some(rec) = amap.get_mut(token) {
+                let ttl = if rec.pinned_cover {
+                    MEDIA_COVER_TTL_MS
+                } else {
+                    MEDIA_EPHEMERAL_TTL_MS
+                };
+                rec.last_used_at = now;
+                rec.expires_at = rec.expires_at.max(now + ttl);
+                return Some(rec.clone());
+            }
+        }
+        None
+    }
+
+    /// Server-side recovery for evicted/stale cover authorizations: only resolves
+    /// server-stored cover URLs from `work_cache` or SQLite `stored_work`, never client URLs.
+    pub fn reauthorize_stored_cover(
+        &self,
+        source: &str,
+        resource_key: &str,
+    ) -> Option<MediaAuthRecord> {
+        let prefix = format!("cover:{source}:");
+        let work_id = resource_key.strip_prefix(&prefix)?;
+        if work_id.is_empty() {
+            return None;
+        }
+        let mut cover_url = self
+            .get_cached_work(source, work_id)
+            .and_then(|w| {
+                w["cover"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+            });
+        if cover_url.is_none() {
+            if let Ok(Some(raw)) = self
+                .store
+                .stored_work(source.to_string(), work_id.to_string())
+            {
+                if let Ok(val) = serde_json::from_str::<Value>(&raw) {
+                    cover_url = val["cover"]
+                        .as_str()
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string);
+                }
+            }
+        }
+        let url = cover_url?;
+        if !(url.starts_with("http://") || url.starts_with("https://")) {
+            return None;
+        }
+        let auth = self.authorize_media(source, resource_key, &url, None);
+        let auth_id = auth["authorizationId"].as_str()?;
+        self.touch_and_get_media_auth(auth_id)
+    }
+
+    pub fn put_comic_chapter(&self, handle_id: String, ch: Arc<park_ffi::ChapterImages>) {
+        if let Ok(mut map) = self.comic_chapters.lock() {
+            let now = now_ms();
+            if !map.contains_key(&handle_id) && map.len() >= COMIC_CHAPTER_MAX_ENTRIES {
+                let drop_n = (map.len() + 1).saturating_sub(COMIC_CHAPTER_MAX_ENTRIES);
+                let mut order: Vec<(String, u64)> = map
+                    .iter()
+                    .map(|(k, (_, ts))| (k.clone(), *ts))
+                    .collect();
+                order.sort_by_key(|(_, ts)| *ts);
+                for (k, _) in order.into_iter().take(drop_n.max(1)) {
+                    map.remove(&k);
+                }
+            }
+            map.insert(handle_id, (ch, now));
+        }
+    }
+
+    pub fn get_comic_chapter(&self, handle_id: &str) -> Option<Arc<park_ffi::ChapterImages>> {
+        let mut map = self.comic_chapters.lock().ok()?;
+        let entry = map.get_mut(handle_id)?;
+        entry.1 = now_ms();
+        Some(entry.0.clone())
+    }
+
     pub fn authorize_media(
         &self,
         source: &str,
@@ -487,45 +726,73 @@ impl AppState {
         url: &str,
         headers: Option<HashMap<String, String>>,
     ) -> Value {
-        let auth_id = format!("auth_{}", random_hex(12));
-        let expires_at = now_ms() + 3600_000;
-        let rec = MediaAuthRecord {
-            source: source.to_string(),
-            url: url.to_string(),
-            resource_key: resource_key.to_string(),
-            expires_at,
-            headers,
-            local_url: None,
-            comic_page: None,
-            chunk_resource: None,
-            inline_bytes: None,
-            issued_token: None,
+        let is_stream = is_stream_media_url(url, headers.as_ref());
+        let pinned_cover = !is_stream && is_pinned_cover_key(resource_key);
+        let now = now_ms();
+        let ttl = if is_stream {
+            MEDIA_EPHEMERAL_TTL_MS
+        } else {
+            MEDIA_COVER_TTL_MS
         };
+        let expires_at = now + ttl;
+        let auth_id = deterministic_media_auth_id(
+            &self.media_auth_salt,
+            source,
+            resource_key,
+            url,
+            headers.as_ref(),
+        );
         if let Ok(mut map) = self.media_auths.lock() {
-            if map.len() > 8192 {
-                let now = now_ms();
-                map.retain(|_, v| v.expires_at > now);
-                if map.len() > 8192 {
-                    map.clear();
-                }
+            if let Some(existing) = map.get_mut(&auth_id) {
+                existing.last_used_at = now;
+                existing.expires_at = existing.expires_at.max(expires_at);
+                existing.pinned_cover = existing.pinned_cover || pinned_cover;
+            } else {
+                prune_media_map(&mut map, MEDIA_AUTH_MAX_ENTRIES, now);
+                let rec = MediaAuthRecord {
+                    source: source.to_string(),
+                    url: url.to_string(),
+                    resource_key: resource_key.to_string(),
+                    expires_at,
+                    last_used_at: now,
+                    pinned_cover,
+                    headers,
+                    local_url: None,
+                    comic_page: None,
+                    chunk_resource: None,
+                    inline_bytes: None,
+                    issued_token: None,
+                };
+                map.insert(auth_id.clone(), rec);
             }
-            map.insert(auth_id.clone(), rec);
         }
-        json!({
-            "source": source,
-            "resourceKey": resource_key,
-            "authorizationId": auth_id,
-        })
+        if is_stream {
+            json!({
+                "source": source,
+                "resourceKey": resource_key,
+                "authorizationId": auth_id,
+            })
+        } else {
+            json!({
+                "source": source,
+                "resourceKey": resource_key,
+                "authorizationId": auth_id,
+                "directUrl": format!("/api/v1/media/direct/{}", auth_id),
+            })
+        }
     }
 
     pub fn authorize_direct_media(&self, source: &str, resource_key: &str, local_url: &str) -> Value {
         let auth_id = format!("dir_{}", random_hex(12));
-        let expires_at = now_ms() + 3600_000;
+        let now = now_ms();
+        let expires_at = now + MEDIA_EPHEMERAL_TTL_MS;
         let rec = MediaAuthRecord {
             source: source.to_string(),
             url: local_url.to_string(),
             resource_key: resource_key.to_string(),
             expires_at,
+            last_used_at: now,
+            pinned_cover: false,
             headers: None,
             local_url: Some(local_url.to_string()),
             comic_page: None,
@@ -534,11 +801,10 @@ impl AppState {
             issued_token: Some(auth_id.clone()),
         };
         if let Ok(mut map) = self.media_auths.lock() {
+            prune_media_map(&mut map, MEDIA_AUTH_MAX_ENTRIES, now);
             map.insert(auth_id.clone(), rec.clone());
         }
-        if let Ok(mut tmap) = self.media_tokens.lock() {
-            tmap.insert(auth_id.clone(), rec);
-        }
+        self.insert_media_token(auth_id.clone(), rec);
         json!({
             "source": source,
             "resourceKey": resource_key,
@@ -555,12 +821,15 @@ impl AppState {
         page_index: i32,
     ) -> Value {
         let auth_id = format!("pg_{}", random_hex(12));
-        let expires_at = now_ms() + 3600_000;
+        let now = now_ms();
+        let expires_at = now + MEDIA_EPHEMERAL_TTL_MS;
         let rec = MediaAuthRecord {
             source: source.to_string(),
             url: String::new(),
             resource_key: resource_key.to_string(),
             expires_at,
+            last_used_at: now,
+            pinned_cover: false,
             headers: None,
             local_url: None,
             comic_page: Some((chapter_handle.to_string(), page_index)),
@@ -569,11 +838,10 @@ impl AppState {
             issued_token: Some(auth_id.clone()),
         };
         if let Ok(mut map) = self.media_auths.lock() {
+            prune_media_map(&mut map, MEDIA_AUTH_MAX_ENTRIES, now);
             map.insert(auth_id.clone(), rec.clone());
         }
-        if let Ok(mut tmap) = self.media_tokens.lock() {
-            tmap.insert(auth_id.clone(), rec);
-        }
+        self.insert_media_token(auth_id.clone(), rec);
         json!({
             "source": source,
             "resourceKey": resource_key,
@@ -589,12 +857,20 @@ impl AppState {
         resource: Value,
     ) -> Value {
         let auth_id = format!("chk_{}", random_hex(12));
-        let expires_at = now_ms() + 3600_000;
+        let now = now_ms();
+        let pinned_cover = is_pinned_cover_key(resource_key);
+        let expires_at = now + if pinned_cover {
+            MEDIA_COVER_TTL_MS
+        } else {
+            MEDIA_EPHEMERAL_TTL_MS
+        };
         let rec = MediaAuthRecord {
             source: source.to_string(),
             url: String::new(),
             resource_key: resource_key.to_string(),
             expires_at,
+            last_used_at: now,
+            pinned_cover,
             headers: None,
             local_url: None,
             comic_page: None,
@@ -603,18 +879,10 @@ impl AppState {
             issued_token: Some(auth_id.clone()),
         };
         if let Ok(mut map) = self.media_auths.lock() {
-            if map.len() > 8192 {
-                let now = now_ms();
-                map.retain(|_, v| v.expires_at > now);
-                if map.len() > 8192 {
-                    map.clear();
-                }
-            }
+            prune_media_map(&mut map, MEDIA_AUTH_MAX_ENTRIES, now);
             map.insert(auth_id.clone(), rec.clone());
         }
-        if let Ok(mut tmap) = self.media_tokens.lock() {
-            tmap.insert(auth_id.clone(), rec);
-        }
+        self.insert_media_token(auth_id.clone(), rec);
         json!({
             "source": source,
             "resourceKey": resource_key,
@@ -631,12 +899,15 @@ impl AppState {
         bytes: Vec<u8>,
     ) -> Value {
         let auth_id = format!("inl_{}", random_hex(12));
-        let expires_at = now_ms() + 3600_000;
+        let now = now_ms();
+        let expires_at = now + MEDIA_EPHEMERAL_TTL_MS;
         let rec = MediaAuthRecord {
             source: source.to_string(),
             url: String::new(),
             resource_key: resource_key.to_string(),
             expires_at,
+            last_used_at: now,
+            pinned_cover: false,
             headers: None,
             local_url: None,
             comic_page: None,
@@ -645,16 +916,13 @@ impl AppState {
             issued_token: Some(auth_id.clone()),
         };
         if let Ok(mut map) = self.media_auths.lock() {
-            if map.len() > 8192 {
-                let now = now_ms();
-                map.retain(|_, v| v.expires_at > now);
-                if map.len() > 8192 {
-                    map.clear();
-                }
-            }
+            prune_inline_media_entries(&mut map, MEDIA_INLINE_MAX_ENTRIES);
+            prune_media_map(&mut map, MEDIA_AUTH_MAX_ENTRIES, now);
             map.insert(auth_id.clone(), rec.clone());
         }
         if let Ok(mut tmap) = self.media_tokens.lock() {
+            prune_inline_media_entries(&mut tmap, MEDIA_INLINE_MAX_ENTRIES);
+            prune_media_map(&mut tmap, MEDIA_TOKEN_MAX_ENTRIES, now);
             tmap.insert(auth_id.clone(), rec);
         }
         json!({
@@ -1528,5 +1796,78 @@ impl IntoResponse for ApiError {
                 .insert(HeaderName::from_static("x-park-error-code"), val);
         }
         resp
+    }
+}
+
+#[cfg(test)]
+mod media_auth_tests {
+    use super::*;
+
+    fn dummy_record(key: &str, expires_at: u64, last_used_at: u64, pinned_cover: bool) -> MediaAuthRecord {
+        MediaAuthRecord {
+            source: "jm".into(),
+            url: format!("https://cdn.example/{key}.jpg"),
+            resource_key: key.into(),
+            expires_at,
+            last_used_at,
+            pinned_cover,
+            headers: None,
+            local_url: None,
+            comic_page: None,
+            chunk_resource: None,
+            inline_bytes: None,
+            issued_token: None,
+        }
+    }
+
+    #[test]
+    fn deterministic_auth_id_deduplicates_same_cover() {
+        let a = deterministic_media_auth_id("salt1", "jm", "cover:jm:100", "https://cdn.example/100.jpg", None);
+        let b = deterministic_media_auth_id("salt1", "jm", "cover:jm:100", "https://cdn.example/100.jpg", None);
+        let c = deterministic_media_auth_id("salt1", "jm", "cover:jm:101", "https://cdn.example/101.jpg", None);
+        let d = deterministic_media_auth_id("salt2", "jm", "cover:jm:100", "https://cdn.example/100.jpg", None);
+        assert_eq!(a, b);
+        assert_ne!(a, c);
+        assert_ne!(a, d);
+        assert!(a.starts_with("auth_"));
+    }
+
+    #[test]
+    fn prune_media_map_preserves_covers_under_long_comic_flood() {
+        let now = 1_000_000u64;
+        let mut map = HashMap::new();
+        // Register 40 gallery cover authorizations first (older timestamps)
+        for i in 0..40 {
+            let k = format!("cover_{i}");
+            map.insert(
+                k.clone(),
+                dummy_record(&format!("cover:jm:{i}"), now + MEDIA_COVER_TTL_MS, now + i, true),
+            );
+        }
+        // Flood with 200 ephemeral comic-page authorizations exceeding max_entries=100
+        for i in 0..200 {
+            let k = format!("pg_{i}");
+            map.insert(
+                k.clone(),
+                dummy_record(&format!("page:jm:999:ch1:{i}"), now + MEDIA_EPHEMERAL_TTL_MS, now + 1000 + i, false),
+            );
+            prune_media_map(&mut map, 100, now + 2000);
+        }
+        // Every single gallery cover must survive (no nuclear clear, covers pinned ahead of pages)
+        for i in 0..40 {
+            assert!(map.contains_key(&format!("cover_{i}")), "cover_{i} was evicted");
+        }
+        assert!(map.len() <= 100);
+    }
+
+    #[test]
+    fn stream_media_detection_distinguishes_images_and_videos() {
+        assert!(!is_stream_media_url("https://cdn.example/cover.jpg", None));
+        assert!(!is_stream_media_url("https://cdn.example/thumb.webp?v=1", None));
+        assert!(is_stream_media_url("https://cdn.example/video.mp4?sig=abc", None));
+        assert!(is_stream_media_url("https://cdn.example/index.m3u8", None));
+        let mut h = HashMap::new();
+        h.insert("x-hp-stream".into(), "1".into());
+        assert!(is_stream_media_url("https://cdn.example/media/12345", Some(&h)));
     }
 }

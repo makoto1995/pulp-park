@@ -590,15 +590,45 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let running = false;
     let pending = false;
+    let pendingFull = false;
     const openedAt = Date.now();
-    const refresh = async () => {
+    const buildProgressMap = (history: Awaited<ReturnType<typeof api.history>>['items']) => {
+      const map: Record<string, { position: number; duration?: number; page?: number; pageCount?: number; updatedAt: number }> = {};
+      for (const item of history) {
+        const entry = {
+          position: item.position ?? 0,
+          duration: item.duration ?? undefined,
+          page: item.page ?? undefined,
+          pageCount: item.pageCount ?? undefined,
+          updatedAt: Date.parse(item.updatedAt ?? '') || 0,
+        };
+        const workKey = workIdentityKey({ source: item.source, id: item.workId });
+        if (item.chapterId) {
+          map[chapterIdentityKey({ source: item.source, workId: item.workId, chapterId: item.chapterId })] = entry;
+        }
+        const prevWork = map[workKey];
+        if (!prevWork || entry.updatedAt >= prevWork.updatedAt) {
+          map[workKey] = entry;
+        }
+      }
+      return map;
+    };
+    const refresh = async (progressOnly = false) => {
       if (running) {
         pending = true;
+        if (!progressOnly) pendingFull = true;
         return;
       }
       running = true;
       const id = ++generation;
       try {
+        if (progressOnly) {
+          const history = await allPages(api.history);
+          if (!live || id !== generation) return;
+          sharedStateStore.setState({ progress: buildProgressMap(history) }, false);
+          setSyncError('');
+          return;
+        }
         const [library, history, downloads, settings] = await Promise.all([
           allPages(api.library),
           allPages(api.history),
@@ -619,27 +649,7 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
                 return [key, { key, status: item.status, updatedAt: Date.parse(item.updatedAt ?? '') || 0 }];
               }),
             ),
-            progress: (() => {
-              const map: Record<string, { position: number; duration?: number; page?: number; pageCount?: number; updatedAt: number }> = {};
-              for (const item of history) {
-                const entry = {
-                  position: item.position ?? 0,
-                  duration: item.duration ?? undefined,
-                  page: item.page ?? undefined,
-                  pageCount: item.pageCount ?? undefined,
-                  updatedAt: Date.parse(item.updatedAt ?? '') || 0,
-                };
-                const workKey = workIdentityKey({ source: item.source, id: item.workId });
-                if (item.chapterId) {
-                  map[chapterIdentityKey({ source: item.source, workId: item.workId, chapterId: item.chapterId })] = entry;
-                }
-                const prevWork = map[workKey];
-                if (!prevWork || entry.updatedAt >= prevWork.updatedAt) {
-                  map[workKey] = entry;
-                }
-              }
-              return map;
-            })(),
+            progress: buildProgressMap(history),
             incognito: settings.settings.incognito === true,
             notificationsEnabled: settings.settings.notificationsEnabled === true,
             blockedWords: Array.isArray(settings.settings.blockedWords)
@@ -655,8 +665,10 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
       } finally {
         running = false;
         if (pending && live) {
+          const nextFull = pendingFull;
           pending = false;
-          schedule();
+          pendingFull = false;
+          schedule(nextFull ? undefined : { eventType: 'chapter.progressed' });
         }
       }
     };
@@ -675,19 +687,21 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
       changedTypes.add(evtType);
       generation++;
       if (timer) clearTimeout(timer);
+      const onlyProgress = changedTypes.size === 1 && changedTypes.has('chapter.progressed');
       timer = setTimeout(() => {
         const eventTypes = [...changedTypes];
+        const progressOnly = eventTypes.length === 1 && eventTypes[0] === 'chapter.progressed';
         changedTypes.clear();
         window.dispatchEvent(new CustomEvent('hp:server-update', { detail: { eventTypes } }));
-        void refresh();
-      }, 140);
+        void refresh(progressOnly);
+      }, onlyProgress ? 1200 : 140);
     };
 
     const invalidateBrowse = () => clearBrowseSessions();
     window.addEventListener('hp:invalidate', invalidateBrowse);
 
     const committed = (event: Event) => {
-      const detail = (event as CustomEvent<{ path?: string; keys?: unknown }>).detail;
+      const detail = (event as CustomEvent<{ path?: string; keys?: unknown; eventTypes?: unknown }>).detail;
       const visualSettings = ['theme', 'seedColor', 'language', 'desktopScale'];
       if (
         detail?.path === '/api/v1/settings' &&
@@ -695,6 +709,14 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
         detail.keys.length > 0 &&
         detail.keys.every((key) => typeof key === 'string' && visualSettings.includes(key))
       ) {
+        return;
+      }
+      if (
+        Array.isArray(detail?.eventTypes) &&
+        detail.eventTypes.length === 1 &&
+        detail.eventTypes[0] === 'chapter.progressed'
+      ) {
+        schedule({ eventType: 'chapter.progressed' });
         return;
       }
       schedule();

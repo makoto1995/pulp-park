@@ -23,14 +23,24 @@ export function SubscriptionsPage({ navigate }: { navigate: (href: string, repla
 }
 
 function SubscriptionList({ navigate }: { navigate: (href: string) => void }) {
-  const version = useServerVersion();
+  const version = useServerVersion([
+    'subscription.updated',
+    'subscription.contentSeen',
+    'library.updated',
+    'collection.changed',
+    'plugin.installed',
+    'account.updated',
+    'backup.restored',
+    'sync.required',
+  ]);
+  const historyVersion = useServerVersion(['chapter.progressed', 'work.updated', 'account.updated']);
   const sourceNames = useContext(SourceNames);
   const state = useAsync(() => api.subscriptions({ limit: 200 }), [version], undefined, { cacheKey: 'subscriptions' });
   const sourceState = useAsync(() => allPages(api.sources), [version], undefined, { cacheKey: 'source-catalog' });
   const libraryUpdates = useAsync((signal) => api.libraryUpdates({ limit: 100 }, signal), [version], undefined, { cacheKey: 'library-updates' });
   const recentHistory = useAsync(
     () => api.history({ limit: 12, uniqueWorks: true }),
-    [version],
+    [historyVersion],
     undefined,
     { cacheKey: 'feed-continue-history' },
   );

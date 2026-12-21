@@ -464,20 +464,31 @@ async fn get_history(
     let st = state.clone();
     let (items, next_cursor) =
         tokio::task::spawn_blocking(move || -> Result<(Vec<Value>, Option<String>), ApiError> {
-            let rows = st.store.work_card_history()?;
-            let mut out = Vec::new();
-            for row in rows {
+            let rows: Vec<_> = st
+                .store
+                .work_card_history()?
+                .into_iter()
+                .filter(|row| {
+                    let h = &row.history;
+                    if let Some(ref fs) = filter_source {
+                        if &h.source != fs {
+                            return false;
+                        }
+                    }
+                    if let Some(ref fw) = filter_work {
+                        if &h.work != fw {
+                            return false;
+                        }
+                    }
+                    true
+                })
+                .collect();
+            let total = rows.len();
+            let start = offset.min(total);
+            let end = (offset + limit).min(total);
+            let mut slice = Vec::with_capacity(end.saturating_sub(start));
+            for row in rows.into_iter().skip(start).take(end.saturating_sub(start)) {
                 let h = &row.history;
-                if let Some(ref fs) = filter_source {
-                    if &h.source != fs {
-                        continue;
-                    }
-                }
-                if let Some(ref fw) = filter_work {
-                    if &h.work != fw {
-                        continue;
-                    }
-                }
                 let stored: Value = st
                     .store
                     .stored_work(h.source.clone(), h.work.clone())
@@ -513,14 +524,10 @@ async fn get_history(
                         None,
                     );
                 }
-                out.push(item);
+                slice.push(item);
             }
-            let total = out.len();
-            let slice: Vec<Value> = out
-                .drain(offset.min(total)..(offset + limit).min(total))
-                .collect();
-            let next = if offset + slice.len() < total {
-                Some((offset + slice.len()).to_string())
+            let next = if end < total {
+                Some(end.to_string())
             } else {
                 None
             };

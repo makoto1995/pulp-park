@@ -628,7 +628,11 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
         /* Accepted by server. */
       }
     }
-    window.dispatchEvent(new CustomEvent('hp:committed', { detail: { path, keys } }));
+    const eventTypes =
+      init.method === 'PATCH' && path.startsWith('/api/v1/history/')
+        ? ['chapter.progressed']
+        : undefined;
+    window.dispatchEvent(new CustomEvent('hp:committed', { detail: { path, keys, eventTypes } }));
   }
   return body as T;
 }
