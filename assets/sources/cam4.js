@@ -64,11 +64,40 @@ Park.register({
     "未知直播列表": "قائمة بث غير معروفة"
   }
 },
-  key: 'cam4', name: 'CAM4', version: '0.0.10', minAppVersion: '0.13.6', type: 'video', category: 'live', language: 'en',
+  key: 'cam4', name: 'CAM4', version: '0.0.11', minAppVersion: '0.13.6', type: 'video', category: 'live', language: 'en',
   chat: {domains: ['identitytoolkit.googleapis.com', 'cam4.firebaseio.com', ...Array.from({length: 10}, (_, i) => 'cam4-' + (i + 1) + '.firebaseio.com')]},
   color: '#ff5a5f', description: '公开直播间', homepage: 'https://www.cam4.com/',
   domains: ['cam4.com'], network: {mode: 'auto', origin: 'https://www.cam4.com', vpnHint: true},
   media: {mode: 'native', scope: 'session', origin: 'https://www.cam4.com'},
+  account: {
+    type: 'cookies', title: '登录', hint: '登录后可使用原站账号功能',
+    loginUrl: 'https://www.cam4.com/', cookieUrl: 'https://www.cam4.com', fields: [],
+    async login(values) {
+      await this.cookies.set('https://www.cam4.com', values || {});
+      const st = await this.account.status.call(this);
+      if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+      return { name: st.name };
+    },
+    async logout() {
+      await this.cookies.clear('https://www.cam4.com');
+      this.store.set('account', null);
+    },
+    async status() {
+      const cookies = await this.cookies.get('https://www.cam4.com');
+      const hasAuth = Object.keys(cookies || {}).some((k) => /^(?:cam4_user|username|auth|token|remember|JSESSIONID)/i.test(k) && cookies[k]);
+      const strong = Boolean(cookies && (cookies.username || cookies.cam4_user || cookies.remember));
+      if (!hasAuth) {
+        this.store.set('account', null);
+        return { loggedIn: false, configured: false, name: '' };
+      }
+      const name = String(cookies.username || this.store.get('account')?.name || '');
+      if (strong || this.store.get('account')) {
+        this.store.set('account', { name });
+        return { loggedIn: true, configured: true, name };
+      }
+      return { loggedIn: false, configured: false, name: '' };
+    },
+  },
   imageHeaders: {Referer: 'https://www.cam4.com/'}, idPattern: '^[A-Za-z0-9_]{1,80}$',
   defaultFeed: 'popular', feeds: [{key: 'popular', label: '热门', options: [{key: 'gender', label: '分类', default: 'female', dynamic: true, values: []}]}],
   async filterOptions(req) {

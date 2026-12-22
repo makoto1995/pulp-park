@@ -102,7 +102,7 @@ Park.register({
   "key": "soop_shortvideo",
   "name": "SOOP 短视频",
   "description": "韩国性感舞蹈与比基尼短视频，按原站标签筛选",
-  version: '0.0.8', minAppVersion: '0.13.6',
+  version: '0.0.9', minAppVersion: '0.13.6',
   "type": "video",
   "category": "shortvideo",
   "FILE_TYPE": "CATCH"
@@ -112,6 +112,35 @@ Park.register({
   network: {mode: 'auto', origin: 'https://vod.sooplive.co.kr', vpnHint: true},
   imageHeaders: {Referer: 'https://vod.sooplive.co.kr/'},
   media: {mode: 'native', scope: 'session', origin: 'https://vod.sooplive.co.kr'},
+  account: {
+    type: 'cookies', title: '登录', hint: '登录后可使用原站账号功能',
+    loginUrl: 'https://login.sooplive.co.kr/afreeca/login.php', cookieUrl: 'https://vod.sooplive.co.kr', fields: [],
+    async login(values) {
+      await this.cookies.set('https://vod.sooplive.co.kr', values || {});
+      await this.cookies.set('https://www.sooplive.com', values || {});
+      const st = await this.account.status.call(this);
+      if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+      return { name: st.name };
+    },
+    async logout() {
+      await this.cookies.clear('https://vod.sooplive.co.kr');
+      await this.cookies.clear('https://www.sooplive.com');
+      this.store.set('account', null);
+    },
+    async status() {
+      const c1 = await this.cookies.get('https://vod.sooplive.co.kr');
+      const c2 = await this.cookies.get('https://www.sooplive.com');
+      const merged = { ...(c2 || {}), ...(c1 || {}) };
+      const hasAuth = Boolean(merged.AuthTicket || merged.PdboxTicket || merged.UserInfo);
+      if (!hasAuth) {
+        this.store.set('account', null);
+        return { loggedIn: false, configured: false, name: '' };
+      }
+      const name = String(merged.Au || this.store.get('account')?.name || '');
+      this.store.set('account', { name });
+      return { loggedIn: true, configured: true, name };
+    },
+  },
   idPattern: '^[1-9]\\d{0,11}$',
   defaultFeed: 'sexyDance',
   feeds: [{key: 'sexyDance', label: '性感舞蹈'}, {key: 'bikini', label: '比基尼'}, {key: 'lingerie', label: '内衣'}],

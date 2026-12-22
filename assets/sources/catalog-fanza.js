@@ -8,10 +8,34 @@ Park.register({
     ru: {"已购买": "Куплено", "分类累计排序（非周期榜）": "Накопительный рейтинг по жанру (без периода)", "月度女优榜": "Ежемесячный рейтинг актрис", "累计人气": "Популярность за всё время", "累计销量": "Продажи за всё время", "评价排序": "По оценкам"},
     ar: {"已购买": "تم الشراء", "分类累计排序（非周期榜）": "ترتيب تراكمي حسب النوع (غير دوري)", "月度女优榜": "ترتيب الممثلات الشهري", "累计人气": "الشعبية الإجمالية", "累计销量": "المبيعات الإجمالية", "评价排序": "حسب التقييم"},
   },
-  key: 'catalog-fanza', name: 'FANZA', version: '0.0.12', minAppVersion: '0.11.0',
+  key: 'catalog-fanza', name: 'FANZA', version: '0.0.13', minAppVersion: '0.11.0',
   type: 'video', category: 'jav', metadataOnly: true,
   description: '排行榜与作品资料', homepage: 'https://video.dmm.co.jp/',
   domains: ['dmm.co.jp'], network: { vpnHint: true },
+  account: {
+    type: 'cookies', title: '登录', hint: '登录后可使用原站账号功能',
+    loginUrl: 'https://accounts.dmm.co.jp/service/login/password', cookieUrl: 'https://video.dmm.co.jp', fields: [],
+    async login(values) {
+      await this.cookies.set('https://video.dmm.co.jp', values || {});
+      const st = await this.account.status.call(this);
+      if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+      return { name: st.name };
+    },
+    async logout() {
+      await this.cookies.clear('https://video.dmm.co.jp');
+      await this.cookies.clear('https://accounts.dmm.co.jp');
+      this.store.set('account', null);
+    },
+    async status() {
+      const cookies = await this.cookies.get('https://video.dmm.co.jp');
+      const hasAuth = Boolean(cookies && (cookies.login_session_id || cookies.login_secure_id || cookies.INT_SESID));
+      if (!hasAuth) {
+        this.store.set('account', null);
+        return { loggedIn: false, configured: false, name: '' };
+      }
+      return { loggedIn: true, configured: true, name: String(this.store.get('account')?.name || '') };
+    },
+  },
   defaultFeed: 'AV',
   feeds: ['AV', 'AMATEUR', 'ANIME'].map(floor => ({key: floor,
     label: {AV: 'JAV', AMATEUR: '素人', ANIME: '里番'}[floor],

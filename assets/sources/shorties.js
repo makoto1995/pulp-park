@@ -9,13 +9,48 @@ Park.register({
     "ru": {"竖屏短视频推荐，上下滑动连续播放": "Рекомендации вертикальных видео с непрерывным просмотром свайпами", "请刷新短视频列表": "Обновите ленту коротких видео"},
     "ar": {"竖屏短视频推荐，上下滑动连续播放": "اقتراحات مقاطع عمودية مع تشغيل متواصل بالسحب لأعلى وأسفل", "请刷新短视频列表": "حدّث قائمة المقاطع القصيرة"},
   },
-  key: 'shorties', name: 'Pornhub Shorties', version: '0.0.10', minAppVersion: '0.13.6', type: 'video', category: 'shortvideo',
+  key: 'shorties', name: 'Pornhub Shorties', version: '0.0.11', minAppVersion: '0.13.6', type: 'video', category: 'shortvideo',
   color: '#FF9900', description: '竖屏短视频推荐，上下滑动连续播放', language: 'en',
   homepage: 'https://www.pornhub.com/shorties', domains: ['pornhub.com'],
   network: {mode: 'auto', origin: 'https://www.pornhub.com', vpnHint: true},
   // CDN 按 Accept 返回 AVIF；显式请求已在 Android 解码验证的 JPEG。
   imageHeaders: {Referer: 'https://www.pornhub.com/', Accept: 'image/jpeg'},
   media: {mode: 'native', scope: 'session', origin: 'https://www.pornhub.com'},
+  account: {
+    type: 'cookies', title: '登录', hint: '登录后可使用原站账号功能',
+    loginUrl: 'https://www.pornhub.com/login', cookieUrl: 'https://www.pornhub.com', fields: [],
+    async login(values) {
+      await this.cookies.set(this.BASE, values || {});
+      const st = await this.account.status.call(this);
+      if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+      return { name: st.name };
+    },
+    async logout() {
+      await this.cookies.clear(this.BASE);
+      this.store.set('account', null);
+    },
+    async status() {
+      const cookies = await this.cookies.get(this.BASE);
+      const strong = Boolean(cookies && cookies.il);
+      if (!strong && !this.store.get('account')) {
+        return { loggedIn: false, configured: false, name: '' };
+      }
+      try {
+        const res = await this.http.get(this.BASE + '/user/manage');
+        if (res.ok && /\/user\/logout|Log Out|Sign Out/i.test(res.body || '')) {
+          const m = /data-username=["']([^"']{1,64})["']/i.exec(res.body || '');
+          const name = m ? m[1].trim() : String(this.store.get('account')?.name || '');
+          this.store.set('account', { name });
+          return { loggedIn: true, configured: true, name };
+        }
+        if (!strong && /\/login\b/i.test(res.url || '')) {
+          this.store.set('account', null);
+          return { loggedIn: false, configured: false, name: '' };
+        }
+      } catch (_) {}
+      return { loggedIn: strong, configured: strong, name: String(this.store.get('account')?.name || '') };
+    },
+  },
   linkPatterns: ['pornhub\\.com/shorties/([a-z0-9]{5,64})(?:[/?#]|$)'],
   idPattern: '^[a-z0-9]{5,64}$', defaultFeed: 'recommend', feeds: [{key: 'recommend', label: '推荐'}],
   settings: [{key: 'quality', type: 'select', label: '默认清晰度', default: '720', options: [

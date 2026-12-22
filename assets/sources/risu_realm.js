@@ -217,7 +217,7 @@
     },
     key: 'risu_realm',
     name: 'RisuRealm',
-    version: '0.0.6',
+    version: '0.0.7',
     minAppVersion: '0.14.0',
     type: 'tavern',
     category: 'tavern',
@@ -226,6 +226,30 @@
     domains: ['risuai.net'],
     imageNetwork: {mode: 'browser', origin: SITE, domains: [CDN]},
     network: {mode: 'auto', origin: SITE, vpnHint: true},
+    account: {
+      type: 'cookies', title: '登录', hint: '登录后可使用原站账号功能',
+      loginUrl: SITE + '/account', cookieUrl: SITE,
+      loginDomains: ['account.sionyw.com'], fields: [],
+      async login(values) {
+        await this.cookies.set(SITE, values || {});
+        const st = await this.account.status.call(this);
+        if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+        return { name: st.name };
+      },
+      async logout() {
+        await this.cookies.clear(SITE);
+        this.store.set('account', null);
+      },
+      async status() {
+        const cookies = await this.cookies.get(SITE);
+        const hasAuth = Object.keys(cookies || {}).some((k) => /session|auth|token|user|risu/i.test(k) && cookies[k]);
+        if (!hasAuth) {
+          this.store.set('account', null);
+          return { loggedIn: false, configured: false, name: '' };
+        }
+        return { loggedIn: true, configured: true, name: String(this.store.get('account')?.name || '') };
+      },
+    },
     linkPatterns: ['realm\\.risuai\\.net/character/([A-Fa-f0-9-]{16,100})'],
     idPattern: '^(?:(?:character|lorebook):)?[A-Fa-f0-9-]{16,100}$',
     description: '匿名角色卡与世界书',

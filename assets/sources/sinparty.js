@@ -71,10 +71,37 @@ Park.register({
     "未知直播列表": "قائمة بث غير معروفة"
   }
 },
-  key: 'sinparty', name: 'SinParty', version: '0.0.7', minAppVersion: '0.13.6', type: 'video', category: 'live', language: 'en',
+  key: 'sinparty', name: 'SinParty', version: '0.0.8', minAppVersion: '0.13.6', type: 'video', category: 'live', language: 'en',
   color: '#e83e8c', description: '自营公开直播间', homepage: 'https://sinparty.com/', domains: ['sinparty.com'],
   network: {mode: 'native', origin: 'https://sinparty.com', vpnHint: true},
   media: {mode: 'native', scope: 'session', origin: 'https://sinparty.com'},
+  account: {
+    type: 'cookies', title: '登录', hint: '登录后可使用原站账号功能',
+    loginUrl: 'https://sinparty.com/', cookieUrl: 'https://sinparty.com', fields: [],
+    async login(values) {
+      const data = values && typeof values === 'object' ? { ...values } : {};
+      const tok = String(data.token || data.access_token || data.auth_token || '').trim();
+      delete data.token; delete data.access_token; delete data.auth_token;
+      if (Object.keys(data).length) await this.cookies.set('https://sinparty.com', data);
+      if (tok) this.store.set('account', { name: '', token: tok });
+      const st = await this.account.status.call(this);
+      if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+      return { name: st.name };
+    },
+    async logout() {
+      await this.cookies.clear('https://sinparty.com');
+      this.store.set('account', null);
+    },
+    async status() {
+      const saved = this.store.get('account');
+      const cookies = await this.cookies.get('https://sinparty.com');
+      const hasCookie = Object.keys(cookies || {}).some((k) => /auth|token|user|member|remember/i.test(k) && cookies[k]);
+      if (!saved?.token && !hasCookie) {
+        return { loggedIn: false, configured: false, name: '' };
+      }
+      return { loggedIn: true, configured: true, name: String(saved?.name || '') };
+    },
+  },
   imageHeaders: {Referer: 'https://sinparty.com/'}, idPattern: '^user[0-9a-f]{8,64}$', defaultFeed: 'popular', feeds: [{key: 'popular', label: '热门'}],
   item(x) { if (!x?.creator_user_hash || !x?.model_hash || !x?.slug || (x.live_status !== true && x.isLive !== true) || x.type !== 'public') return null; const cover = String(x.thumbnail_url || ''); if (!cover) return null; return {id: String(x.creator_user_hash), title: String(x.title || x.slug), cover, coverAspect: 16/9, subtitle: String(x.country || ''), viewers: Number(x.viewers) || 0, url: 'https://sinparty.com' + String(x.live_url || '/' + x.slug), mediaKind: 'video', chapters: null}; },
   async api(path, options = {}) { const r = await this.http.get('https://api.sinparty.com/v2/web/live-cams/web-rtc' + path, {...options, timeout: 30000}); if (!r.ok) throw Park.error('HTTP', '直播请求失败', {status: r.status}); try { return r.json()?.data; } catch (_) { throw Park.error('PARSE', '直播数据无效'); } },

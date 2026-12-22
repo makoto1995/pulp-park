@@ -15,7 +15,7 @@ Park.register({
   },
   key: 'huangguo',
   name: '黄果短剧',
-  version: '0.0.17', minAppVersion: '0.13.6',
+  version: '0.0.18', minAppVersion: '0.13.6',
   type: 'video',
   category: 'aiDrama',
   color: '#F2AD24',
@@ -35,6 +35,33 @@ Park.register({
     'new2.hfdqcn.cn': ['new.hfdqcn.cn', 'image.hfdqcn.cn'],
   },
   network: { mode: 'native' },
+  account: {
+    type: 'cookies', title: '登录', hint: '登录后可使用原站账号功能',
+    loginUrl: 'https://huangguoai.com/', cookieUrl: 'https://huangguoai.com', fields: [],
+    async login(values) {
+      const data = values && typeof values === 'object' ? { ...values } : {};
+      const tok = String(data.token || data.auth_token || data.hg_token || '').trim();
+      delete data.token; delete data.auth_token; delete data.hg_token;
+      if (Object.keys(data).length) await this.cookies.set('https://huangguoai.com', data);
+      if (tok) this.store.set('account', { name: '', token: tok });
+      const st = await this.account.status.call(this);
+      if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+      return { name: st.name };
+    },
+    async logout() {
+      await this.cookies.clear('https://huangguoai.com');
+      this.store.set('account', null);
+    },
+    async status() {
+      const saved = this.store.get('account');
+      const cookies = await this.cookies.get('https://huangguoai.com');
+      const hasCookie = Object.keys(cookies || {}).some((k) => /token|auth|session|user|uid|member|hg_/i.test(k) && cookies[k]);
+      if (!saved?.token && !hasCookie) {
+        return { loggedIn: false, configured: false, name: '' };
+      }
+      return { loggedIn: true, configured: true, name: String(saved?.name || '') };
+    },
+  },
   media: {mode: 'native', scope: 'session', origin: 'https://huangguoai.com',
     requestHeaders: {'x-cdn-auth': {scope: 'playback-origin'}, 'x-cdn-app': {scope: 'playback-origin'}}},
   defaultFeed: 'recommend',

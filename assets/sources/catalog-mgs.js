@@ -8,7 +8,7 @@ Park.register({
     ru: {"频道": "Канал"},
     ar: {"频道": "القناة"},
   },
-  key: 'catalog-mgs', name: 'MGStage', version: '0.0.9', minAppVersion: '0.11.0',
+  key: 'catalog-mgs', name: 'MGStage', version: '0.0.10', minAppVersion: '0.11.0',
   type: 'video', category: 'jav', metadataOnly: true,
   description: '排行榜与作品资料', homepage: 'https://www.mgstage.com/',
   domains: ['mgstage.com'],
@@ -16,6 +16,38 @@ Park.register({
     confirmation: { selector: '#entry_column:has(#AC), body#entry:has(a[href="javascript:goSite();"])',
       readySelector: '#center_column, .detail_data, #header_nav', requiredCookies: ['adc'],
       auto: { clickSelector: '#entry_column #AC, body#entry a[href="javascript:goSite();"]' }, message: '站点年龄确认未自动完成，请重试' },
+  },
+  account: {
+    type: 'cookies', title: '登录', hint: '登录后可使用原站账号功能',
+    loginUrl: 'https://www.mgstage.com/login/login.php',
+    cookieUrl: 'https://www.mgstage.com', fields: [],
+    async login(values) {
+      if (values && typeof values === 'object' && Object.keys(values).length) {
+        await this.cookies.set('https://www.mgstage.com', values);
+      }
+      const st = await this.account.status.call(this);
+      if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+      return { name: st.name };
+    },
+    async logout() {
+      await this.cookies.clear('https://www.mgstage.com');
+      this.store.set('account', null);
+    },
+    async status() {
+      const cookies = await this.cookies.get('https://www.mgstage.com');
+      const keys = Object.keys(cookies || {});
+      if (!keys.length) return { loggedIn: false, configured: false, name: '' };
+      try {
+        const res = await this.http.get('https://www.mgstage.com/mypage/', { mode: 'native', followRedirects: false });
+        const loc = String(res.headers?.location || res.headers?.Location || '');
+        const body = String(res.body || '');
+        const loggedIn = res.status === 200 && !/\/login\b/i.test(res.url || '') && !/\/login\b/i.test(loc) && /logout|ログアウト|マイページ/i.test(body);
+        return { loggedIn, configured: loggedIn, name: '' };
+      } catch (_) {
+        const loggedIn = keys.some((k) => /^(?:MGS_UID|login_id|member_id|uid)$/i.test(k) && cookies[k]);
+        return { loggedIn, configured: loggedIn, name: '' };
+      }
+    },
   },
   defaultFeed: 'catalog',
   feeds: [{key: 'catalog', label: '全部', options: [

@@ -9,13 +9,45 @@ Park.register({
     "ru": {"竖屏短视频推荐，支持连续播放和搜索": "Рекомендации вертикальных видео с непрерывным просмотром и поиском"},
     "ar": {"竖屏短视频推荐，支持连续播放和搜索": "اقتراحات مقاطع عمودية تدعم التشغيل المتواصل والبحث"},
   },
-  key: 'tikporn', name: 'Tik.porn', version: '0.0.11', minAppVersion: '0.13.6', type: 'video', category: 'shortvideo',
+  key: 'tikporn', name: 'Tik.porn', version: '0.0.12', minAppVersion: '0.13.6', type: 'video', category: 'shortvideo',
   color: '#FF427B', description: '竖屏短视频推荐，支持连续播放和搜索', language: 'en',
   homepage: 'https://tik.porn/', domains: ['tik.porn'],
   network: {mode: 'browser', origin: 'https://tik.porn', vpnHint: true},
   imageHeaders: {Referer: 'https://image-cdn.tik.porn/'},
   imageNetwork: {mode: 'browser', origin: 'https://image-cdn.tik.porn', domains: ['image-cdn.tik.porn']},
   media: {mode: 'native', scope: 'session', origin: 'https://tik.porn'},
+  account: {
+    type: 'cookies', title: '登录', hint: '登录后可使用原站账号功能',
+    loginUrl: 'https://tik.porn/login', cookieUrl: 'https://tik.porn', fields: [],
+    async login(values) {
+      await this.cookies.set('https://tik.porn', values || {});
+      const st = await this.account.status.call(this);
+      if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+      return { name: st.name };
+    },
+    async logout() {
+      await this.cookies.clear('https://tik.porn');
+      this.store.set('account', null);
+    },
+    async status() {
+      const cookies = await this.cookies.get('https://tik.porn');
+      const hasAuth = Object.keys(cookies || {}).some((k) => /remember|auth|user|member|token|session/i.test(k) && cookies[k]);
+      if (!hasAuth) {
+        this.store.set('account', null);
+        return { loggedIn: false, configured: false, name: '' };
+      }
+      const strong = Object.keys(cookies || {}).some((k) => /remember|auth|user|member|token/i.test(k) && cookies[k]);
+      try {
+        const res = await this.http.get('https://tik.porn/');
+        if (res.ok && /\/logout\b|Sign out|Log out/i.test(res.body || '')) {
+          const name = String(this.store.get('account')?.name || '');
+          this.store.set('account', { name });
+          return { loggedIn: true, configured: true, name };
+        }
+      } catch (_) {}
+      return { loggedIn: strong || Boolean(this.store.get('account')), configured: strong || Boolean(this.store.get('account')), name: String(this.store.get('account')?.name || '') };
+    },
+  },
   idPattern: '^[1-9]\\d{0,11}$', linkPatterns: ['tik\\.porn/video/([1-9]\\d{0,11})(?:[/?#]|$)'],
   defaultFeed: 'recommend', feeds: [{key: 'recommend', label: '推荐'}], searchHint: '搜索作品名或标签',
   BASE: 'https://tik.porn',

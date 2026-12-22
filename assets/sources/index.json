@@ -1,12 +1,26 @@
 {
   "name": "HentaiPark 官方源",
   "apiVersion": 2,
-  "retiredStoreFields": {"pica": [["credentials", "password"], ["credentials", "email"], ["name"]]},
+  "retiredStoreFields": {
+    "pica": [
+      [
+        "credentials",
+        "password"
+      ],
+      [
+        "credentials",
+        "email"
+      ],
+      [
+        "name"
+      ]
+    ]
+  },
   "sources": [
     {
       "key": "chub",
       "name": "Chub AI",
-      "version": "0.0.4",
+      "version": "0.0.5",
       "minAppVersion": "0.14.0",
       "type": "tavern",
       "category": "tavern",
@@ -16,7 +30,7 @@
     {
       "key": "character_tavern",
       "name": "Character Tavern",
-      "version": "0.0.4",
+      "version": "0.0.5",
       "minAppVersion": "0.14.0",
       "type": "tavern",
       "category": "tavern",
@@ -26,7 +40,7 @@
     {
       "key": "risu_realm",
       "name": "RisuRealm",
-      "version": "0.0.6",
+      "version": "0.0.7",
       "minAppVersion": "0.14.0",
       "type": "tavern",
       "category": "tavern",
@@ -36,7 +50,7 @@
     {
       "key": "hentaiasmr",
       "name": "Hentai ASMR",
-      "version": "0.0.5",
+      "version": "0.0.6",
       "minAppVersion": "0.13.6",
       "type": "voice",
       "category": "asmr",
@@ -56,7 +70,7 @@
     {
       "key": "literotica_audio",
       "name": "Literotica Audio",
-      "version": "0.0.4",
+      "version": "0.0.5",
       "minAppVersion": "0.13.6",
       "type": "voice",
       "category": "asmr",
@@ -66,7 +80,7 @@
     {
       "key": "jasmr",
       "name": "JASMR",
-      "version": "0.0.3",
+      "version": "0.0.4",
       "minAppVersion": "0.13.6",
       "type": "voice",
       "category": "asmr",
@@ -102,6 +116,16 @@
       "category": "asmr",
       "file": "eroasmr.js",
       "description": "真人 ASMR 视频，支持浏览和搜索"
+    },
+    {
+      "key": "asmr200",
+      "name": "ASMR Online",
+      "version": "0.0.1",
+      "minAppVersion": "0.13.6",
+      "type": "voice",
+      "category": "asmr",
+      "file": "asmr200.js",
+      "description": "同人音声与 ASMR 作品库，支持多层目录与外挂字幕"
     },
     {
       "key": "feedheiliao",
@@ -156,7 +180,7 @@
     {
       "key": "pornpics",
       "name": "PornPics",
-      "version": "0.0.12",
+      "version": "0.0.13",
       "type": "comic",
       "category": "gallery",
       "file": "pornpics.js",
@@ -186,7 +210,7 @@
     {
       "key": "danbooru",
       "name": "Danbooru",
-      "version": "0.0.9",
+      "version": "0.0.10",
       "type": "comic",
       "category": "illustration",
       "file": "danbooru.js",
@@ -196,7 +220,7 @@
     {
       "key": "yandere",
       "name": "yande.re",
-      "version": "0.0.11",
+      "version": "0.0.12",
       "type": "comic",
       "category": "illustration",
       "file": "yandere.js",
@@ -206,7 +230,7 @@
     {
       "key": "gelbooru",
       "name": "Gelbooru",
-      "version": "0.0.12",
+      "version": "0.0.13",
       "type": "comic",
       "category": "illustration",
       "file": "gelbooru.js",
@@ -216,7 +240,7 @@
     {
       "key": "e621",
       "name": "e621",
-      "version": "0.0.1",
+      "version": "0.0.2",
       "type": "comic",
       "category": "illustration",
       "file": "e621.js",
@@ -236,7 +260,7 @@
     {
       "key": "jm",
       "name": "禁漫天堂",
-      "version": "0.0.19",
+      "version": "0.0.20",
       "type": "comic",
       "category": "doujin",
       "file": "jm.js",
@@ -246,7 +270,7 @@
     {
       "key": "nhentai",
       "name": "nhentai",
-      "version": "0.0.14",
+      "version": "0.0.15",
       "type": "comic",
       "category": "doujin",
       "file": "nhentai.js",
@@ -256,7 +280,7 @@
     {
       "key": "wnacg",
       "name": "绅士漫画",
-      "version": "0.0.9",
+      "version": "0.0.10",
       "type": "comic",
       "category": "doujin",
       "file": "wnacg.js",
@@ -276,7 +300,7 @@
     {
       "key": "hanime1",
       "name": "Hanime1",
-      "version": "0.0.13",
+      "version": "0.0.14",
       "type": "video",
       "category": "anime",
       "file": "hanime1.js",
@@ -286,7 +310,7 @@
     {
       "key": "hanime",
       "name": "Hanime.tv",
-      "version": "0.0.11",
+      "version": "0.0.12",
       "type": "video",
       "category": "anime",
       "file": "hanime.js",
@@ -336,7 +360,7 @@
     {
       "key": "jable",
       "name": "JableTV",
-      "version": "0.0.10",
+      "version": "0.0.11",
       "type": "video",
       "category": "jav",
       "file": "jable.js",
@@ -346,7 +370,7 @@
     {
       "key": "av123",
       "name": "123AV",
-      "version": "0.0.15",
+      "version": "0.0.16",
       "type": "video",
       "category": "jav",
       "file": "av123.js",
@@ -366,7 +390,7 @@
     {
       "key": "pornhub",
       "name": "Pornhub",
-      "version": "0.0.14",
+      "version": "0.0.15",
       "type": "video",
       "category": "adult",
       "file": "pornhub.js",
@@ -376,7 +400,7 @@
     {
       "key": "xvideos",
       "name": "XVideos",
-      "version": "0.0.13",
+      "version": "0.0.14",
       "type": "video",
       "category": "adult",
       "file": "xvideos.js",
@@ -386,7 +410,7 @@
     {
       "key": "xhamster",
       "name": "xHamster",
-      "version": "0.0.4",
+      "version": "0.0.5",
       "type": "video",
       "category": "adult",
       "file": "xhamster.js",
@@ -396,7 +420,7 @@
     {
       "key": "porn91",
       "name": "91视频",
-      "version": "0.0.16",
+      "version": "0.0.17",
       "type": "video",
       "category": "adult",
       "file": "porn91.js",
@@ -406,7 +430,7 @@
     {
       "key": "spankbang",
       "name": "SpankBang",
-      "version": "0.0.14",
+      "version": "0.0.15",
       "type": "video",
       "category": "adult",
       "file": "spankbang.js",
@@ -416,7 +440,7 @@
     {
       "key": "eporner",
       "name": "Eporner",
-      "version": "0.0.12",
+      "version": "0.0.13",
       "type": "video",
       "category": "adult",
       "file": "eporner.js",
@@ -466,7 +490,7 @@
     {
       "key": "jiuse",
       "name": "九色",
-      "version": "0.0.1",
+      "version": "0.0.2",
       "type": "video",
       "category": "adult",
       "file": "jiuse.js",
@@ -476,7 +500,7 @@
     {
       "key": "tikporn",
       "name": "Tik.porn",
-      "version": "0.0.11",
+      "version": "0.0.12",
       "type": "video",
       "category": "shortvideo",
       "file": "tikporn.js",
@@ -496,7 +520,7 @@
     {
       "key": "soop_shortvideo",
       "name": "SOOP 短视频",
-      "version": "0.0.8",
+      "version": "0.0.9",
       "type": "video",
       "category": "shortvideo",
       "file": "soop_shortvideo.js",
@@ -506,7 +530,7 @@
     {
       "key": "shorties",
       "name": "Pornhub Shorties",
-      "version": "0.0.10",
+      "version": "0.0.11",
       "type": "video",
       "category": "shortvideo",
       "file": "shorties.js",
@@ -516,7 +540,7 @@
     {
       "key": "swag_shortvideo",
       "name": "SWAG 短视频",
-      "version": "0.0.7",
+      "version": "0.0.8",
       "type": "video",
       "category": "shortvideo",
       "file": "swag_shortvideo.js",
@@ -526,7 +550,7 @@
     {
       "key": "popkontv_shortvideo",
       "name": "PopkonTV 短视频",
-      "version": "0.0.6",
+      "version": "0.0.7",
       "type": "video",
       "category": "shortvideo",
       "file": "popkontv_shortvideo.js",
@@ -536,7 +560,7 @@
     {
       "key": "redgifs",
       "name": "RedGifs",
-      "version": "0.0.6",
+      "version": "0.0.7",
       "type": "video",
       "category": "shortvideo",
       "file": "redgifs.js",
@@ -556,7 +580,7 @@
     {
       "key": "huangdou",
       "name": "黄豆短剧",
-      "version": "0.0.14",
+      "version": "0.0.15",
       "type": "video",
       "category": "aiDrama",
       "file": "huangdou.js",
@@ -566,7 +590,7 @@
     {
       "key": "drama91",
       "name": "91短剧",
-      "version": "0.0.14",
+      "version": "0.0.15",
       "type": "video",
       "category": "aiDrama",
       "file": "drama91.js",
@@ -576,7 +600,7 @@
     {
       "key": "huangguo",
       "name": "黄果短剧",
-      "version": "0.0.17",
+      "version": "0.0.18",
       "type": "video",
       "category": "aiDrama",
       "file": "huangguo.js",
@@ -596,7 +620,7 @@
     {
       "key": "koreanbj_recording",
       "name": "KoreanBJ.club 录播",
-      "version": "0.0.10",
+      "version": "0.0.11",
       "type": "video",
       "category": "recording",
       "file": "koreanbj_recording.js",
@@ -606,7 +630,7 @@
     {
       "key": "soop_recording",
       "name": "SOOP 录播",
-      "version": "0.0.8",
+      "version": "0.0.9",
       "type": "video",
       "category": "recording",
       "file": "soop_recording.js",
@@ -616,7 +640,7 @@
     {
       "key": "popkontv_recording",
       "name": "PopkonTV 录播",
-      "version": "0.0.6",
+      "version": "0.0.7",
       "type": "video",
       "category": "recording",
       "file": "popkontv_recording.js",
@@ -626,7 +650,7 @@
     {
       "key": "camwhoresbay_recording",
       "name": "CamwhoresBay 亚洲录播",
-      "version": "0.0.7",
+      "version": "0.0.8",
       "type": "video",
       "category": "recording",
       "file": "camwhoresbay_recording.js",
@@ -636,7 +660,7 @@
     {
       "key": "stripchat_asia",
       "name": "Stripchat 亚洲直播",
-      "version": "0.0.8",
+      "version": "0.0.9",
       "type": "video",
       "category": "live",
       "file": "stripchat_asia.js",
@@ -646,7 +670,7 @@
     {
       "key": "cam4",
       "name": "CAM4",
-      "version": "0.0.10",
+      "version": "0.0.11",
       "type": "video",
       "category": "live",
       "file": "cam4.js",
@@ -656,7 +680,7 @@
     {
       "key": "soop",
       "name": "SOOP",
-      "version": "0.0.7",
+      "version": "0.0.8",
       "type": "video",
       "category": "live",
       "file": "soop.js",
@@ -666,7 +690,7 @@
     {
       "key": "xlovecam",
       "name": "XloveCam",
-      "version": "0.0.9",
+      "version": "0.0.10",
       "type": "video",
       "category": "live",
       "file": "xlovecam.js",
@@ -676,7 +700,7 @@
     {
       "key": "sinparty",
       "name": "SinParty",
-      "version": "0.0.7",
+      "version": "0.0.8",
       "type": "video",
       "category": "live",
       "file": "sinparty.js",
@@ -716,7 +740,7 @@
     {
       "key": "myfans",
       "name": "myfans.jp",
-      "version": "0.0.13",
+      "version": "0.0.14",
       "type": "comic",
       "category": "other",
       "file": "myfans.js",
@@ -875,7 +899,7 @@
       "key": "literotica",
       "name": "Literotica",
       "description": "英文小说与系列故事，支持排行、搜索和完整正文分页",
-      "version": "0.0.14",
+      "version": "0.0.15",
       "type": "novel",
       "category": "novel",
       "file": "literotica.js",
@@ -885,7 +909,7 @@
       "key": "lushstories",
       "name": "Lush Stories",
       "description": "英文小说社区，支持推荐、搜索与正文阅读",
-      "version": "0.0.9",
+      "version": "0.0.10",
       "type": "novel",
       "category": "novel",
       "file": "lushstories.js",
@@ -914,7 +938,7 @@
     {
       "key": "itchio",
       "name": "itch.io",
-      "version": "0.0.5",
+      "version": "0.0.6",
       "type": "game",
       "category": "onlineGame",
       "file": "itchio.js",
@@ -924,7 +948,7 @@
     {
       "key": "gamcore",
       "name": "Gamcore",
-      "version": "0.0.3",
+      "version": "0.0.4",
       "type": "game",
       "category": "onlineGame",
       "file": "gamcore.js",
@@ -954,7 +978,7 @@
     {
       "key": "kungal",
       "name": "鲲 Galgame",
-      "version": "0.0.11",
+      "version": "0.0.12",
       "type": "game",
       "category": "game",
       "file": "kungal.js",
@@ -994,7 +1018,7 @@
     {
       "key": "catalog-dlsite",
       "name": "DLsite",
-      "version": "0.0.8",
+      "version": "0.0.9",
       "type": "comic",
       "category": "doujin",
       "file": "catalog-dlsite.js",
@@ -1005,7 +1029,7 @@
     {
       "key": "catalog-toranoana",
       "name": "虎之穴",
-      "version": "0.0.6",
+      "version": "0.0.7",
       "type": "comic",
       "category": "doujin",
       "file": "catalog-toranoana.js",
@@ -1016,7 +1040,7 @@
     {
       "key": "catalog-fanza",
       "name": "FANZA",
-      "version": "0.0.12",
+      "version": "0.0.13",
       "type": "video",
       "category": "jav",
       "file": "catalog-fanza.js",
@@ -1027,7 +1051,7 @@
     {
       "key": "catalog-mgs",
       "name": "MGStage",
-      "version": "0.0.9",
+      "version": "0.0.10",
       "type": "video",
       "category": "jav",
       "file": "catalog-mgs.js",
@@ -1082,7 +1106,7 @@
     {
       "key": "metadata-javdb",
       "name": "JavDB",
-      "version": "0.0.5",
+      "version": "0.0.6",
       "minAppVersion": "0.11.0",
       "type": "video",
       "category": "jav",

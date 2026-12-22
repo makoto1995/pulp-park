@@ -1,4 +1,5 @@
 mod android_browser_bridge;
+mod block_filter;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod browser_engine;
 mod embedded;

@@ -8,12 +8,43 @@ Park.register({
     ru: {'CamwhoresBay 亚洲录播': 'Азиатские записи CamwhoresBay', '韩国': 'Корея', '日本': 'Япония', '中国': 'Китай', '录播请求失败': 'Ошибка запроса записи', '录播数据无效': 'Некорректные данные записи', '录播不存在': 'Запись не найдена', '录播暂不可用': 'Запись сейчас недоступна'},
     ar: {'CamwhoresBay 亚洲录播': 'تسجيلات CamwhoresBay الآسيوية', '韩国': 'كوريا', '日本': 'اليابان', '中国': 'الصين', '录播请求失败': 'فشل طلب التسجيل', '录播数据无效': 'بيانات التسجيل غير صالحة', '录播不存在': 'التسجيل غير موجود', '录播暂不可用': 'التسجيل غير متاح حالياً'},
   },
-  key: 'camwhoresbay_recording', name: 'CamwhoresBay 亚洲录播', version: '0.0.7', minAppVersion: '0.13.6', type: 'video', category: 'recording',
+  key: 'camwhoresbay_recording', name: 'CamwhoresBay 亚洲录播', version: '0.0.8', minAppVersion: '0.13.6', type: 'video', category: 'recording',
   color: '#c93443', description: '韩国、日本与中国主播录播，支持搜索和 MP4 播放', language: 'en',
   homepage: 'https://www.camwhoresbay.com/', domains: ['camwhoresbay.com'],
   network: {mode: 'native', origin: 'https://www.camwhoresbay.com', vpnHint: true},
   imageHeaders: {Referer: 'https://www.camwhoresbay.com/'},
   media: {mode: 'native', scope: 'session', origin: 'https://www.camwhoresbay.com'},
+  account: {
+    type: 'cookies', title: '登录', hint: '登录后可使用原站账号功能',
+    loginUrl: 'https://www.camwhoresbay.com/login/', cookieUrl: 'https://www.camwhoresbay.com', fields: [],
+    async login(values) {
+      await this.cookies.set(this.BASE, values || {});
+      const st = await this.account.status.call(this);
+      if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+      return { name: st.name };
+    },
+    async logout() {
+      await this.cookies.clear(this.BASE);
+      this.store.set('account', null);
+    },
+    async status() {
+      const cookies = await this.cookies.get(this.BASE);
+      const hasMember = Boolean(cookies && cookies.kt_member);
+      if (!hasMember) {
+        this.store.set('account', null);
+        return { loggedIn: false, configured: false, name: '' };
+      }
+      try {
+        const res = await this.http.get(this.BASE + '/members/');
+        if (res.ok && /\/logout\.php|\/logout\//i.test(res.body || '')) {
+          const name = String(this.store.get('account')?.name || '');
+          this.store.set('account', { name });
+          return { loggedIn: true, configured: true, name };
+        }
+      } catch (_) {}
+      return { loggedIn: true, configured: true, name: String(this.store.get('account')?.name || '') };
+    },
+  },
   idPattern: '^[1-9]\\d{0,8}/[a-z0-9-]+$', linkPatterns: ['camwhoresbay\\.com/videos/(([1-9]\\d{0,8})/[a-z0-9-]+)/'],
   defaultFeed: 'korean', feeds: [{key: 'korean', label: '韩国'}, {key: 'japanese', label: '日本'}, {key: 'chinese', label: '中国'}],
   BASE: 'https://www.camwhoresbay.com',

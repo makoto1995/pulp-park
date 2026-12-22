@@ -8,12 +8,35 @@ Park.register({
     ru: {'PopkonTV 录播': 'PopkonTV Записи', '韩国主播录播，支持推荐、分页与 MP4 播放': 'Записи корейских авторов: рекомендации, страницы и воспроизведение MP4', '录播数据无效': 'Некорректные данные записи', '录播请求失败': 'Ошибка запроса записи', '录播不存在': 'Запись не найдена', '录播暂无可用播放地址': 'Нет доступной записи для воспроизведения'},
     ar: {'PopkonTV 录播': 'PopkonTV تسجيلات', '韩国主播录播，支持推荐、分页与 MP4 播放': 'تسجيلات منشئي المحتوى الكوريين مع التوصيات والصفحات وتشغيل MP4', '录播数据无效': 'بيانات التسجيل غير صالحة', '录播请求失败': 'فشل طلب التسجيل', '录播不存在': 'التسجيل غير موجود', '录播暂无可用播放地址': 'لا يوجد تسجيل متاح للتشغيل'},
   },
-  key: 'popkontv_recording', name: 'PopkonTV 录播', version: '0.0.6', minAppVersion: '0.13.6', type: 'video', category: 'recording',
+  key: 'popkontv_recording', name: 'PopkonTV 录播', version: '0.0.7', minAppVersion: '0.13.6', type: 'video', category: 'recording',
   color: '#F04A55', description: '韩国主播录播，支持推荐、分页与 MP4 播放', language: 'ko',
   homepage: 'https://www.popkontv.com/vod', domains: ['popkontv.com'],
   network: {mode: 'native', origin: 'https://www.popkontv.com', vpnHint: true},
   imageHeaders: {Referer: 'https://www.popkontv.com/'},
   media: {mode: 'native', scope: 'session', origin: 'https://www.popkontv.com'},
+  account: {
+    type: 'cookies', title: '登录', hint: '登录后可使用原站账号功能',
+    loginUrl: 'https://www.popkontv.com/', cookieUrl: 'https://www.popkontv.com', fields: [],
+    async login(values) {
+      await this.cookies.set('https://www.popkontv.com', values || {});
+      const st = await this.account.status.call(this);
+      if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+      return { name: st.name };
+    },
+    async logout() {
+      await this.cookies.clear('https://www.popkontv.com');
+      this.store.set('account', null);
+    },
+    async status() {
+      const cookies = await this.cookies.get('https://www.popkontv.com');
+      const hasAuth = Object.keys(cookies || {}).some((k) => /auth|token|user|member|login|popkon/i.test(k) && cookies[k]);
+      if (!hasAuth) {
+        this.store.set('account', null);
+        return { loggedIn: false, configured: false, name: '' };
+      }
+      return { loggedIn: true, configured: true, name: String(this.store.get('account')?.name || '') };
+    },
+  },
   idPattern: '^[1-9]\\d{0,8}$', linkPatterns: ['popkontv\\.com/vod/([1-9]\\d{0,8})(?:[/?#]|$)'],
   defaultFeed: 'recommend', feeds: [{key: 'recommend', label: '推荐'}],
   BASE: 'https://www.popkontv.com', API: 'https://www.popkontv.com/api/proxy/vod/v1',

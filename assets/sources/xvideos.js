@@ -9,10 +9,49 @@ Park.register({
     "ru": {"标清": "Стандартное качество", "综合成人视频，支持排行、搜索和高清播放": "Видео для взрослых с рейтингами, поиском и высоким качеством", "高清": "Высокое качество"},
     "ar": {"标清": "جودة قياسية", "综合成人视频，支持排行、搜索和高清播放": "فيديوهات للبالغين مع تصنيفات وبحث وتشغيل بجودة عالية", "高清": "جودة عالية"},
   },
-  key: 'xvideos', name: 'XVideos', version: '0.0.13', minAppVersion: '0.13.6', type: 'video', category: 'adult', color: '#E31B23',
+  key: 'xvideos', name: 'XVideos', version: '0.0.14', minAppVersion: '0.13.6', type: 'video', category: 'adult', color: '#E31B23',
   description: '综合成人视频，支持排行、搜索和高清播放', homepage: 'https://www.xvideos.com', domains: ['xvideos.com'], language: 'en',
   network: {mode: 'native', vpnHint: true}, imageHeaders: {Referer: 'https://www.xvideos.com/'},
   media: {mode: 'native', scope: 'session', origin: 'https://www.xvideos.com'},
+  account: {
+    type: 'cookies', title: '登录', hint: '登录后可使用原站账号功能',
+    loginUrl: 'https://www.xvideos.com/account', cookieUrl: 'https://www.xvideos.com', fields: [],
+    async login(values) {
+      await this.cookies.set(this.BASE, values || {});
+      const st = await this.account.status.call(this);
+      if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+      return { name: st.name };
+    },
+    async logout() {
+      await this.cookies.clear(this.BASE);
+      this.store.set('account', null);
+    },
+    async status() {
+      const cookies = await this.cookies.get(this.BASE);
+      const hasSession = Boolean(cookies && (cookies.session_token || cookies.xv_user || cookies.remember));
+      if (!hasSession) {
+        this.store.set('account', null);
+        return { loggedIn: false, configured: false, name: '' };
+      }
+      try {
+        const res = await this.http.get(this.BASE + '/account');
+        if (res.ok) {
+          const body = String(res.body || '');
+          if (/\/account\/logout|Sign out|Log out/i.test(body)) {
+            const m = /"logged"\s*:\s*true[\s\S]{0,200}?"login"\s*:\s*"([^"]{1,64})"/i.exec(body);
+            const name = m ? m[1] : String(this.store.get('account')?.name || '');
+            this.store.set('account', { name });
+            return { loggedIn: true, configured: true, name };
+          }
+          if (/"logged"\s*:\s*false/i.test(body)) {
+            this.store.set('account', null);
+            return { loggedIn: false, configured: false, name: '' };
+          }
+        }
+      } catch (_) {}
+      return { loggedIn: Boolean(this.store.get('account') || cookies?.xv_user), configured: true, name: String(this.store.get('account')?.name || '') };
+    },
+  },
   linkPatterns: ['xvideos\\.com/(video\\.[a-z0-9]+/[^?#\\s]+)(?:[?#]|$)'],
   defaultFeed: 'ranking', feeds: [{key: 'ranking', label: '排行榜'}, {key: 'categories', label: '标签', options: [
     {key: 'tagGroup', label: '索引', type: 'select', default: 'popular', values: [

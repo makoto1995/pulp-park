@@ -99,13 +99,42 @@ Park.register({
       "直播内容不符合本站点范围": "هذا البث خارج نطاق محتوى المصدر"
     }
   },
-  key: 'soop', name: 'SOOP', version: '0.0.7', minAppVersion: '0.9.2', type: 'video', category: 'live', language: 'ko',
+  key: 'soop', name: 'SOOP', version: '0.0.8', minAppVersion: '0.9.2', type: 'video', category: 'live', language: 'ko',
   color: '#0569FF', description: '韩国性感舞蹈与比基尼直播，按原站标签筛选',
   homepage: 'https://www.sooplive.co.kr/', domains: ['sooplive.co.kr', 'sooplive.com'],
   network: {mode: 'auto', origin: 'https://play.sooplive.co.kr', vpnHint: true},
   chat: {domains: ['*.sooplive.com:8041']},
   imageHeaders: {Referer: 'https://play.sooplive.co.kr/'},
   media: {mode: 'native', scope: 'session', origin: 'https://play.sooplive.co.kr'},
+  account: {
+    type: 'cookies', title: '登录', hint: '登录后可使用原站账号功能',
+    loginUrl: 'https://login.sooplive.co.kr/afreeca/login.php', cookieUrl: 'https://www.sooplive.co.kr', fields: [],
+    async login(values) {
+      await this.cookies.set('https://www.sooplive.co.kr', values || {});
+      await this.cookies.set('https://www.sooplive.com', values || {});
+      const st = await this.account.status.call(this);
+      if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+      return { name: st.name };
+    },
+    async logout() {
+      await this.cookies.clear('https://www.sooplive.co.kr');
+      await this.cookies.clear('https://www.sooplive.com');
+      this.store.set('account', null);
+    },
+    async status() {
+      const c1 = await this.cookies.get('https://www.sooplive.co.kr');
+      const c2 = await this.cookies.get('https://www.sooplive.com');
+      const merged = { ...(c2 || {}), ...(c1 || {}) };
+      const hasAuth = Boolean(merged.AuthTicket || merged.PdboxTicket || merged.UserInfo);
+      if (!hasAuth) {
+        this.store.set('account', null);
+        return { loggedIn: false, configured: false, name: '' };
+      }
+      const name = String(merged.Au || this.store.get('account')?.name || '');
+      this.store.set('account', { name });
+      return { loggedIn: true, configured: true, name };
+    },
+  },
   idPattern: '^[A-Za-z0-9_]{1,64}/[1-9]\\d{0,11}$',
   linkPatterns: ['play\\.sooplive\\.(?:co\\.kr|com)/([A-Za-z0-9_]{1,64}/[1-9]\\d{0,11})(?:[/?#]|$)'],
   defaultFeed: 'sexy',

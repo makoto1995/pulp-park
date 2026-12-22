@@ -25,7 +25,7 @@
 
 | Категория | Сайты / сервисы |
 | --- | --- |
-| Аудио и ASMR | Hentai ASMR · ASMRHoney · Literotica Audio · ASMR Gay · ASMR Moon · EroASMR · JASMR |
+| Аудио и ASMR | Hentai ASMR · ASMRHoney · Literotica Audio · ASMR Gay · ASMR Moon · EroASMR · JASMR · ASMR Online |
 | Сплетни | MRDS · Heiliao · 51CG |
 | Фотогалереи | PixiBB · XiuRen · PornPics · CosplayTele · NudeCosplay |
 | Иллюстрации | Danbooru · yande.re · Gelbooru · e621 |

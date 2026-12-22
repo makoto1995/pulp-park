@@ -9,7 +9,7 @@ Park.register({
     "ru": {"站点年龄确认未自动完成，请重试": "Автоматическое подтверждение возраста не завершено. Повторите попытку.", "综合成人视频，支持推荐、搜索与多清晰度MP4；站点验证在后台处理": "Видео для взрослых: рекомендации, поиск и MP4 разного качества; проверка сайта в фоне"},
     "ar": {"站点年龄确认未自动完成，请重试": "لم يكتمل تأكيد العمر تلقائيًا. يرجى إعادة المحاولة.", "综合成人视频，支持推荐、搜索与多清晰度MP4；站点验证在后台处理": "فيديو للبالغين مع التوصيات والبحث وجودات MP4 متعددة؛ التحقق من الموقع في الخلفية"},
   },
-  key: 'spankbang', name: 'SpankBang', version: '0.0.14', minAppVersion: '0.13.6', type: 'video', category: 'adult',
+  key: 'spankbang', name: 'SpankBang', version: '0.0.15', minAppVersion: '0.13.6', type: 'video', category: 'adult',
   language: 'en', color: '#F99B1C', homepage: 'https://spankbang.com',
   description: '综合成人视频，支持推荐、搜索与多清晰度MP4；站点验证在后台处理',
   domains: ['spankbang.com'], network: {mode: 'browser', origin: 'https://spankbang.com', vpnHint: true, confirmation: {
@@ -18,6 +18,41 @@ Park.register({
   }},
   media: {mode: 'native', scope: 'session', origin: 'https://spankbang.com'},
   imageHeaders: {Referer: 'https://spankbang.com/'},
+  account: {
+    type: 'cookies', title: '登录', hint: '登录后可使用原站账号功能',
+    loginUrl: 'https://spankbang.com/users/login', cookieUrl: 'https://spankbang.com', fields: [],
+    async login(values) {
+      await this.cookies.set('https://spankbang.com', values || {});
+      const st = await this.account.status.call(this);
+      if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+      return { name: st.name };
+    },
+    async logout() {
+      await this.cookies.clear('https://spankbang.com');
+      this.store.set('account', null);
+    },
+    async status() {
+      const cookies = await this.cookies.get('https://spankbang.com');
+      const hasAuth = Boolean(cookies && (cookies.sb_user || cookies.sessionid || cookies.remember_token));
+      if (!hasAuth) {
+        this.store.set('account', null);
+        return { loggedIn: false, configured: false, name: '' };
+      }
+      try {
+        const res = await this.http.get('https://spankbang.com/users/profile');
+        if (res.ok && /\/users\/logout|Log out|Sign out/i.test(res.body || '')) {
+          const name = String(this.store.get('account')?.name || '');
+          this.store.set('account', { name });
+          return { loggedIn: true, configured: true, name };
+        }
+        if (/\/users\/login/i.test(res.url || '')) {
+          this.store.set('account', null);
+          return { loggedIn: false, configured: false, name: '' };
+        }
+      } catch (_) {}
+      return { loggedIn: Boolean(cookies?.sb_user || this.store.get('account')), configured: true, name: String(this.store.get('account')?.name || '') };
+    },
+  },
   defaultFeed: 'recommended', feeds: [{key: 'recommended', label: '推荐'},
     {key: 'categories', label: '分类', options: [
       {key: 'range', label: '范围', type: 'select', default: '0', dynamic: true, values: []},

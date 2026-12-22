@@ -29,12 +29,38 @@
       ru: {'中文配音与汉化同人音声，支持多轨字幕': 'Китайские и переведённые додзин-аудио с субтитрами для дорожек', '乙女向': 'Отомэ', '时长最长': 'Самые длинные', '浏览': 'Обзор', '播放量': 'Просмотры', '随机': 'Случайно'},
       ar: {'中文配音与汉化同人音声，支持多轨字幕': 'أعمال صوتية صينية ومترجمة مع ترجمة للمقاطع المتعددة', '乙女向': 'أوتومي', '时长最长': 'الأطول', '浏览': 'تصفح', '播放量': 'المشاهدات', '随机': 'عشوائي'},
     },
-    key: 'hentaiasmr', name: 'Hentai ASMR', version: '0.0.5', minAppVersion: '0.13.6',
+    key: 'hentaiasmr', name: 'Hentai ASMR', version: '0.0.6', minAppVersion: '0.13.6',
     type: 'voice', category: 'asmr', color: '#765A80',
     description: '中文配音与汉化同人音声，支持多轨字幕',
     homepage: BASE, domains: ['hentaiasmr.moe'], network: {mode: 'auto', vpnHint: true},
     media: {mode: 'native', scope: 'session', origin: BASE},
     imageHeaders: {Referer: BASE + '/'},
+    account: {
+      type: 'cookies', title: '登录', hint: '登录后可使用原站账号功能',
+      loginUrl: BASE + '/login', cookieUrl: BASE, fields: [],
+      async login(values) {
+        await this.cookies.set(BASE, values || {});
+        const st = await this.account.status.call(this);
+        if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+        return { name: st.name };
+      },
+      async logout() {
+        await this.cookies.clear(BASE);
+        this.store.set('account', null);
+      },
+      async status() {
+        const cookies = await this.cookies.get(BASE);
+        const loggedKey = Object.keys(cookies || {}).find((k) => /^wordpress_logged_in_/i.test(k) && cookies[k]);
+        if (!loggedKey) {
+          this.store.set('account', null);
+          return { loggedIn: false, configured: false, name: '' };
+        }
+        const rawVal = decodeURIComponent(String(cookies[loggedKey] || ''));
+        const name = rawVal.split('|')[0] || String(this.store.get('account')?.name || '');
+        this.store.set('account', { name });
+        return { loggedIn: true, configured: true, name };
+      },
+    },
     defaultFeed: 'browse', feeds: [{key: 'browse', label: '浏览', options}],
     searchFilters: options.map(option => option.key === 'category' ? {...option, default: 'all'} : option),
     linkPatterns: ['hentaiasmr\\.moe/([^/?#]{1,600})\\.html'],

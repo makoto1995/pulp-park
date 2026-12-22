@@ -27,7 +27,7 @@ Park.register({
   },
   key: 'jm',
   name: '禁漫天堂',
-  version: '0.0.19', minAppVersion: '0.9.2',
+  version: '0.0.20', minAppVersion: '0.9.2',
   type: 'comic',
   category: 'doujin',
   color: '#F7841E',
@@ -47,6 +47,59 @@ Park.register({
   idExample: 'JM350234',
   imageHeaders: {
     Referer: 'https://18comic.vip/',
+  },
+
+  account: {
+    type: 'password',
+    title: '登录',
+    hint: '登录后可使用原站账号功能',
+    loginUrl: 'https://18comic.vip/login',
+    cookieUrl: 'https://18comic.vip',
+    fields: [
+      { key: 'username', label: '账号' },
+      { key: 'password', label: '密码', secret: true },
+    ],
+    async login(values) {
+      const hasCreds = values && (values.username || values.password);
+      if (hasCreds) {
+        const username = String(values.username || '').trim();
+        const password = String(values.password || '');
+        if (!username || !password) throw Park.error('LOGIN_REQUIRED', '需要登录');
+        const data = await this.api('/login', undefined, { username, password });
+        if (!data || (!data.uid && !data.username && !data.s)) {
+          throw Park.error('LOGIN_REQUIRED', '需要登录');
+        }
+        const name = String(data.username || username);
+        this.store.set('account', { name, uid: String(data.uid || ''), s: String(data.s || '') });
+        return { name };
+      }
+      if (values && typeof values === 'object' && Object.keys(values).length) {
+        await this.cookies.set('https://18comic.vip', values);
+        const status = await this.account.status.call(this);
+        if (!status.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+        return { name: status.name };
+      }
+      throw Park.error('LOGIN_REQUIRED', '需要登录');
+    },
+    async logout() {
+      await this.cookies.clear('https://18comic.vip');
+      for (const host of this.routes || []) {
+        try { await this.cookies.clear('https://' + host); } catch (_) {}
+      }
+      this.store.set('account', null);
+    },
+    async status() {
+      const saved = this.store.get('account');
+      if (saved && (saved.uid || saved.s)) {
+        return { loggedIn: true, configured: true, name: String(saved.name || '') };
+      }
+      const cookies = await this.cookies.get('https://18comic.vip');
+      const hasSession = Object.keys(cookies || {}).some((k) => /^(?:AVS|remember|jm_?session)$/i.test(k) && cookies[k]);
+      if (hasSession) {
+        return { loggedIn: true, configured: true, name: String(saved?.name || '') };
+      }
+      return { loggedIn: false, configured: false, name: '' };
+    },
   },
 
   settings: [

@@ -8,12 +8,35 @@ Park.register({
     ru: {'PopkonTV 短视频': 'PopkonTV Короткие видео', '韩国主播短视频，支持推荐、分页与 MP4 播放': 'Короткие видео корейских авторов: рекомендации, страницы и MP4', '短视频数据无效': 'Некорректные данные короткого видео', '短视频请求失败': 'Ошибка запроса короткого видео', '短视频不存在': 'Короткое видео не найдено', '短视频暂无可用播放地址': 'Нет короткого видео для воспроизведения'},
     ar: {'PopkonTV 短视频': 'PopkonTV مقاطع قصيرة', '韩国主播短视频，支持推荐、分页与 MP4 播放': 'مقاطع قصيرة لمنشئي المحتوى الكوريين مع التوصيات والصفحات وتشغيل MP4', '短视频数据无效': 'بيانات المقطع القصير غير صالحة', '短视频请求失败': 'فشل طلب المقطع القصير', '短视频不存在': 'المقطع القصير غير موجود', '短视频暂无可用播放地址': 'لا يوجد مقطع قصير متاح للتشغيل'},
   },
-  key: 'popkontv_shortvideo', name: 'PopkonTV 短视频', version: '0.0.6', minAppVersion: '0.13.6', type: 'video', category: 'shortvideo',
+  key: 'popkontv_shortvideo', name: 'PopkonTV 短视频', version: '0.0.7', minAppVersion: '0.13.6', type: 'video', category: 'shortvideo',
   color: '#F04A55', description: '韩国主播短视频，支持推荐、分页与 MP4 播放', language: 'ko',
   homepage: 'https://www.popkontv.com/', domains: ['popkontv.com'],
   network: {mode: 'native', origin: 'https://www.popkontv.com', vpnHint: true},
   imageHeaders: {Referer: 'https://www.popkontv.com/'},
   media: {mode: 'native', scope: 'session', origin: 'https://www.popkontv.com'},
+  account: {
+    type: 'cookies', title: '登录', hint: '登录后可使用原站账号功能',
+    loginUrl: 'https://www.popkontv.com/', cookieUrl: 'https://www.popkontv.com', fields: [],
+    async login(values) {
+      await this.cookies.set('https://www.popkontv.com', values || {});
+      const st = await this.account.status.call(this);
+      if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+      return { name: st.name };
+    },
+    async logout() {
+      await this.cookies.clear('https://www.popkontv.com');
+      this.store.set('account', null);
+    },
+    async status() {
+      const cookies = await this.cookies.get('https://www.popkontv.com');
+      const hasAuth = Object.keys(cookies || {}).some((k) => /auth|token|user|member|login|popkon/i.test(k) && cookies[k]);
+      if (!hasAuth) {
+        this.store.set('account', null);
+        return { loggedIn: false, configured: false, name: '' };
+      }
+      return { loggedIn: true, configured: true, name: String(this.store.get('account')?.name || '') };
+    },
+  },
   idPattern: '^[1-9]\\d{0,8}$', linkPatterns: ['popkontv\\.com/clip/([1-9]\\d{0,8})(?:[/?#]|$)'],
   defaultFeed: 'recommend', feeds: [{key: 'recommend', label: '推荐'}],
   BASE: 'https://www.popkontv.com', API: 'https://www.popkontv.com/api/proxy/vod/v1',

@@ -3114,4 +3114,111 @@
       color: var(--on-action);
     }
   }
+
+  /* Unified blocked-word filtering controls for subscriptions */
+  .sub-block-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 14px;
+    padding: 10px 14px;
+    margin: 10px 0 14px;
+    border-radius: var(--radius-control, 10px);
+    background: var(--surface-subtle, var(--surface));
+    border: 1px solid var(--color-border-1, var(--border));
+    font-size: 13px;
+  }
+
+  .sub-block-banner-text {
+    color: var(--muted);
+    line-height: 1.4;
+  }
+
+  .sub-block-banner-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .sub-feed-card.is-blocked-preview,
+  .chapter-list li.is-blocked-preview {
+    opacity: 0.68;
+    border-style: dashed;
+  }
+
+  .sub-block-reason-pill {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--muted);
+    background: var(--surface-subtle, rgba(128, 128, 128, 0.14));
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .block-prefs-root {
+    display: grid;
+    gap: 14px;
+  }
+
+  .block-sub-toggle {
+    padding: 10px 12px;
+    border-radius: var(--radius-control, 10px);
+    background: var(--surface-subtle, rgba(128, 128, 128, 0.08));
+  }
+
+  .block-rule-editor {
+    display: grid;
+    gap: 10px;
+  }
+
+  .block-pill-section {
+    display: grid;
+    gap: 6px;
+  }
+
+  .block-preset-list {
+    display: grid;
+    gap: 6px;
+  }
+
+  .block-preset-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 16px;
+    padding: 8px 0;
+  }
+
+  .block-sheet-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+  }
+
+  .quick-block-sheet {
+    display: grid;
+    gap: 12px;
+  }
+
+  .quick-block-preview {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  .quick-block-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
 }

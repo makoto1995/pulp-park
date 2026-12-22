@@ -111,9 +111,30 @@
         '包含世界书': 'يتضمن كتاب عالم', '原创内容': 'محتوى أصلي',
       },
     },
-    key: 'character_tavern', name: 'Character Tavern', version: '0.0.4', minAppVersion: '0.14.0',
+    key: 'character_tavern', name: 'Character Tavern', version: '0.0.5', minAppVersion: '0.14.0',
     type: 'tavern', category: 'tavern', color: '#805F9A', description: '角色卡',
     homepage: SITE, domains: ['character-tavern.com'], network: {vpnHint: true},
+    account: {
+      type: 'cookies', title: '登录', hint: '登录后可使用原站账号功能',
+      loginUrl: SITE + '/login', cookieUrl: SITE, fields: [],
+      async login(values) {
+        if (values && typeof values === 'object' && Object.keys(values).length) {
+          await this.cookies.set(SITE, values);
+        }
+        const st = await this.account.status.call(this);
+        if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+        return { name: st.name };
+      },
+      async logout() {
+        await this.cookies.clear(SITE);
+        this.store.set('account', null);
+      },
+      async status() {
+        const cookies = await this.cookies.get(SITE);
+        const loggedIn = Object.keys(cookies || {}).some((k) => /^(?:session|auth|token|user|connect\.sid|__Secure-[^=]*session|sb-[^=]*auth-token)/i.test(k) && cookies[k]);
+        return { loggedIn, configured: loggedIn, name: '' };
+      },
+    },
     defaultFeed: 'popular', feeds: [{key: 'popular', label: '热门'}],
     searchFilters: [
       {key: 'sort', label: '排序', default: 'best', values: [

@@ -1,9 +1,44 @@
 Park.register({
-  key: 'catalog-toranoana', name: '虎之穴', version: '0.0.6', minAppVersion: '0.10.8',
+  key: 'catalog-toranoana', name: '虎之穴', version: '0.0.7', minAppVersion: '0.10.8',
   type: 'comic', category: 'doujin', metadataOnly: true,
   description: '排行榜与作品资料', homepage: 'https://ec.toranoana.jp/',
   domains: ['toranoana.jp'], network: { vpnHint: true },
   imageHeaders: { Referer: 'https://ec.toranoana.jp/' },
+  account: {
+    type: 'cookies', title: '登录', hint: '登录后可使用原站账号功能',
+    loginUrl: 'https://ec.toranoana.jp/tora_r/ec/app/common/login/', cookieUrl: 'https://ec.toranoana.jp', fields: [],
+    async login(values) {
+      await this.cookies.set('https://ec.toranoana.jp', values || {});
+      const st = await this.account.status.call(this);
+      if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+      return { name: st.name };
+    },
+    async logout() {
+      await this.cookies.clear('https://ec.toranoana.jp');
+      this.store.set('account', null);
+    },
+    async status() {
+      const cookies = await this.cookies.get('https://ec.toranoana.jp');
+      const hasSession = Object.keys(cookies || {}).some((k) => /^(?:JSESSIONID|tora|login|member|auth)/i.test(k) && cookies[k]);
+      if (!hasSession) {
+        this.store.set('account', null);
+        return { loggedIn: false, configured: false, name: '' };
+      }
+      try {
+        const res = await this.http.get('https://ec.toranoana.jp/tora_r/ec/app/mypage/');
+        if (res.ok && !/\/login\b/i.test(res.url || '') && /logout|ログアウト/i.test(res.body || '')) {
+          const name = String(this.store.get('account')?.name || '');
+          this.store.set('account', { name });
+          return { loggedIn: true, configured: true, name };
+        }
+        if (/\/login\b/i.test(res.url || '')) {
+          this.store.set('account', null);
+          return { loggedIn: false, configured: false, name: '' };
+        }
+      } catch (_) {}
+      return { loggedIn: Boolean(this.store.get('account')), configured: true, name: String(this.store.get('account')?.name || '') };
+    },
+  },
   defaultFeed: 'catalog',
   feeds: [{key: 'catalog', label: '全部', options: [
     {key: 'category', label: '分类', dynamic: true, default: ''},

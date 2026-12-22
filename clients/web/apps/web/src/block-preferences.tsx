@@ -1,29 +1,50 @@
-import { useState } from 'react';
-import { blockPresets, knownAliasesForRule, validateBlockRule } from '@hentai-park/domain-model';
+import { useEffect, useState } from 'react';
+import { AdaptiveSheet, showToast } from '@hentai-park/design-system';
+import {
+  blockPresets,
+  countActiveBlockRules,
+  knownAliasesForRule,
+  validateBlockRule,
+} from '@hentai-park/domain-model';
+import { api } from './api.js';
 import { t } from './i18n.js';
 
 const lines = (value: string) => value.split('\n').map((v) => v.trim()).filter(Boolean);
 
+const splitQuickBatch = (value: string) =>
+  value
+    .split(/[\n,，;；]+/)
+    .map((v) => v.trim())
+    .filter(Boolean);
+
+type RuleScope = 'plain' | 'tag' | 'title' | 'author' | 'source' | 'regex';
+
 export function BlockPreferences({
   settings,
   onChange,
+  compact = false,
 }: {
   settings: Record<string, unknown>;
   onChange: (patch: Record<string, unknown>) => void;
+  compact?: boolean;
 }) {
   const blockedWords = Array.isArray(settings.blockedWords) ? (settings.blockedWords as string[]) : [];
+  const blockedAuthors = Array.isArray(settings.blockedAuthors) ? (settings.blockedAuthors as string[]) : [];
+  const blockedWorks = Array.isArray(settings.blockedWorks) ? (settings.blockedWorks as string[]) : [];
   const aliases = (settings.blockedTagAliases ?? {}) as Record<string, string[]>;
   const presets = (settings.blockPresets ?? {}) as Record<string, Record<string, unknown>>;
   const authorWorks = (settings.blockedAuthorWorks ?? {}) as Record<string, string[]>;
+  const filterSubs = settings.filterSubscriptionsByBlockRules !== false;
 
   const [ruleDraft, setRuleDraft] = useState('');
-  const [ruleScope, setRuleScope] = useState<'tag' | 'title' | 'author' | 'regex'>('tag');
+  const [ruleScope, setRuleScope] = useState<RuleScope>('plain');
   const [ruleError, setRuleError] = useState('');
+  const [batchDraft, setBatchDraft] = useState('');
 
   const addStructuredRule = () => {
     const clean = ruleDraft.trim();
     if (!clean) return;
-    const candidate = ruleScope === 'tag' ? clean : `${ruleScope}:${clean}`;
+    const candidate = ruleScope === 'plain' ? clean : `${ruleScope}:${clean}`;
     const validation = validateBlockRule(candidate);
     if (validation !== null) {
       setRuleError(t(validation));
@@ -35,23 +56,74 @@ export function BlockPreferences({
       onChange({
         blockedWords: [...blockedWords, candidate],
         ...(autoAliases.length
-          ? { blockedTagAliases: { ...aliases, [candidate]: [...new Set([...(aliases[candidate] ?? []), ...autoAliases])] } }
+          ? {
+              blockedTagAliases: {
+                ...aliases,
+                [candidate]: [...new Set([...(aliases[candidate] ?? []), ...autoAliases])],
+              },
+            }
           : {}),
       });
     }
     setRuleDraft('');
   };
 
+  const applyBatchImport = () => {
+    const entries = splitQuickBatch(batchDraft);
+    if (!entries.length) return;
+    const nextWords = [...blockedWords];
+    const nextAliases = { ...aliases };
+    let invalid = '';
+    for (const entry of entries) {
+      const err = validateBlockRule(entry);
+      if (err !== null) {
+        invalid = t(err);
+        continue;
+      }
+      if (!nextWords.includes(entry)) {
+        nextWords.push(entry);
+        const autoAliases = knownAliasesForRule(entry);
+        if (autoAliases.length) {
+          nextAliases[entry] = [...new Set([...(nextAliases[entry] ?? []), ...autoAliases])];
+        }
+      }
+    }
+    if (invalid) setRuleError(invalid);
+    else setRuleError('');
+    onChange({
+      blockedWords: nextWords,
+      blockedTagAliases: nextAliases,
+    });
+    setBatchDraft('');
+  };
+
   return (
-    <>
-      <section style={{ display: 'grid', gap: 10, marginBlock: 12 }}>
+    <div className="block-prefs-root">
+      <label className="settings-toggle block-sub-toggle">
+        <span>
+          <strong>{t('统一过滤订阅更新')}</strong>
+          <small className="muted" style={{ display: 'block', marginTop: 2 }}>
+            {t('开启后，屏蔽词、屏蔽作者、屏蔽作品与启用预设将统一过滤所有站点的订阅更新和收藏追更。')}
+          </small>
+        </span>
+        <input
+          type="checkbox"
+          role="switch"
+          checked={filterSubs}
+          onChange={(e) => onChange({ filterSubscriptionsByBlockRules: e.target.checked })}
+        />
+      </label>
+
+      <section className="block-rule-editor">
         <div className="form-row" style={{ margin: 0 }}>
           <label>
             {t('规则类型')}
-            <select value={ruleScope} onChange={(e) => setRuleScope(e.target.value as typeof ruleScope)}>
-              <option value="tag">{t('标签（如 ntr 或 female:ntr）')}</option>
+            <select value={ruleScope} onChange={(e) => setRuleScope(e.target.value as RuleScope)}>
+              <option value="plain">{t('关键词（标题 / 标签 / 作者 / 简介）')}</option>
               <option value="title">{t('标题包含')}</option>
+              <option value="tag">{t('标签（如 ntr 或 female:ntr）')}</option>
               <option value="author">{t('作者 / 社团')}</option>
+              <option value="source">{t('站点标识（如 twitter）')}</option>
               <option value="regex">{t('正则表达式')}</option>
             </select>
           </label>
@@ -69,14 +141,23 @@ export function BlockPreferences({
                   addStructuredRule();
                 }
               }}
-              placeholder={ruleScope === 'regex' ? '^(NTR|牛头人)' : 'female:netorare'}
+              placeholder={
+                ruleScope === 'regex'
+                  ? '^(NTR|牛头人)'
+                  : ruleScope === 'source'
+                    ? 'twitter'
+                    : ruleScope === 'tag'
+                      ? 'female:netorare'
+                      : t('输入要屏蔽的词，按回车添加')
+              }
             />
           </label>
-          <button type="button" className="chip" onClick={addStructuredRule}>
+          <button type="button" className="primary-link" onClick={addStructuredRule}>
             {t('添加规则')}
           </button>
         </div>
         {ruleError ? <p role="alert">{ruleError}</p> : null}
+
         {blockedWords.length > 0 ? (
           <div className="multi-pill-group">
             {blockedWords.map((word) => (
@@ -91,115 +172,454 @@ export function BlockPreferences({
               </button>
             ))}
           </div>
+        ) : (
+          <p className="muted" style={{ margin: 0 }}>
+            {t('尚未添加自定义屏蔽词。可直接输入关键词，或启用下方预设包。')}
+          </p>
+        )}
+
+        {blockedAuthors.length > 0 ? (
+          <div className="block-pill-section">
+            <small className="muted">{t('已屏蔽作者')}</small>
+            <div className="multi-pill-group">
+              {blockedAuthors.map((author) => (
+                <button
+                  key={author}
+                  type="button"
+                  className="chip"
+                  title={t('点击移除此屏蔽规则')}
+                  onClick={() => onChange({ blockedAuthors: blockedAuthors.filter((a) => a !== author) })}
+                >
+                  {t('作者')}：{author} ×
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        {blockedWorks.length > 0 ? (
+          <div className="block-pill-section">
+            <small className="muted">{t('已屏蔽作品')}</small>
+            <div className="multi-pill-group">
+              {blockedWorks.map((work) => (
+                <button
+                  key={work}
+                  type="button"
+                  className="chip"
+                  title={t('点击移除此屏蔽规则')}
+                  onClick={() => onChange({ blockedWorks: blockedWorks.filter((w) => w !== work) })}
+                >
+                  {work} ×
+                </button>
+              ))}
+            </div>
+          </div>
         ) : null}
       </section>
 
       <details>
-        <summary>{t('屏蔽词别名')}</summary>
-        {blockedWords.map((entry) => (
-          <label key={entry}>
-            <span>
-              {entry}
-              {knownAliasesForRule(entry).length ? (
-                <button
-                  type="button"
-                  className="chip"
-                  style={{ marginInlineStart: 8 }}
-                  onClick={() =>
-                    onChange({
-                      blockedTagAliases: {
-                        ...aliases,
-                        [entry]: [...new Set([...(aliases[entry] ?? []), ...knownAliasesForRule(entry)])],
-                      },
-                    })
-                  }
-                >
-                  {t('填入常见同义词')}
-                </button>
-              ) : null}
-            </span>
-            <textarea
-              aria-label={entry + ' ' + t('别名')}
-              value={(aliases[entry] ?? []).join('\n')}
-              onChange={(event) => onChange({ blockedTagAliases: { ...aliases, [entry]: lines(event.target.value) } })}
-            />
-          </label>
-        ))}
-      </details>
-
-      <details>
-        <summary>{t('作者关联作品')}</summary>
-        {((settings.blockedAuthors ?? []) as string[]).map((author) => (
-          <label key={author}>
-            {author}
-            <textarea
-              aria-label={author + ' ' + t('关联作品')}
-              placeholder="source:id"
-              value={(authorWorks[author] ?? []).join('\n')}
-              onChange={(event) =>
-                onChange({ blockedAuthorWorks: { ...authorWorks, [author]: lines(event.target.value) } })
-              }
-            />
-          </label>
-        ))}
-      </details>
-
-      <h3>{t('10大常见雷点预设包')}</h3>
-      {blockPresets.map((preset) => {
-        const config = presets[preset.id] ?? {};
-        const update = (patch: Record<string, unknown>) =>
-          onChange({ blockPresets: { ...presets, [preset.id]: { ...config, ...patch } } });
-        return (
-          <details key={preset.id}>
-            <summary>
-              <span>{t(preset.name)}</span>
-              <small className="muted" style={{ marginInlineStart: 8 }}>
-                {config.on === true ? t('已启用') : ''}
-              </small>
-            </summary>
-            {(['on', 'title', 'strong'] as const).map((key, index) => (
-              <label key={key}>
-                <input
-                  type="checkbox"
-                  checked={config[key] === true}
-                  onChange={(event) => update({ [key]: event.target.checked })}
-                />
-                {t(['启用预设', '同时匹配标题', '启用强规则'][index]!)}
-              </label>
-            ))}
-            {(['entries', 'strongEntries'] as const).map((key) => (
-              <label key={key}>
-                {t(key === 'entries' ? '屏蔽词' : '强规则')}
-                <textarea
-                  value={((config[key] ?? preset[key]) as readonly string[]).join('\n')}
-                  onChange={(event) => update({ [key]: lines(event.target.value) })}
-                />
-              </label>
-            ))}
-            <details>
-              <summary>{t('别名')}</summary>
-              {((config.entries ?? preset.entries) as readonly string[]).map((entry) => (
-                <label key={entry}>
-                  {entry}
-                  <textarea
-                    value={((config.aliases as Record<string, string[]> | undefined)?.[entry] ?? []).join('\n')}
-                    onChange={(event) =>
-                      update({ aliases: { ...((config.aliases as object) ?? {}), [entry]: lines(event.target.value) } })
-                    }
-                  />
-                </label>
-              ))}
-            </details>
-            <button
-              type="button"
-              className="chip"
-              onClick={() => update({ entries: [...preset.entries], strongEntries: [...preset.strongEntries], aliases: {} })}
-            >
-              {t('恢复默认规则')}
+        <summary>{t('批量导入屏蔽词')}</summary>
+        <div style={{ display: 'grid', gap: 8, paddingTop: 8 }}>
+          <textarea
+            rows={3}
+            value={batchDraft}
+            onChange={(e) => setBatchDraft(e.target.value)}
+            placeholder={t('每行一个，或用逗号分隔；支持 title:、author:、tag:、source:、regex: 前缀')}
+          />
+          <div className="action-row">
+            <button type="button" className="chip" disabled={!batchDraft.trim()} onClick={applyBatchImport}>
+              {t('批量添加')}
             </button>
-          </details>
-        );
-      })}
-    </>
+          </div>
+        </div>
+      </details>
+
+      {!compact && blockedWords.length > 0 ? (
+        <details>
+          <summary>{t('屏蔽词别名')}</summary>
+          {blockedWords.map((entry) => (
+            <label key={entry}>
+              <span>
+                {entry}
+                {knownAliasesForRule(entry).length ? (
+                  <button
+                    type="button"
+                    className="chip"
+                    style={{ marginInlineStart: 8 }}
+                    onClick={() =>
+                      onChange({
+                        blockedTagAliases: {
+                          ...aliases,
+                          [entry]: [...new Set([...(aliases[entry] ?? []), ...knownAliasesForRule(entry)])],
+                        },
+                      })
+                    }
+                  >
+                    {t('填入常见同义词')}
+                  </button>
+                ) : null}
+              </span>
+              <textarea
+                aria-label={entry + ' ' + t('别名')}
+                value={(aliases[entry] ?? []).join('\n')}
+                onChange={(event) =>
+                  onChange({ blockedTagAliases: { ...aliases, [entry]: lines(event.target.value) } })
+                }
+              />
+            </label>
+          ))}
+        </details>
+      ) : null}
+
+      {!compact && blockedAuthors.length > 0 ? (
+        <details>
+          <summary>{t('作者关联作品')}</summary>
+          {blockedAuthors.map((author) => (
+            <label key={author}>
+              {author}
+              <textarea
+                aria-label={author + ' ' + t('关联作品')}
+                placeholder="source:id"
+                value={(authorWorks[author] ?? []).join('\n')}
+                onChange={(event) =>
+                  onChange({ blockedAuthorWorks: { ...authorWorks, [author]: lines(event.target.value) } })
+                }
+              />
+            </label>
+          ))}
+        </details>
+      ) : null}
+
+      <h3 style={{ marginBlock: '12px 6px' }}>{t('10大常见雷点预设包')}</h3>
+      <div className="block-preset-list">
+        {blockPresets.map((preset) => {
+          const config = presets[preset.id] ?? {};
+          const isOn = config.on === true;
+          const hasStrong = preset.strongEntries.length > 0 || (Array.isArray(config.strongEntries) && config.strongEntries.length > 0);
+          const activeCount = new Set([
+            ...(Array.isArray(config.entries) ? (config.entries as string[]) : preset.entries),
+            ...(config.strong === true
+              ? Array.isArray(config.strongEntries)
+                ? (config.strongEntries as string[])
+                : preset.strongEntries
+              : []),
+          ]).size;
+          const update = (patch: Record<string, unknown>) =>
+            onChange({ blockPresets: { ...presets, [preset.id]: { ...config, ...patch } } });
+          return (
+            <details key={preset.id}>
+              <summary>
+                <span>{t(preset.name)}</span>
+                <small className="muted" style={{ marginInlineStart: 8 }}>
+                  {isOn ? `${t('已启用')} · ${activeCount}` : `${preset.entries.length}`}
+                </small>
+              </summary>
+              <div className="block-preset-controls">
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={isOn}
+                    onChange={(event) => update({ on: event.target.checked })}
+                  />
+                  {t('启用预设')}
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={config.title === true}
+                    onChange={(event) => update({ title: event.target.checked })}
+                  />
+                  {t('同时匹配标题')}
+                </label>
+                {hasStrong ? (
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={config.strong === true}
+                      onChange={(event) => update({ strong: event.target.checked })}
+                    />
+                    {t('启用强规则')}
+                  </label>
+                ) : null}
+              </div>
+              {!compact ? (
+                <>
+                  <label>
+                    {t('屏蔽词')}
+                    <textarea
+                      value={((config.entries ?? preset.entries) as readonly string[]).join('\n')}
+                      onChange={(event) => update({ entries: lines(event.target.value) })}
+                    />
+                  </label>
+                  {hasStrong ? (
+                    <label>
+                      {t('强规则')}
+                      <textarea
+                        value={((config.strongEntries ?? preset.strongEntries) as readonly string[]).join('\n')}
+                        onChange={(event) => update({ strongEntries: lines(event.target.value) })}
+                      />
+                    </label>
+                  ) : null}
+                  <details>
+                    <summary>{t('别名')}</summary>
+                    {((config.entries ?? preset.entries) as readonly string[]).map((entry) => (
+                      <label key={entry}>
+                        {entry}
+                        <textarea
+                          value={((config.aliases as Record<string, string[]> | undefined)?.[entry] ?? []).join('\n')}
+                          onChange={(event) =>
+                            update({
+                              aliases: { ...((config.aliases as object) ?? {}), [entry]: lines(event.target.value) },
+                            })
+                          }
+                        />
+                      </label>
+                    ))}
+                  </details>
+                  <button
+                    type="button"
+                    className="chip"
+                    onClick={() => update({ entries: [...preset.entries], strongEntries: [...preset.strongEntries], aliases: {} })}
+                  >
+                    {t('恢复默认规则')}
+                  </button>
+                </>
+              ) : null}
+            </details>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+export function BlockRulesSheet({
+  open,
+  onClose,
+  settings,
+  onSettingsUpdated,
+  onOpenFullSettings,
+}: {
+  open: boolean;
+  onClose: () => void;
+  settings: Record<string, unknown>;
+  onSettingsUpdated?: (next: Record<string, unknown>) => void;
+  onOpenFullSettings?: () => void;
+}) {
+  const [draft, setDraft] = useState<Record<string, unknown>>(settings);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+
+  useEffect(() => {
+    if (open) {
+      setDraft(settings);
+      setSaveError('');
+    }
+  }, [open, settings]);
+
+  const applyPatch = async (patch: Record<string, unknown>) => {
+    const next = { ...draft, ...patch };
+    setDraft(next);
+    setSaving(true);
+    setSaveError('');
+    try {
+      const res = await api.updateSettings(patch);
+      const merged = res.settings ?? next;
+      setDraft(merged);
+      onSettingsUpdated?.(merged);
+      window.dispatchEvent(new Event('hp:invalidate'));
+    } catch (reason) {
+      setSaveError(reason instanceof Error ? reason.message : t('保存失败'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const activeCount = countActiveBlockRules(draft);
+
+  return (
+    <AdaptiveSheet
+      open={open}
+      title={t('订阅屏蔽词')}
+      onClose={onClose}
+      footer={
+        <div className="block-sheet-footer">
+          <span className="muted">
+            {saving
+              ? t('正在保存')
+              : t('已生效 {count} 条规则', { count: activeCount })}
+          </span>
+          <div className="action-row">
+            {onOpenFullSettings ? (
+              <button
+                type="button"
+                className="chip"
+                onClick={() => {
+                  onClose();
+                  onOpenFullSettings();
+                }}
+              >
+                {t('前往完整内容过滤设置')}
+              </button>
+            ) : null}
+            <button type="button" className="primary-link" onClick={onClose}>
+              {t('完成')}
+            </button>
+          </div>
+        </div>
+      }
+    >
+      {saveError ? <p role="alert">{saveError}</p> : null}
+      <BlockPreferences settings={draft} onChange={(patch) => void applyPatch(patch)} compact />
+    </AdaptiveSheet>
+  );
+}
+
+export function QuickBlockSheet({
+  open,
+  onClose,
+  item,
+  sourceName,
+  settings,
+  onSettingsUpdated,
+}: {
+  open: boolean;
+  onClose: () => void;
+  item: {
+    source: string;
+    workId?: string;
+    title?: string;
+    author?: string;
+  } | null;
+  sourceName?: string;
+  settings: Record<string, unknown>;
+  onSettingsUpdated?: (next: Record<string, unknown>) => void;
+}) {
+  const [keyword, setKeyword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (open) {
+      setKeyword('');
+      setError('');
+    }
+  }, [open, item]);
+
+  const commit = async (patch: Record<string, unknown>, label: string) => {
+    setBusy(true);
+    setError('');
+    try {
+      const res = await api.updateSettings(patch);
+      onSettingsUpdated?.(res.settings ?? { ...settings, ...patch });
+      window.dispatchEvent(new Event('hp:invalidate'));
+      showToast(t('已添加屏蔽规则：{rule}', { rule: label }));
+      onClose();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : t('操作未完成，请重试。'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!item) return null;
+
+  const blockedWords = Array.isArray(settings.blockedWords) ? (settings.blockedWords as string[]) : [];
+  const blockedAuthors = Array.isArray(settings.blockedAuthors) ? (settings.blockedAuthors as string[]) : [];
+  const blockedWorks = Array.isArray(settings.blockedWorks) ? (settings.blockedWorks as string[]) : [];
+
+  const addWord = (word: string) => {
+    const clean = word.trim();
+    const err = validateBlockRule(clean);
+    if (err) {
+      setError(t(err));
+      return;
+    }
+    const nextWords = blockedWords.includes(clean) ? blockedWords : [...blockedWords, clean];
+    const autoAliases = knownAliasesForRule(clean);
+    const aliases = (settings.blockedTagAliases ?? {}) as Record<string, string[]>;
+    void commit(
+      {
+        blockedWords: nextWords,
+        ...(autoAliases.length
+          ? {
+              blockedTagAliases: {
+                ...aliases,
+                [clean]: [...new Set([...(aliases[clean] ?? []), ...autoAliases])],
+              },
+            }
+          : {}),
+      },
+      clean,
+    );
+  };
+
+  const addAuthor = () => {
+    if (!item.author) return;
+    const key = `${item.source}:${item.author}`;
+    const next = blockedAuthors.includes(key) ? blockedAuthors : [...blockedAuthors, key];
+    void commit({ blockedAuthors: next }, item.author);
+  };
+
+  const addWork = () => {
+    if (!item.workId) return;
+    const key = `${item.source}:${item.workId}`;
+    const next = blockedWorks.includes(key) ? blockedWorks : [...blockedWorks, key];
+    void commit({ blockedWorks: next }, item.title || key);
+  };
+
+  const addSource = () => {
+    const rule = `source:${item.source}`;
+    addWord(rule);
+  };
+
+  return (
+    <AdaptiveSheet open={open} title={t('快捷屏蔽')} onClose={onClose}>
+      <div className="quick-block-sheet">
+        {item.title ? <p className="muted quick-block-preview">{item.title}</p> : null}
+        {error ? <p role="alert">{error}</p> : null}
+
+        <div className="quick-block-options">
+          {item.author ? (
+            <button type="button" className="chip" disabled={busy} onClick={addAuthor}>
+              {t('屏蔽作者：{name}', { name: item.author })}
+            </button>
+          ) : null}
+          {item.workId ? (
+            <button type="button" className="chip" disabled={busy} onClick={addWork}>
+              {t('屏蔽此作品')}
+            </button>
+          ) : null}
+          <button type="button" className="chip" disabled={busy} onClick={addSource}>
+            {t('屏蔽此站点更新：{name}', { name: sourceName || item.source })}
+          </button>
+        </div>
+
+        <form
+          className="form-row"
+          style={{ marginTop: 12 }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (keyword.trim()) addWord(keyword);
+          }}
+        >
+          <label style={{ flex: 1 }}>
+            {t('按关键词屏蔽')}
+            <input
+              value={keyword}
+              onChange={(e) => {
+                setKeyword(e.target.value);
+                setError('');
+              }}
+              placeholder={t('输入标题或内容中的关键词')}
+              disabled={busy}
+            />
+          </label>
+          <button type="submit" className="primary-link" disabled={busy || !keyword.trim()}>
+            {t('添加屏蔽词')}
+          </button>
+        </form>
+      </div>
+    </AdaptiveSheet>
   );
 }

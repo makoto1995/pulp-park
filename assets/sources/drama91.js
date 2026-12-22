@@ -45,7 +45,7 @@
       "ru": {"91短剧": "Короткие сериалы 91", "AI短剧、漫剧与视频，支持推荐、分类、搜索和分集播放": "ИИ-мини-драмы, анимированные комиксы и видео с рекомендациями, категориями, поиском и просмотром по сериям", "成人漫剧": "Анимированные комиксы для взрослых", "成人短剧": "Короткие сериалы для взрослых", "真人剧": "Игровые сериалы"},
       "ar": {"91短剧": "مسلسلات 91 القصيرة", "AI短剧、漫剧与视频，支持推荐、分类、搜索和分集播放": "دراما قصيرة بالذكاء الاصطناعي وقصص مصورة متحركة وفيديوهات، مع توصيات وتصنيفات وبحث وتشغيل الحلقات", "成人漫剧": "قصص مصورة متحركة للبالغين", "成人短剧": "مسلسلات قصيرة للبالغين", "真人剧": "مسلسلات تمثيلية"},
     },
-    key: 'drama91', name: '91短剧', version: '0.0.14', minAppVersion: '0.13.6',
+    key: 'drama91', name: '91短剧', version: '0.0.15', minAppVersion: '0.13.6',
     type: 'video', category: 'aiDrama', color: '#E6C87A',
     description: 'AI短剧、漫剧与视频，支持推荐、分类、搜索和分集播放',
     homepage: 'https://91crdjai.com',
@@ -61,6 +61,33 @@
       'new2.hfdqcn.cn': ['new.hfdqcn.cn', 'image.hfdqcn.cn'],
     },
     network: { mode: 'native', vpnHint: true },
+    account: {
+      type: 'cookies', title: '登录', hint: '登录后可使用原站账号功能',
+      loginUrl: 'https://91crdjai.com/', cookieUrl: 'https://91crdjai.com', fields: [],
+      async login(values) {
+        const data = values && typeof values === 'object' ? { ...values } : {};
+        const tok = String(data.token || data.auth_token || data.user_token || '').trim();
+        delete data.token; delete data.auth_token; delete data.user_token;
+        if (Object.keys(data).length) await this.cookies.set('https://91crdjai.com', data);
+        if (tok) this.store.set('account', { name: '', token: tok });
+        const st = await this.account.status.call(this);
+        if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+        return { name: st.name };
+      },
+      async logout() {
+        await this.cookies.clear('https://91crdjai.com');
+        this.store.set('account', null);
+      },
+      async status() {
+        const saved = this.store.get('account');
+        const cookies = await this.cookies.get('https://91crdjai.com');
+        const hasCookie = Object.keys(cookies || {}).some((k) => /token|auth|session|user|uid|member/i.test(k) && cookies[k]);
+        if (!saved?.token && !hasCookie) {
+          return { loggedIn: false, configured: false, name: '' };
+        }
+        return { loggedIn: true, configured: true, name: String(saved?.name || '') };
+      },
+    },
     media: {
       mode: 'native', scope: 'session', origin: 'https://91crdjai.com',
       referrerDomains: ['crdj.net', 'pfofmozk.cc', 'kqxejzhv.cc'],

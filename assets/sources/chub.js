@@ -34,6 +34,10 @@
       tavernKind: kind,
     };
   }
+  function authHeaders(source) {
+    const key = String(source.store?.get?.('account')?.apiKey || '').trim();
+    return key ? { 'CH-API-KEY': key, Authorization: 'Bearer ' + key } : {};
+  }
   async function page(source, kind, keyword, number, sort) {
     if (!kinds.has(kind) || !Number.isInteger(number) || number < 1 || number > 1000) throw Park.error('CONFIG', '访问受限');
     const url = new URL('/search', GATEWAY);
@@ -42,7 +46,7 @@
       first: '24', page: String(number), sort: sort === 'created_at' ? 'created_at' : 'default',
       asc: 'false', nsfw: 'true', nsfl: 'false', nsfw_only: 'false', include_forks: 'true', count: 'true',
     })) url.searchParams.set(key, value);
-    const payload = await source.http.json(url.href);
+    const payload = await source.http.json(url.href, { headers: authHeaders(source) });
     const data = payload && payload.data;
     if (!data || !Array.isArray(data.nodes)) throw Park.error('PARSE', '站点返回了无效结果');
     const items = data.nodes.map(node => item(node, kind)).filter(Boolean);
@@ -53,7 +57,7 @@
     const entry = identity(id);
     const path = entry.path.split('/').map(encodeURIComponent).join('/');
     const url = API + '/api/' + (entry.kind === 'lorebook' ? 'lorebooks/' : 'characters/') + path + '?full=true';
-    const payload = await source.http.json(url);
+    const payload = await source.http.json(url, { headers: authHeaders(source) });
     const node = payload && payload.node;
     if (!node || pathOf(node, entry.kind) !== entry.path) throw Park.error('PARSE', '站点返回了无效结果');
     return {entry, node};
@@ -83,10 +87,51 @@
       ru: {'角色卡与世界书': 'Карточки и книги мира', '角色卡': 'Карточки', '世界书': 'Книги мира', '类型': 'Тип', '排序': 'Сортировка', '全部': 'Все', '热门': 'Популярное', '最新': 'Новое'},
       ar: {'角色卡与世界书': 'بطاقات الشخصيات وكتب العالم', '角色卡': 'بطاقات الشخصيات', '世界书': 'كتب العالم', '类型': 'النوع', '排序': 'الترتيب', '全部': 'الكل', '热门': 'الشائع', '最新': 'الأحدث'},
     },
-    key: 'chub', name: 'Chub AI', version: '0.0.4', minAppVersion: '0.14.0',
+    key: 'chub', name: 'Chub AI', version: '0.0.5', minAppVersion: '0.14.0',
     type: 'tavern', category: 'tavern', color: '#9B5B78',
     description: '角色卡与世界书', homepage: SITE, domains: ['chub.ai', 'charhub.io'],
     network: {vpnHint: true},
+    account: {
+      type: 'password', title: '登录', hint: '登录后可使用原站账号功能',
+      loginUrl: SITE + '/login', cookieUrl: SITE,
+      fields: [{ key: 'apiKey', label: 'API 密钥', secret: true }],
+      async login(values) {
+        const key = String(values?.apiKey || '').trim();
+        if (key) {
+          const res = await this.http.get(API + '/api/account', { headers: { 'CH-API-KEY': key, Authorization: 'Bearer ' + key } });
+          if (res.status === 401 || res.status === 403) throw Park.error('LOGIN_REQUIRED', '需要登录');
+          let name = '';
+          if (res.ok) {
+            try {
+              const info = res.json();
+              name = String(info?.username || info?.name || info?.user?.username || '');
+            } catch (_) {}
+          }
+          this.store.set('account', { apiKey: key, name });
+          return { name };
+        }
+        if (values && typeof values === 'object' && Object.keys(values).length) {
+          await this.cookies.set(SITE, values);
+          const st = await this.account.status.call(this);
+          if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+          return { name: st.name };
+        }
+        throw Park.error('LOGIN_REQUIRED', '需要登录');
+      },
+      async logout() {
+        this.store.set('account', null);
+        await this.cookies.clear(SITE);
+      },
+      async status() {
+        const saved = this.store.get('account');
+        const cookies = await this.cookies.get(SITE);
+        const hasCookie = Object.keys(cookies || {}).some((k) => /token|auth|session|user/i.test(k) && cookies[k]);
+        if (!saved?.apiKey && !hasCookie) {
+          return { loggedIn: false, configured: false, name: '' };
+        }
+        return { loggedIn: true, configured: true, name: String(saved?.name || '') };
+      },
+    },
     defaultFeed: 'characters',
     feeds: [{key: 'characters', label: '角色卡'}, {key: 'lorebooks', label: '世界书'}],
     searchFilters: [

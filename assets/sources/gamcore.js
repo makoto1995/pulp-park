@@ -56,10 +56,42 @@
     return {items: rows, page, hasNext};
   }
   Park.register({
-    key: 'gamcore', name: 'Gamcore', version: '0.0.3', minAppVersion: '0.13.0',
+    key: 'gamcore', name: 'Gamcore', version: '0.0.4', minAppVersion: '0.13.0',
     type: 'game', category: 'onlineGame', color: '#F5681B',
     description: '在线 HTML 与 Flash 游戏，支持分类和搜索', homepage: BASE, language: 'multi',
     domains: ['gamcore.com'], network: {mode: 'auto', vpnHint: true},
+    account: {
+      type: 'cookies', title: '登录', hint: '登录后可使用原站账号功能',
+      loginUrl: BASE + '/login', cookieUrl: BASE, fields: [],
+      async login(values) {
+        await this.cookies.set(BASE, values || {});
+        const st = await this.account.status.call(this);
+        if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+        return { name: st.name };
+      },
+      async logout() {
+        await this.cookies.clear(BASE);
+        this.store.set('account', null);
+      },
+      async status() {
+        const cookies = await this.cookies.get(BASE);
+        const hasAuth = Object.keys(cookies || {}).some((k) => /remember|auth|user|session|token/i.test(k) && cookies[k]);
+        if (!hasAuth) {
+          this.store.set('account', null);
+          return { loggedIn: false, configured: false, name: '' };
+        }
+        try {
+          const res = await this.http.get(BASE + '/');
+          if (res.ok && /\/logout\b|Log out|Sign out/i.test(res.body || '')) {
+            const name = String(this.store.get('account')?.name || '');
+            this.store.set('account', { name });
+            return { loggedIn: true, configured: true, name };
+          }
+        } catch (_) {}
+        const strong = Object.keys(cookies || {}).some((k) => /remember|auth|user|token/i.test(k) && cookies[k]);
+        return { loggedIn: strong || Boolean(this.store.get('account')), configured: strong || Boolean(this.store.get('account')), name: String(this.store.get('account')?.name || '') };
+      },
+    },
     linkPatterns: ['https?://(?:www\\.)?gamcore\\.com/games/([a-z0-9_]+)'],
     idPattern: '^([a-z0-9_]+)$', idExample: 'orbeffect',
     defaultFeed: 'popular',

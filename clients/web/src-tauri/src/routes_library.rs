@@ -313,41 +313,78 @@ async fn set_library(
 
 async fn get_library_updates(
     State(state): State<Arc<AppState>>,
-    Query(_q): Query<HashMap<String, String>>,
+    Query(q): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, ApiError> {
+    let include_blocked = q.get("includeBlocked").map(String::as_str) == Some("1");
     let st = state.clone();
-    let items = tokio::task::spawn_blocking(move || -> Result<Vec<Value>, ApiError> {
+    let (items, blocked_count) = tokio::task::spawn_blocking(move || -> Result<(Vec<Value>, usize), ApiError> {
         let raw_str = st.store.favorite_updates(None).unwrap_or_else(|_| "[]".into());
         let raw: Value = serde_json::from_str(&raw_str).unwrap_or_else(|_| json!([]));
         let arr = raw.as_array().cloned().unwrap_or_default();
-        Ok(arr
-            .into_iter()
-            .map(|mut row| {
-                if let (Some(src), Some(wid), Some(cov)) = (
-                    row["source"].as_str().map(str::to_string),
-                    row["workId"]
-                        .as_str()
-                        .or_else(|| row["work"].as_str())
-                        .map(str::to_string),
-                    row["cover"].as_str().map(str::to_string),
-                ) {
-                    if !cov.is_empty() {
-                        row["coverAuthorization"] = st.authorize_media(
-                            &src,
-                            &format!("cover:{src}:{wid}"),
-                            &cov,
-                            None,
-                        );
+        let filter = st.block_filter();
+        let mut out = Vec::with_capacity(arr.len());
+        let mut blocked_count = 0usize;
+        for mut row in arr {
+            let src = row["source"].as_str().unwrap_or("").to_string();
+            let wid = row["workId"]
+                .as_str()
+                .or_else(|| row["work"].as_str())
+                .unwrap_or("")
+                .to_string();
+            if let Some(cov) = row["cover"].as_str().map(str::to_string) {
+                if !src.is_empty() && !wid.is_empty() && !cov.is_empty() {
+                    row["coverAuthorization"] = st.authorize_media(
+                        &src,
+                        &format!("cover:{src}:{wid}"),
+                        &cov,
+                        None,
+                    );
+                }
+            }
+            if !src.is_empty() && !wid.is_empty() {
+                if row.get("tags").is_none() || row.get("authors").is_none() {
+                    let stored: Option<Value> = st
+                        .get_cached_work(&src, &wid)
+                        .or_else(|| {
+                            st.store
+                                .stored_work(src.clone(), wid.clone())
+                                .ok()
+                                .flatten()
+                                .and_then(|s| serde_json::from_str(&s).ok())
+                        });
+                    if let Some(w) = stored {
+                        if row.get("tags").is_none() {
+                            if let Some(t) = w.get("tags") {
+                                row["tags"] = t.clone();
+                            }
+                        }
+                        if row.get("authors").is_none() {
+                            if let Some(a) = w.get("authors") {
+                                row["authors"] = a.clone();
+                            }
+                        }
                     }
                 }
-                row
-            })
-            .collect())
+            }
+            if let Some(reason) = filter.match_subscription_event(&row) {
+                blocked_count += 1;
+                row["blocked"] = json!(true);
+                row["blockedReason"] = json!(reason);
+                if include_blocked {
+                    out.push(row);
+                }
+            } else {
+                row["blocked"] = json!(false);
+                out.push(row);
+            }
+        }
+        Ok((out, blocked_count))
     })
     .await
     .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
     Ok(Json(json!({
         "items": items,
+        "blockedCount": blocked_count,
         "page": { "limit": items.len().max(1), "nextCursor": Value::Null },
         "requestId": state.req_id(),
     })))
@@ -1872,19 +1909,42 @@ async fn list_subscriptions(
             .store
             .subscription_events_query(None, "", true, None, 500)
             .unwrap_or_else(|_| (Vec::new(), false));
-        let unread_ids: Vec<String> = unread_rows
-            .iter()
-            .filter_map(|e| {
-                e["key"]
+        let filter = st.block_filter();
+        let mut sub_labels: HashMap<String, String> = HashMap::new();
+        for item in &items {
+            if let Some(id) = item["subscriptionId"].as_str() {
+                let lbl = item["label"]
                     .as_str()
-                    .or_else(|| e["eventKey"].as_str())
-                    .map(str::to_string)
-            })
-            .collect();
+                    .filter(|s| !s.trim().is_empty())
+                    .or_else(|| item["target"].as_str())
+                    .unwrap_or("")
+                    .to_string();
+                sub_labels.insert(id.to_string(), lbl);
+            }
+        }
+        let mut source_meta: HashMap<String, (String, String)> = HashMap::new();
+        let mut unread_ids: Vec<String> = Vec::with_capacity(unread_rows.len());
+        let mut blocked_unread_count = 0usize;
+        for row in unread_rows {
+            let eid = row["key"]
+                .as_str()
+                .or_else(|| row["eventKey"].as_str())
+                .map(str::to_string);
+            let Some(eid) = eid else { continue };
+            if filter.subscriptions_enabled() {
+                let (mapped, _) = map_subscription_event(&st, row, &sub_labels, &mut source_meta);
+                if filter.match_subscription_event(&mapped).is_some() {
+                    blocked_unread_count += 1;
+                    continue;
+                }
+            }
+            unread_ids.push(eid);
+        }
         Ok(json!({
             "items": items,
             "intervalMs": interval_ms,
             "unreadCount": unread_ids.len(),
+            "blockedUnreadCount": blocked_unread_count,
             "unreadEventIds": unread_ids,
             "page": { "limit": items.len().max(1), "nextCursor": Value::Null },
             "requestId": st.req_id(),
@@ -2122,29 +2182,55 @@ fn map_subscription_event(
         .and_then(|r| r["summary"].as_str())
         .filter(|s| !s.is_empty())
         .map(str::to_string);
-    let author = route
+    let mut author = route
         .and_then(|r| r["author"].as_str())
         .filter(|s| !s.is_empty())
         .map(str::to_string);
+    let mut tags: Option<Value> = route.and_then(|r| r.get("tags")).filter(|v| v.is_array()).cloned();
+    let mut authors: Option<Value> = route.and_then(|r| r.get("authors")).filter(|v| v.is_array()).cloned();
     let mut cover_url = route
         .and_then(|r| r["cover"].as_str())
         .filter(|s| !s.is_empty())
         .map(str::to_string);
     let mut cover_auth: Option<Value> = None;
 
-    if cover_url.is_none() && !source.is_empty() && !work_id.is_empty() {
+    if !source.is_empty() && !work_id.is_empty()
+        && (cover_url.is_none() || tags.is_none() || (author.is_none() && authors.is_none()))
+    {
         if let Some(cached) = state.get_cached_work(&source, &work_id) {
-            if cached.get("coverAuthorization").is_some_and(|v| v.is_object()) {
-                cover_auth = cached.get("coverAuthorization").cloned();
-            } else if let Some(u) = cached["cover"].as_str().filter(|s| !s.is_empty()) {
-                cover_url = Some(u.to_string());
+            if cover_url.is_none() {
+                if cached.get("coverAuthorization").is_some_and(|v| v.is_object()) {
+                    cover_auth = cached.get("coverAuthorization").cloned();
+                } else if let Some(u) = cached["cover"].as_str().filter(|s| !s.is_empty()) {
+                    cover_url = Some(u.to_string());
+                }
+            }
+            if tags.is_none() {
+                tags = cached.get("tags").filter(|v| v.is_array()).cloned();
+            }
+            if authors.is_none() {
+                authors = cached.get("authors").filter(|v| v.is_array()).cloned();
+            }
+            if author.is_none() {
+                author = cached["author"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string);
             }
         }
-        if cover_auth.is_none() && cover_url.is_none() {
+        if cover_auth.is_none() && cover_url.is_none() || tags.is_none() {
             if let Ok(Some(stored_str)) = state.store.stored_work(source.clone(), work_id.clone()) {
                 if let Ok(stored) = serde_json::from_str::<Value>(&stored_str) {
-                    if let Some(u) = stored["cover"].as_str().filter(|s| !s.is_empty()) {
-                        cover_url = Some(u.to_string());
+                    if cover_auth.is_none() && cover_url.is_none() {
+                        if let Some(u) = stored["cover"].as_str().filter(|s| !s.is_empty()) {
+                            cover_url = Some(u.to_string());
+                        }
+                    }
+                    if tags.is_none() {
+                        tags = stored.get("tags").filter(|v| v.is_array()).cloned();
+                    }
+                    if authors.is_none() {
+                        authors = stored.get("authors").filter(|v| v.is_array()).cloned();
                     }
                 }
             }
@@ -2232,6 +2318,12 @@ fn map_subscription_event(
     if let Some(auth_name) = author {
         obj["author"] = json!(auth_name);
     }
+    if let Some(auth_list) = authors {
+        obj["authors"] = auth_list;
+    }
+    if let Some(tag_list) = tags {
+        obj["tags"] = tag_list;
+    }
     (obj, needs_backfill)
 }
 
@@ -2267,6 +2359,7 @@ async fn list_subscription_events(
         .unwrap_or(100)
         .clamp(1, 500);
     let unread_only = q.get("unread").map(String::as_str) == Some("1");
+    let include_blocked = q.get("includeBlocked").map(String::as_str) == Some("1");
     let event_id = q
         .get("eventId")
         .map(|s| s.trim().to_string())
@@ -2277,17 +2370,7 @@ async fn list_subscription_events(
         .map(|(t, k)| (Some(t), k))
         .unwrap_or((None, String::new()));
     let st = state.clone();
-    let (items, has_next, backfill_ids) = tokio::task::spawn_blocking(move || {
-        let (raw_items, has_next) = st
-            .store
-            .subscription_events_query(
-                after_time,
-                &after_key,
-                unread_only,
-                event_id.as_deref(),
-                limit,
-            )
-            .unwrap_or_else(|_| (Vec::new(), false));
+    let (items, blocked_count, next_cursor, backfill_ids) = tokio::task::spawn_blocking(move || {
         let mut sub_labels: HashMap<String, String> = HashMap::new();
         if let Ok(targets_str) = st.store.subscription_targets() {
             if let Ok(rows) = serde_json::from_str::<Vec<Value>>(&targets_str) {
@@ -2304,29 +2387,89 @@ async fn list_subscription_events(
                 }
             }
         }
+        let filter = st.block_filter();
+        let skip_block = include_blocked || event_id.is_some();
         let mut source_meta: HashMap<String, (String, String)> = HashMap::new();
-        let mut out = Vec::with_capacity(raw_items.len());
+        let mut out: Vec<Value> = Vec::with_capacity(limit as usize);
         let mut missing_sub_ids: Vec<String> = Vec::new();
-        for raw in raw_items {
-            let (mapped, needs_backfill) =
-                map_subscription_event(&st, raw, &sub_labels, &mut source_meta);
-            if needs_backfill {
-                if let Some(tids) = mapped["targets"].as_array() {
-                    for tid in tids {
-                        if let Some(s) = tid.as_str() {
-                            if !missing_sub_ids.iter().any(|x| x == s) {
-                                missing_sub_ids.push(s.to_string());
+        let mut blocked_count = 0usize;
+        let mut cur_after_time = after_time;
+        let mut cur_after_key = after_key;
+        let mut last_raw_cursor: Option<(i64, String)> = None;
+        let mut has_more_upstream = false;
+
+        // Scan up to 5 batches so pagination stays full even when some events are filtered out.
+        for _round in 0..5 {
+            let (raw_items, batch_has_next) = st
+                .store
+                .subscription_events_query(
+                    cur_after_time,
+                    &cur_after_key,
+                    unread_only,
+                    event_id.as_deref(),
+                    limit,
+                )
+                .unwrap_or_else(|_| (Vec::new(), false));
+            has_more_upstream = batch_has_next;
+            if raw_items.is_empty() {
+                break;
+            }
+            for raw in raw_items {
+                let (mut mapped, needs_backfill) =
+                    map_subscription_event(&st, raw, &sub_labels, &mut source_meta);
+                if let (Some(ts), Some(key)) = (
+                    mapped["createdAt"].as_i64(),
+                    mapped["event_id"].as_str().map(str::to_string),
+                ) {
+                    last_raw_cursor = Some((ts, key));
+                }
+                let reason = filter.match_subscription_event(&mapped);
+                if let Some(ref r) = reason {
+                    blocked_count += 1;
+                    mapped["blocked"] = json!(true);
+                    mapped["blockedReason"] = json!(r);
+                    if !skip_block {
+                        continue;
+                    }
+                } else {
+                    mapped["blocked"] = json!(false);
+                }
+                if needs_backfill {
+                    if let Some(tids) = mapped["targets"].as_array() {
+                        for tid in tids {
+                            if let Some(s) = tid.as_str() {
+                                if !missing_sub_ids.iter().any(|x| x == s) {
+                                    missing_sub_ids.push(s.to_string());
+                                }
                             }
                         }
                     }
                 }
+                out.push(mapped);
+                if out.len() >= limit as usize {
+                    break;
+                }
             }
-            out.push(mapped);
+            if out.len() >= limit as usize || !has_more_upstream || skip_block {
+                break;
+            }
+            if let Some((ts, ref key)) = last_raw_cursor {
+                cur_after_time = Some(ts);
+                cur_after_key = key.clone();
+            } else {
+                break;
+            }
         }
-        (out, has_next, missing_sub_ids)
+
+        let next_cursor = if has_more_upstream {
+            last_raw_cursor.map(|(ts, key)| encode_event_cursor(ts, &key))
+        } else {
+            None
+        };
+        (out, blocked_count, next_cursor, missing_sub_ids)
     })
     .await
-    .unwrap_or_else(|_| (Vec::new(), false, Vec::new()));
+    .unwrap_or_else(|_| (Vec::new(), 0, None, Vec::new()));
 
     // Trigger one-shot background cover/summary backfill for legacy events missing metadata.
     if !backfill_ids.is_empty() {
@@ -2366,17 +2509,9 @@ async fn list_subscription_events(
         }
     }
 
-    let next_cursor = if has_next {
-        items.last().and_then(|last| {
-            let ts = last["createdAt"].as_i64()?;
-            let key = last["event_id"].as_str()?;
-            Some(encode_event_cursor(ts, key))
-        })
-    } else {
-        None
-    };
     Ok(Json(json!({
         "items": items,
+        "blockedCount": blocked_count,
         "nextCursor": next_cursor,
         "page": { "limit": limit, "nextCursor": next_cursor },
         "requestId": state.req_id(),

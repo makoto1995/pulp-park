@@ -9,12 +9,51 @@ Park.register({
     ru: {"成人视频目录、搜索与多清晰度 MP4": "Каталог видео для взрослых, поиск и MP4 разных качеств"},
     ar: {"成人视频目录、搜索与多清晰度 MP4": "دليل فيديو للبالغين مع البحث وملفات MP4 متعددة الجودة"},
   },
-  key: 'eporner', name: 'Eporner', version: '0.0.12', minAppVersion: '0.13.6', type: 'video', category: 'adult', language: 'en',
+  key: 'eporner', name: 'Eporner', version: '0.0.13', minAppVersion: '0.13.6', type: 'video', category: 'adult', language: 'en',
   color: '#e84b39', homepage: 'https://www.eporner.com/', description: '成人视频目录、搜索与多清晰度 MP4',
   domains: ['eporner.com'], network: {mode: 'native', vpnHint: true},
   media: {mode: 'native', scope: 'session', origin: 'https://www.eporner.com'},
   imageNetwork: {mode: 'browser', origin: 'https://www.eporner.com', domains: ['eporner.com']},
   imageHeaders: {Referer: 'https://www.eporner.com/'},
+  account: {
+    type: 'cookies', title: '登录', hint: '登录后可使用原站账号功能',
+    loginUrl: 'https://www.eporner.com/login/', cookieUrl: 'https://www.eporner.com', fields: [],
+    async login(values) {
+      await this.cookies.set('https://www.eporner.com', values || {});
+      const st = await this.account.status.call(this);
+      if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+      return { name: st.name };
+    },
+    async logout() {
+      await this.cookies.clear('https://www.eporner.com');
+      this.store.set('account', null);
+    },
+    async status() {
+      const cookies = await this.cookies.get('https://www.eporner.com');
+      const hasAuth = Object.keys(cookies || {}).some((k) => /^(?:EP_USER|eporner_user|PHPSESSID|remember|auth)/i.test(k) && cookies[k]);
+      if (!hasAuth) {
+        this.store.set('account', null);
+        return { loggedIn: false, configured: false, name: '' };
+      }
+      try {
+        const res = await this.http.get('https://www.eporner.com/');
+        if (res.ok) {
+          const body = String(res.body || '');
+          if (/\/logout\/|Log out|Sign out/i.test(body)) {
+            const m = /href=["']\/profile\/([^/"']+)\/["']/i.exec(body);
+            const name = m ? decodeURIComponent(m[1]) : String(this.store.get('account')?.name || '');
+            this.store.set('account', { name });
+            return { loggedIn: true, configured: true, name };
+          }
+          if (/href=["']\/login\/["']/i.test(body) && !/\/logout\//i.test(body)) {
+            this.store.set('account', null);
+            return { loggedIn: false, configured: false, name: '' };
+          }
+        }
+      } catch (_) {}
+      return { loggedIn: Boolean(this.store.get('account')), configured: Boolean(this.store.get('account')), name: String(this.store.get('account')?.name || '') };
+    },
+  },
   idPattern: '^[A-Za-z0-9]{1,32}$', defaultFeed: 'recommended', feeds: [{key: 'recommended', label: '推荐', options: [{key: 'sort', label: '排序', default: 'top-weekly', values: [{value: 'top-weekly', label: '本周热门'}, {value: 'top-rated', label: '评分'}, {value: 'latest', label: '最新'}, {value: 'most-popular', label: '热门'}]}]},
     {key: 'categories', label: '分类', options: [{key: 'category', label: '分类', default: 'all', dynamic: true, values: []}]}],
   searchFilters: [{key: 'sort', label: '排序', default: 'top-weekly', values: [{value: 'top-weekly', label: '本周热门'}, {value: 'top-rated', label: '评分'}, {value: 'latest', label: '最新'}, {value: 'most-popular', label: '热门'}]}],

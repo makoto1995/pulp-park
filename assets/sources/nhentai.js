@@ -53,7 +53,7 @@ Park.register({
   },
   key: 'nhentai',
   name: 'nhentai',
-  version: '0.0.14', minAppVersion: '0.10.5',
+  version: '0.0.15', minAppVersion: '0.10.5',
   type: 'comic',
   category: 'doujin',
   color: '#ED2553',
@@ -65,7 +65,54 @@ Park.register({
   idPattern: '^(?:nh)?(\\d{1,7})$',
   idExample: '177013',
   imageHeaders: { Referer: 'https://nhentai.net/' },
+  domains: ['nhentai.net'],
   network: { vpnHint: true, headers: { Accept: 'application/json' } },
+
+  account: {
+    type: 'cookies',
+    title: '登录',
+    hint: '登录后可使用原站账号功能',
+    loginUrl: 'https://nhentai.net/login/',
+    cookieUrl: 'https://nhentai.net',
+    fields: [],
+    async login(values) {
+      await this.cookies.set('https://nhentai.net', values || {});
+      const st = await this.account.status.call(this);
+      if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+      return { name: st.name };
+    },
+    async logout() {
+      await this.cookies.clear('https://nhentai.net');
+      this.store.set('account', null);
+    },
+    async status() {
+      const cookies = await this.cookies.get('https://nhentai.net');
+      const hasSession = Boolean(cookies && cookies.sessionid);
+      if (!hasSession) {
+        this.store.set('account', null);
+        return { loggedIn: false, configured: false, name: '' };
+      }
+      try {
+        const res = await this.http.get('https://nhentai.net/', { headers: { Accept: 'text/html' } });
+        if (res.ok) {
+          const m = /href=["']\/users\/\d+\/([^/"']+)\/["']/i.exec(res.body || '');
+          if (m || /\/logout\//i.test(res.body || '')) {
+            const name = m ? decodeURIComponent(m[1]) : String(this.store.get('account')?.name || '');
+            this.store.set('account', { name });
+            return { loggedIn: true, configured: true, name };
+          }
+          if (/\/login\//i.test(res.body || '') && !/Just a moment/i.test(res.body || '')) {
+            this.store.set('account', null);
+            return { loggedIn: false, configured: false, name: '' };
+          }
+        }
+      } catch (_) {
+        /* Cloudflare or transient error: fall back to verified sessionid cookie */
+      }
+      const name = String(this.store.get('account')?.name || '');
+      return { loggedIn: true, configured: true, name };
+    },
+  },
 
   settings: [
     {

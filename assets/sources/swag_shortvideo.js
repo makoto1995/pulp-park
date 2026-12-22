@@ -43,11 +43,38 @@ Park.register({
       '视频编号无效': 'معرّف الفيديو غير صالح', '播放器地址暂不可用': 'المشغل غير متاح', '搜索关键词过长': 'كلمة البحث طويلة جداً'
     }
   },
-  key: 'swag_shortvideo', name: 'SWAG 短视频', version: '0.0.7', minAppVersion: '0.13.6', type: 'video', category: 'shortvideo',
+  key: 'swag_shortvideo', name: 'SWAG 短视频', version: '0.0.8', minAppVersion: '0.13.6', type: 'video', category: 'shortvideo',
   color: '#e83e8c', description: '台湾与日本成人短视频，支持原生播放', language: 'zh-Hant',
   homepage: 'https://swag.live/', domains: ['swag.live'],
   network: {mode: 'native', origin: 'https://swag.live', vpnHint: true},
   media: {mode: 'native', scope: 'session', origin: 'https://swag.live'},
+  account: {
+    type: 'cookies', title: '登录', hint: '仅显示公开内容；会员内容请在原站登录后查看',
+    loginUrl: 'https://swag.live/', cookieUrl: 'https://swag.live', fields: [],
+    async login(values) {
+      const data = values && typeof values === 'object' ? { ...values } : {};
+      const tok = String(data.access_token || data.token || data.swag_token || '').trim();
+      delete data.access_token; delete data.token; delete data.swag_token;
+      if (Object.keys(data).length) await this.cookies.set('https://swag.live', data);
+      if (tok) this.store.set('account', { name: '', token: tok });
+      const st = await this.account.status.call(this);
+      if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+      return { name: st.name };
+    },
+    async logout() {
+      await this.cookies.clear('https://swag.live');
+      this.store.set('account', null);
+    },
+    async status() {
+      const saved = this.store.get('account');
+      const cookies = await this.cookies.get('https://swag.live');
+      const hasCookie = Object.keys(cookies || {}).some((k) => /token|auth|session|user|uid/i.test(k) && cookies[k]);
+      if (!saved?.token && !hasCookie) {
+        return { loggedIn: false, configured: false, name: '' };
+      }
+      return { loggedIn: true, configured: true, name: String(saved?.name || '') };
+    },
+  },
   imageHeaders: {Referer: 'https://swag.live/'},
   imageNetwork: {mode: 'browser', origin: 'https://public.swag.live', domains: ['public.swag.live']},
   idPattern: '^[a-f0-9]{24}$', linkPatterns: ['swag\\.live/(?:post|message)/([a-f0-9]{24})(?:[/?#]|$)'],
@@ -59,7 +86,9 @@ Park.register({
     return id;
   },
   async api(path, options = {}) {
-    const r = await this.http.get(this.API + path, {headers: {Referer: this.BASE + '/', 'Accept-Language': 'zh-TW', ...(options.headers || {})}, timeout: 20000});
+    const savedTok = this.store.get('account')?.token || '';
+    const authHeader = savedTok ? {Authorization: /^Bearer\s+/i.test(savedTok) ? savedTok : 'Bearer ' + savedTok} : {};
+    const r = await this.http.get(this.API + path, {headers: {Referer: this.BASE + '/', 'Accept-Language': 'zh-TW', ...authHeader, ...(options.headers || {})}, timeout: 20000});
     if (!r.ok) throw Park.error(r.status === 404 ? 'NOT_FOUND' : 'HTTP', r.status === 404 ? '视频不存在' : '短视频请求失败', {status: r.status});
     try { return {data: r.json(), headers: r.headers || {}, url: r.url}; } catch (_) { throw Park.error('PARSE', '短视频数据无效'); }
   },

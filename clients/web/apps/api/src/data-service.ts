@@ -18,6 +18,7 @@ import { open, realpath } from 'node:fs/promises';
 import { checkRawZipBudget, streamRawZip } from './raw-zip.js';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { FastifyInstance, FastifyReply } from 'fastify';
+import { matchSubscriptionBlockReason } from '@hentai-park/domain-model';
 import { sourceContract } from '@hentai-park/source-contract';
 import type { WebDaemon } from './daemon.js';
 import {
@@ -63,14 +64,65 @@ export function markContentRead(db: DatabaseSync, ids: string[]) {
   return { eventIds: ids, readAt: now };
 }
 
+function readBlockSettings(db: DatabaseSync): Row {
+  const keys = [
+    'blockedWords',
+    'blockedAuthors',
+    'blockedWorks',
+    'hidePreviews',
+    'blockedTagAliases',
+    'blockPresets',
+    'blockedAuthorWorks',
+    'filterSubscriptionsByBlockRules',
+  ];
+  const placeholders = keys.map(() => '?').join(',');
+  const rows = db
+    .prepare(`SELECT key, value_json FROM app_settings WHERE key IN (${placeholders})`)
+    .all(...keys) as Row[];
+  const out: Row = {};
+  for (const row of rows) {
+    try {
+      out[String(row.key)] = JSON.parse(String(row.value_json));
+    } catch {
+      /* ignore malformed row */
+    }
+  }
+  return out;
+}
+
 export function subscriptionUnread(db: DatabaseSync) {
-  const ids = db
+  const settings = readBlockSettings(db);
+  const rows = db
     .prepare(
-      'SELECT se.event_id FROM subscription_events se LEFT JOIN event_read_states rs ON rs.event_id=se.event_id WHERE rs.event_id IS NULL ORDER BY observed_at',
+      `SELECT se.event_id, se.payload_json, s.source, s.label, s.target
+       FROM subscription_events se
+       JOIN subscriptions s ON s.subscription_id=se.subscription_id
+       LEFT JOIN event_read_states rs ON rs.event_id=se.event_id
+       WHERE rs.event_id IS NULL
+       ORDER BY se.observed_at`,
     )
-    .all()
-    .map((row) => String(row.event_id));
-  return { unreadCount: ids.length, unreadEventIds: ids.slice(0, 500) };
+    .all() as Row[];
+  const ids: string[] = [];
+  let blockedUnreadCount = 0;
+  for (const row of rows) {
+    let payload: Row = {};
+    try {
+      payload = JSON.parse(String(row.payload_json ?? '{}')) as Row;
+    } catch {
+      /* ignore */
+    }
+    const candidate = {
+      ...payload,
+      source: row.source,
+      targetLabels: [String(row.label ?? row.target ?? '')].filter(Boolean),
+    };
+    if (matchSubscriptionBlockReason(candidate, settings) !== null) {
+      blockedUnreadCount += 1;
+      continue;
+    }
+    ids.push(String(row.event_id));
+  }
+  return { unreadCount: ids.length, blockedUnreadCount, unreadEventIds: ids.slice(0, 500) };
 }
 
 function dataMutation(
@@ -706,6 +758,7 @@ export function registerDataRoutes(router: FastifyInstance, options: { db: Datab
     const query = request.query as Row;
     const limit = Number(query.limit ?? 500);
     if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw fail();
+    const includeBlocked = query.includeBlocked === '1';
     const eventId = query.eventId === undefined ? null : text(query.eventId, 128);
     let time: string | null = null;
     let lastId = '';
@@ -716,20 +769,29 @@ export function registerDataRoutes(router: FastifyInstance, options: { db: Datab
         [time, lastId] = pair as [string, string];
       } catch { throw fail(); }
     }
-    const rows = db
-      .prepare(
-        `SELECT se.*,s.source,CASE WHEN rs.event_id IS NULL THEN 1 ELSE 0 END AS unread FROM subscription_events se
-         JOIN subscriptions s ON s.subscription_id=se.subscription_id
-         LEFT JOIN event_read_states rs ON rs.event_id=se.event_id
-         WHERE (?=0 OR rs.event_id IS NULL) AND (? IS NULL OR (se.observed_at,se.event_id)<(?,?))
-         ${eventId === null ? '' : 'AND se.event_id=?'}
-         ORDER BY se.observed_at DESC,se.event_id DESC LIMIT ?`,
-      )
-      .all(query.unread === '1' ? 1 : 0, time, time, lastId, ...(eventId === null ? [] : [eventId]), limit + 1) as Row[];
-    const hasNext = rows.length > limit;
-    if (hasNext) rows.pop();
-    const targetsByEvent = new Map<string, string[]>();
-    if (rows.length) {
+    const blockSettings = readBlockSettings(db);
+    const skipBlock = includeBlocked || eventId !== null;
+    const collected: Row[] = [];
+    let blockedCount = 0;
+    let hasNext = false;
+    let lastRawPair: [string, string] | null = null;
+
+    for (let round = 0; round < 5; round++) {
+      const rows = db
+        .prepare(
+          `SELECT se.*,s.source,s.label AS sub_label,s.target AS sub_target,CASE WHEN rs.event_id IS NULL THEN 1 ELSE 0 END AS unread FROM subscription_events se
+           JOIN subscriptions s ON s.subscription_id=se.subscription_id
+           LEFT JOIN event_read_states rs ON rs.event_id=se.event_id
+           WHERE (?=0 OR rs.event_id IS NULL) AND (? IS NULL OR (se.observed_at,se.event_id)<(?,?))
+           ${eventId === null ? '' : 'AND se.event_id=?'}
+           ORDER BY se.observed_at DESC,se.event_id DESC LIMIT ?`,
+        )
+        .all(query.unread === '1' ? 1 : 0, time, time, lastId, ...(eventId === null ? [] : [eventId]), limit + 1) as Row[];
+      hasNext = rows.length > limit;
+      if (hasNext) rows.pop();
+      if (!rows.length) break;
+
+      const targetsByEvent = new Map<string, string[]>();
       const ids = rows.map((r) => String(r.event_id));
       const placeholders = ids.map(() => '?').join(',');
       const targetRows = db
@@ -741,17 +803,41 @@ export function registerDataRoutes(router: FastifyInstance, options: { db: Datab
         list.push(String(tr.subscription_id));
         targetsByEvent.set(eid, list);
       }
+
+      for (const row of rows) {
+        lastRawPair = [String(row.observed_at), String(row.event_id)];
+        const payload = JSON.parse(String(row.payload_json ?? '{}')) as Row;
+        const targetLabels = [String(row.sub_label ?? row.sub_target ?? '')].filter(Boolean);
+        const mapped: Row = {
+          ...row,
+          ...payload,
+          source: row.source,
+          event_id: row.event_id,
+          unread: row.unread,
+          targets: targetsByEvent.get(String(row.event_id)) ?? [],
+          ...(Array.isArray(payload.targetLabels) ? {} : { targetLabels }),
+        };
+        const reason = matchSubscriptionBlockReason(mapped, blockSettings);
+        if (reason !== null) {
+          blockedCount += 1;
+          mapped.blocked = true;
+          mapped.blockedReason = reason;
+          if (!skipBlock) continue;
+        } else {
+          mapped.blocked = false;
+        }
+        collected.push(mapped);
+        if (collected.length >= limit) break;
+      }
+
+      if (collected.length >= limit || !hasNext || skipBlock || !lastRawPair) break;
+      [time, lastId] = lastRawPair;
     }
+
     return {
-      nextCursor: hasNext ? Buffer.from(JSON.stringify([rows.at(-1)!.observed_at, rows.at(-1)!.event_id])).toString('base64url') : null,
-      items: rows.map((row) => ({
-        ...row,
-        ...JSON.parse(String(row.payload_json ?? '{}')),
-        source: row.source,
-        event_id: row.event_id,
-        unread: row.unread,
-        targets: targetsByEvent.get(String(row.event_id)) ?? [],
-      })),
+      nextCursor: hasNext && lastRawPair ? Buffer.from(JSON.stringify(lastRawPair)).toString('base64url') : null,
+      blockedCount,
+      items: collected,
     };
   });
 

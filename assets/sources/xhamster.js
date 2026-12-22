@@ -11,12 +11,46 @@ Park.register({
     ru: {'综合成人视频，支持推荐、搜索和多清晰度播放': 'Видео для взрослых с рекомендациями, поиском и выбором качества'},
     ar: {'综合成人视频，支持推荐、搜索和多清晰度播放': 'فيديوهات للبالغين مع توصيات وبحث وخيارات جودة متعددة'},
   },
-  key: 'xhamster', name: 'xHamster', version: '0.0.4', minAppVersion: '0.13.6',
+  key: 'xhamster', name: 'xHamster', version: '0.0.5', minAppVersion: '0.13.6',
   type: 'video', category: 'adult', language: 'en', color: '#F15B2A',
   homepage: 'https://xhamster.com', description: '综合成人视频，支持推荐、搜索和多清晰度播放',
   domains: ['xhamster.com'], network: {mode: 'auto', vpnHint: true},
   imageHeaders: {Referer: 'https://xhamster.com/'},
   media: {mode: 'native', scope: 'session', origin: 'https://xhamster.com'},
+  account: {
+    type: 'cookies', title: '登录', hint: '登录后可使用原站账号功能',
+    loginUrl: 'https://xhamster.com/login', cookieUrl: 'https://xhamster.com', fields: [],
+    async login(values) {
+      await this.cookies.set(this.BASE, values || {});
+      const st = await this.account.status.call(this);
+      if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+      return { name: st.name };
+    },
+    async logout() {
+      await this.cookies.clear(this.BASE);
+      this.store.set('account', null);
+    },
+    async status() {
+      const cookies = await this.cookies.get(this.BASE);
+      const hasAuth = Boolean(cookies && (cookies.auth_token || cookies.uid || cookies.user_id || cookies.xh_auth));
+      if (!hasAuth) {
+        this.store.set('account', null);
+        return { loggedIn: false, configured: false, name: '' };
+      }
+      try {
+        const res = await this.http.get(this.BASE + '/');
+        if (res.ok) {
+          const m = /"username"\s*:\s*"([^"]{1,64})"/.exec(res.body || '');
+          if (m || /\/logout\b/i.test(res.body || '')) {
+            const name = m ? m[1] : String(this.store.get('account')?.name || '');
+            this.store.set('account', { name });
+            return { loggedIn: true, configured: true, name };
+          }
+        }
+      } catch (_) {}
+      return { loggedIn: true, configured: true, name: String(this.store.get('account')?.name || '') };
+    },
+  },
   linkPatterns: ['\\b(?:[a-z0-9-]+\\.)*xhamster\\.com/videos/(' + xhamsterVideoId + ')(?:/)?(?:[?#]|$)'],
   idPattern: xhamsterIdPattern.source,
   defaultFeed: 'recommended', feeds: [{key: 'recommended', label: '推荐'}, {key: 'latest', label: '最新'}],

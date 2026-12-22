@@ -1,5 +1,5 @@
 Park.register({
-  key: 'metadata-javdb', name: 'JavDB', version: '0.0.5', minAppVersion: '0.11.0',
+  key: 'metadata-javdb', name: 'JavDB', version: '0.0.6', minAppVersion: '0.11.0',
   type: 'video', category: 'jav', metadataOnly: true,
   description: '作品资料与磁链', homepage: 'https://javdb.com/',
   domains: ['javdb.com'],
@@ -14,6 +14,49 @@ Park.register({
     },
   },
   imageHeaders: { Referer: 'https://javdb.com/' },
+  account: {
+    type: 'cookies', title: '登录', hint: '登录后可使用原站账号功能',
+    loginUrl: 'https://javdb.com/login', cookieUrl: 'https://javdb.com', fields: [],
+    async login(values) {
+      await this.cookies.set('https://javdb.com', values || {});
+      const st = await this.account.status.call(this);
+      if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+      return { name: st.name };
+    },
+    async logout() {
+      await this.cookies.clear('https://javdb.com');
+      this.store.set('account', null);
+    },
+    async status() {
+      const cookies = await this.cookies.get('https://javdb.com');
+      const hasRemember = Boolean(cookies && cookies.remember_me_token);
+      const hasSession = Boolean(cookies && cookies._jdb_session);
+      if (!hasRemember && !hasSession) {
+        this.store.set('account', null);
+        return { loggedIn: false, configured: false, name: '' };
+      }
+      try {
+        const res = await this.http.get('https://javdb.com/users/profile');
+        if (res.ok) {
+          const body = String(res.body || '');
+          if (/\/logout\b|登出|退出|Sign out/i.test(body) && !/form\[action="\/user_sessions"\]|action=["']\/user_sessions["']/i.test(body)) {
+            const doc = Park.html.parse(body);
+            const name = Park.html.text(doc.querySelector('.navbar-item .username, .user-name, .profile-name')) || String(this.store.get('account')?.name || '');
+            this.store.set('account', { name });
+            return { loggedIn: true, configured: true, name };
+          }
+          if (/\/login\b/i.test(res.url || '') || /action=["']\/user_sessions["']/i.test(body)) {
+            this.store.set('account', null);
+            return { loggedIn: false, configured: false, name: '' };
+          }
+        }
+      } catch (_) {}
+      if (hasRemember) {
+        return { loggedIn: true, configured: true, name: String(this.store.get('account')?.name || '') };
+      }
+      return { loggedIn: false, configured: false, name: '' };
+    },
+  },
   i18n: {
     'zh-Hant': { '欧美': '歐美', '作品资料与磁链': '作品資料與磁鏈' },
     ja: { '作品资料与磁链': '作品情報とマグネットリンク' },

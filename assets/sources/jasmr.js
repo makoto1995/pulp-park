@@ -21,13 +21,51 @@ Park.register({
     ru: {'日语同人音声与视频，外挂字幕暂不可用': 'Японские аудио и видео; внешние субтитры недоступны', '分级':'Возрастной рейтинг', '全年龄':'Для всех возрастов', '发布时间':'Дата публикации', '近一年':'За год', '最短时长（分钟）':'Минимальная длительность (мин)', '最长时长（分钟）':'Максимальная длительность (мин)', '搜索曲目名称':'Искать названия дорожек'},
     ar: {'日语同人音声与视频，外挂字幕暂不可用': 'أعمال صوتية وفيديو يابانية؛ الترجمات الخارجية غير متاحة حاليًا', '分级':'التصنيف العمري', '全年龄':'جميع الأعمار', '发布时间':'تاريخ النشر', '近一年':'العام الماضي', '最短时长（分钟）':'الحد الأدنى للمدة (دقائق)', '最长时长（分钟）':'الحد الأقصى للمدة (دقائق)', '搜索曲目名称':'البحث في أسماء المقاطع'},
   },
-  key: 'jasmr', name: 'JASMR', version: '0.0.3', minAppVersion: '0.13.6',
+  key: 'jasmr', name: 'JASMR', version: '0.0.4', minAppVersion: '0.13.6',
   type: 'voice', category: 'asmr', color: '#675B83',
   description: '日语同人音声与视频，外挂字幕暂不可用',
   homepage: 'https://www.jasmr.net', domains: ['jasmr.net'],
   network: {vpnHint: true},
   media: {mode: 'native', scope: 'session', origin: 'https://www.jasmr.net'},
   imageHeaders: {Referer: 'https://www.jasmr.net/'},
+  account: {
+    type: 'cookies', title: '登录', hint: '登录后可使用原站账号功能',
+    loginUrl: 'https://www.jasmr.net/login', cookieUrl: 'https://www.jasmr.net', fields: [],
+    async login(values) {
+      await this.cookies.set(this.BASE, values || {});
+      const st = await this.account.status.call(this);
+      if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+      return { name: st.name };
+    },
+    async logout() {
+      await this.cookies.clear(this.BASE);
+      this.store.set('account', null);
+    },
+    async status() {
+      const cookies = await this.cookies.get(this.BASE);
+      const hasSession = Object.keys(cookies || {}).some((k) => /session|auth|token|user|next-auth/i.test(k) && cookies[k]);
+      if (!hasSession) {
+        this.store.set('account', null);
+        return { loggedIn: false, configured: false, name: '' };
+      }
+      try {
+        const res = await this.http.get(this.BASE + '/api/auth/session');
+        if (res.ok) {
+          const data = res.json();
+          if (data && data.user) {
+            const name = String(data.user.name || data.user.email || '');
+            this.store.set('account', { name });
+            return { loggedIn: true, configured: true, name };
+          }
+          if (data && typeof data === 'object' && Object.keys(data).length === 0) {
+            this.store.set('account', null);
+            return { loggedIn: false, configured: false, name: '' };
+          }
+        }
+      } catch (_) {}
+      return { loggedIn: true, configured: true, name: String(this.store.get('account')?.name || '') };
+    },
+  },
   defaultFeed: 'popular', feeds: [{key: 'popular', label: '热门', options: filters('viewsDescending')},
     {key: 'new', label: '最新', options: filters('dateDescending')}],
   searchFilters: filters('relevanceDescending'),

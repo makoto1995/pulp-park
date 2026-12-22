@@ -23,6 +23,25 @@ export type BlockSettings = {
   blockedTagAliases?: unknown;
   blockPresets?: unknown;
   blockedAuthorWorks?: unknown;
+  filterSubscriptionsByBlockRules?: unknown;
+};
+
+export type BlockableSubscriptionItem = {
+  source?: unknown;
+  workId?: unknown;
+  id?: unknown;
+  contentId?: unknown;
+  content_id?: unknown;
+  title?: unknown;
+  workTitle?: unknown;
+  chapterTitle?: unknown;
+  summary?: unknown;
+  author?: unknown;
+  authors?: unknown;
+  uploader?: unknown;
+  tags?: unknown;
+  targetLabels?: unknown;
+  previewOnly?: unknown;
 };
 
 const strings = (value: unknown) =>
@@ -385,4 +404,231 @@ export function matchWorkBlockReason(work: BlockableWork, settings: BlockSetting
 
 export function isWorkBlocked(work: BlockableWork, settings: BlockSettings): boolean {
   return matchWorkBlockReason(work, settings) !== null;
+}
+
+export function countActiveBlockRules(settings: BlockSettings | Record<string, unknown> | null | undefined): number {
+  if (!settings || typeof settings !== 'object') return 0;
+  const s = settings as BlockSettings;
+  let total =
+    strings(s.blockedWords).length +
+    strings(s.blockedAuthors).length +
+    strings(s.blockedWorks).length;
+  const presets =
+    s.blockPresets && typeof s.blockPresets === 'object'
+      ? (s.blockPresets as Record<string, Record<string, unknown>>)
+      : {};
+  for (const preset of blockPresets) {
+    const config = presets[preset.id];
+    if (config?.on !== true) continue;
+    const baseEntries = Array.isArray(config.entries) ? strings(config.entries) : [...preset.entries];
+    const strongEntries = config.strong
+      ? Array.isArray(config.strongEntries)
+        ? strings(config.strongEntries)
+        : [...preset.strongEntries]
+      : [];
+    const active = new Set([...baseEntries, ...strongEntries]);
+    total += active.size;
+  }
+  return total;
+}
+
+export function matchSubscriptionBlockReason(
+  item: BlockableSubscriptionItem,
+  settings: BlockSettings | Record<string, unknown> | null | undefined,
+): string | null {
+  if (!settings || typeof settings !== 'object') return null;
+  const s = settings as BlockSettings;
+  if (s.filterSubscriptionsByBlockRules === false) return null;
+
+  const source = String(item.source ?? '').trim();
+  const workId = String(item.workId ?? item.contentId ?? item.content_id ?? item.id ?? '').trim();
+  const titles = [item.title, item.workTitle, item.chapterTitle]
+    .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    .map((v) => v.trim());
+  const summary = typeof item.summary === 'string' ? item.summary.trim() : '';
+  const targetLabels = strings(item.targetLabels).map((v) => v.trim()).filter(Boolean);
+
+  if (
+    workId &&
+    strings(s.blockedWorks).some(
+      (v) => v === `${source}:${workId}` || v === JSON.stringify([source, workId]),
+    )
+  ) {
+    return 'work';
+  }
+
+  const normalizedTags = normalizeWorkTags(item.tags);
+  const tagAuthors = normalizedTags
+    .filter((t) => t.namespace === 'artist' || t.namespace === 'author' || t.namespace === 'group')
+    .map((t) => t.label);
+  const authors = [
+    ...strings(item.authors),
+    ...(Array.isArray(item.authors)
+      ? item.authors.flatMap((a) =>
+          a && typeof a === 'object'
+            ? typeof (a as Record<string, unknown>).name === 'string'
+              ? [(a as Record<string, unknown>).name as string]
+              : typeof (a as Record<string, unknown>).label === 'string'
+                ? [(a as Record<string, unknown>).label as string]
+                : []
+            : [],
+        )
+      : []),
+    ...(typeof item.author === 'string' ? [item.author] : []),
+    ...(typeof item.uploader === 'string' ? [item.uploader] : []),
+    ...tagAuthors,
+  ]
+    .map((a) => a.trim())
+    .filter(Boolean);
+
+  if (
+    strings(s.blockedAuthors).some((value) => {
+      const target = value.toLocaleLowerCase();
+      return authors.some(
+        (author) =>
+          author.toLocaleLowerCase() === target || `${source}:${author}`.toLocaleLowerCase() === target,
+      );
+    })
+  ) {
+    return 'author';
+  }
+
+  const authorWorks =
+    s.blockedAuthorWorks && typeof s.blockedAuthorWorks === 'object'
+      ? (s.blockedAuthorWorks as Record<string, unknown>)
+      : {};
+  if (
+    workId &&
+    strings(s.blockedAuthors).some((author) =>
+      strings(authorWorks[author]).includes(`${source}:${workId}`),
+    )
+  ) {
+    return 'author';
+  }
+
+  if (s.hidePreviews === true && item.previewOnly === true) {
+    return 'preview';
+  }
+
+  const aliasMap =
+    s.blockedTagAliases && typeof s.blockedTagAliases === 'object'
+      ? (s.blockedTagAliases as Record<string, unknown>)
+      : {};
+
+  const expandRule = (entry: string, aliases: Record<string, unknown>): string[] => {
+    const rule = parseBlockRule(entry);
+    const prefix = rule.scope ? `${rule.scope}:` : '';
+    const extra = rule.translatable
+      ? [...knownAliasesForRule(entry), ...strings(aliases[entry])]
+      : strings(aliases[entry]);
+    return [entry, ...new Set(extra.map((alias) => `${prefix}${alias}`))];
+  };
+
+  const fullTexts = [...titles, ...(summary ? [summary] : []), ...authors, ...targetLabels];
+
+  for (const raw of strings(s.blockedWords)) {
+    let variants: string[];
+    try {
+      variants = expandRule(raw, aliasMap);
+    } catch {
+      continue;
+    }
+    for (const variant of variants) {
+      try {
+        const rule = parseBlockRule(variant);
+        switch (rule.scope) {
+          case '':
+          case 'all':
+            if (
+              normalizedTags.some((t) => rule.test(t.label)) ||
+              fullTexts.some((text) => rule.test(text, true, false))
+            ) {
+              return raw;
+            }
+            break;
+          case 'title':
+            if (titles.some((t) => rule.test(t, true, false))) return raw;
+            break;
+          case 'summary':
+            if (summary && rule.test(summary, true, false)) return raw;
+            break;
+          case 'author':
+            if (authors.some((a) => rule.test(a) || rule.test(a, true, false))) return raw;
+            break;
+          case 'work':
+            if (workId && (rule.test(workId) || rule.test(`${source}:${workId}`))) return raw;
+            break;
+          case 'source':
+            if (source && rule.test(source)) return raw;
+            break;
+          case 'tag':
+            if (normalizedTags.some((t) => rule.test(t.label))) return raw;
+            break;
+          default:
+            if (normalizedTags.some((t) => t.namespace === rule.scope && rule.test(t.label))) {
+              return raw;
+            }
+            break;
+        }
+      } catch {
+        // Ignore malformed rule
+      }
+    }
+  }
+
+  const presets =
+    s.blockPresets && typeof s.blockPresets === 'object'
+      ? (s.blockPresets as Record<string, Record<string, unknown>>)
+      : {};
+  const presetTexts = [...titles, ...(summary ? [summary] : [])];
+
+  for (const preset of blockPresets) {
+    const config = presets[preset.id];
+    if (config?.on !== true) continue;
+    const aliases = (config.aliases as Record<string, unknown>) ?? {};
+    const baseEntries = Array.isArray(config.entries) ? strings(config.entries) : [...preset.entries];
+    const strongEntries = config.strong
+      ? Array.isArray(config.strongEntries)
+        ? strings(config.strongEntries)
+        : [...preset.strongEntries]
+      : [];
+    const activeRules = [...new Set([...baseEntries, ...strongEntries])];
+    // For subscriptions, match titles/summary whenever preset.title is enabled OR the event carries no tags.
+    const matchTextInSubscription = config.title !== false || normalizedTags.length === 0;
+
+    for (const entry of activeRules) {
+      let variants: string[];
+      try {
+        const baseRule = parseBlockRule(entry);
+        if (baseRule.scope === 'title' && config.title === false) continue;
+        variants = expandRule(entry, aliases);
+      } catch {
+        continue;
+      }
+      for (const variant of variants) {
+        try {
+          const rule = parseBlockRule(variant);
+          if (rule.scope !== 'title' && normalizedTags.some((t) => rule.test(t.label))) {
+            return `${preset.name}：${entry}`;
+          }
+          if (matchTextInSubscription && rule.scope !== 'tag') {
+            if (presetTexts.some((text) => rule.test(text, true, true))) {
+              return `${preset.name}：${entry}`;
+            }
+          }
+        } catch {
+          // Ignore malformed preset rule
+        }
+      }
+    }
+  }
+
+  return null;
+}
+
+export function isSubscriptionBlocked(
+  item: BlockableSubscriptionItem,
+  settings: BlockSettings | Record<string, unknown> | null | undefined,
+): boolean {
+  return matchSubscriptionBlockReason(item, settings) !== null;
 }

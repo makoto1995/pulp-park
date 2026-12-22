@@ -25,7 +25,7 @@
 
 | 分類 | 網站 / 服務 |
 | --- | --- |
-| 音聲 | Hentai ASMR · ASMRHoney · Literotica Audio · ASMR Gay · ASMR Moon · EroASMR · JASMR |
+| 音聲 | Hentai ASMR · ASMRHoney · Literotica Audio · ASMR Gay · ASMR Moon · EroASMR · JASMR · ASMR Online |
 | 吃瓜 | 每日大賽 · 黑料網 · 51吃瓜網 |
 | 三次元美圖 | PixiBB · 秀人網 · PornPics · CosplayTele · NudeCosplay |
 | 二次元美圖 | Danbooru · yande.re · Gelbooru · e621 |

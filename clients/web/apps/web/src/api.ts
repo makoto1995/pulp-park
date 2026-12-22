@@ -371,6 +371,10 @@ export type LibraryUpdateItem = {
   category: string;
   updatedAt: string;
   coverAuthorization?: MediaTokenRequest;
+  tags?: unknown;
+  authors?: string[];
+  blocked?: boolean;
+  blockedReason?: string;
 };
 export type DomainEvent = Omit<Partial<ModelDomainEvent<Record<string, unknown>>>, 'eventType'> & {
   eventType: EventType | 'sync.required' | 'download.telemetry';
@@ -869,8 +873,8 @@ export const api = {
     request<{ match: Pick<ApiWork, 'source' | 'workId' | 'title' | 'category' | 'presentation'> | null }>(
       '/api/v1/library/similar-favorite' + query({ source, workId }), { signal },
     ),
-  libraryUpdates: (params: { cursor?: string; limit?: number } = {}, signal?: AbortSignal) =>
-    request<ApiEnvelope<LibraryUpdateItem>>('/api/v1/library/updates' + query(params), { signal }),
+  libraryUpdates: (params: { cursor?: string; limit?: number; includeBlocked?: number } = {}, signal?: AbortSignal) =>
+    request<ApiEnvelope<LibraryUpdateItem> & { blockedCount?: number }>('/api/v1/library/updates' + query(params), { signal }),
   setLibrary: async (body: { source: string; workId: string; favorite?: boolean; categoryIds?: string[]; version?: number }) => {
     const saved = await request<LibraryEntry>('/api/v1/library', {
       method: 'POST',

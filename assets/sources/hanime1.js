@@ -48,7 +48,7 @@ Park.register({
   },
   key: 'hanime1',
   name: 'Hanime1',
-  version: '0.0.13', minAppVersion: '0.13.6',
+  version: '0.0.14', minAppVersion: '0.13.6',
   type: 'video',
   category: 'anime',
   color: '#E5355F',
@@ -60,8 +60,58 @@ Park.register({
   idPattern: '^(\\d{1,8})$',
   idExample: '408297',
   imageHeaders: { Referer: 'https://hanime1.me/' },
+  domains: ['hanime1.me'],
   network: { mode: 'browser', origin: 'https://hanime1.me', vpnHint: true },
   media: { mode: 'native', scope: 'session', origin: 'https://hanime1.me' },
+
+  account: {
+    type: 'cookies',
+    title: '登录',
+    hint: '登录后可使用原站账号功能',
+    loginUrl: 'https://hanime1.me/login',
+    cookieUrl: 'https://hanime1.me',
+    fields: [],
+    async login(values) {
+      await this.cookies.set('https://hanime1.me', values || {});
+      const st = await this.account.status.call(this);
+      if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+      return { name: st.name };
+    },
+    async logout() {
+      await this.cookies.clear('https://hanime1.me');
+      this.store.set('account', null);
+    },
+    async status() {
+      const cookies = await this.cookies.get('https://hanime1.me');
+      const keys = Object.keys(cookies || {});
+      const hasRemember = keys.some((k) => /^remember_web_/i.test(k) && cookies[k]);
+      const hasSession = keys.some((k) => /^(?:hanime1_session|laravel_session|XSRF-TOKEN)$/i.test(k) && cookies[k]);
+      if (!hasRemember && !hasSession) {
+        this.store.set('account', null);
+        return { loggedIn: false, configured: false, name: '' };
+      }
+      try {
+        const res = await this.http.get('https://hanime1.me/playlists');
+        if (res.ok) {
+          const body = String(res.body || '');
+          if (/\/logout\b|登出|Sign out/i.test(body)) {
+            const m = /href=["']https?:\/\/hanime1\.me\/user\/\d+["'][^>]*>([^<]{1,64})/i.exec(body);
+            const name = m ? m[1].trim() : String(this.store.get('account')?.name || '');
+            this.store.set('account', { name });
+            return { loggedIn: true, configured: true, name };
+          }
+          if (/\/login\b/i.test(res.url || '') && !hasRemember) {
+            this.store.set('account', null);
+            return { loggedIn: false, configured: false, name: '' };
+          }
+        }
+      } catch (_) {}
+      if (hasRemember || this.store.get('account')) {
+        return { loggedIn: true, configured: true, name: String(this.store.get('account')?.name || '') };
+      }
+      return { loggedIn: false, configured: false, name: '' };
+    },
+  },
 
   settings: [
     {

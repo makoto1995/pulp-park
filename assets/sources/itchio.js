@@ -62,7 +62,7 @@
     return {items: rows, page, hasNext: next};
   }
   Park.register({
-    key: 'itchio', name: 'itch.io', version: '0.0.5', minAppVersion: '0.13.2',
+    key: 'itchio', name: 'itch.io', version: '0.0.6', minAppVersion: '0.13.2',
     type: 'game', category: 'onlineGame', color: '#FA5C5C',
     description: '独立网页游戏，支持语言和标签浏览', homepage: BASE, language: 'multi',
     domains: ['itch.io'], network: {mode: 'auto', vpnHint: true, confirmation: {
@@ -79,6 +79,35 @@
         },
       },
     }},
+    account: {
+      type: 'cookies', title: '登录', hint: '登录后可使用原站账号功能',
+      loginUrl: BASE + '/login', cookieUrl: BASE, fields: [],
+      async login(values) {
+        if (values && typeof values === 'object' && Object.keys(values).length) {
+          await this.cookies.set(BASE, values);
+        }
+        const st = await this.account.status.call(this);
+        if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+        return { name: st.name };
+      },
+      async logout() {
+        await this.cookies.clear(BASE);
+        this.store.set('account', null);
+      },
+      async status() {
+        const cookies = await this.cookies.get(BASE);
+        if (!cookies || !Object.keys(cookies).length) return { loggedIn: false, configured: false, name: '' };
+        try {
+          const res = await this.http.get(BASE + '/my-collections', { followRedirects: false });
+          const loc = String(res.headers?.location || res.headers?.Location || '');
+          const loggedIn = res.status === 200 && !/\/login\b/i.test(res.url || '') && !/\/login\b/i.test(loc);
+          return { loggedIn, configured: loggedIn, name: '' };
+        } catch (_) {
+          const loggedIn = !!cookies.itchio_token;
+          return { loggedIn, configured: loggedIn, name: '' };
+        }
+      },
+    },
     linkPatterns: ['https?://([a-z0-9-]+\\.itch\\.io/[a-z0-9-]+)'],
     defaultFeed: 'popular', feeds: [{key: 'popular', label: '热门', options}],
     searchFilters: [

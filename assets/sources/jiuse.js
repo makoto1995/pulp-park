@@ -356,7 +356,7 @@
     },
     key: 'jiuse',
     name: '九色',
-    version: '0.0.1',
+    version: '0.0.2',
     minAppVersion: '0.13.6',
     type: 'video',
     category: 'adult',
@@ -377,6 +377,54 @@
       scope: 'session',
       origin: 'https://jiuse.ai',
       referrerDomains: ['91porny.com', 'jiuse.icu'],
+    },
+    account: {
+      type: 'cookies',
+      title: '登录',
+      hint: '登录后可使用原站账号功能',
+      loginUrl: 'https://jiuse.ai/',
+      cookieUrl: 'https://jiuse.ai',
+      fields: [],
+      async login(values) {
+        for (const origin of this.candidateOrigins()) {
+          try { await this.cookies.set(origin, values || {}); } catch (_) {}
+        }
+        const st = await this.account.status.call(this);
+        if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+        return { name: st.name };
+      },
+      async logout() {
+        for (const origin of this.candidateOrigins()) {
+          try { await this.cookies.clear(origin); } catch (_) {}
+        }
+        this.store.set('account', null);
+      },
+      async status() {
+        let activeOrigin = '';
+        let cookies = {};
+        for (const origin of this.candidateOrigins()) {
+          const c = await this.cookies.get(origin);
+          if (c && Object.keys(c).some((k) => /session|auth|token|user|remember|uid/i.test(k) && c[k])) {
+            activeOrigin = origin;
+            cookies = c;
+            break;
+          }
+        }
+        if (!activeOrigin) {
+          this.store.set('account', null);
+          return { loggedIn: false, configured: false, name: '' };
+        }
+        try {
+          const res = await this.http.get(activeOrigin + '/');
+          if (res.ok && /\/logout|退出登录|登出/i.test(res.body || '')) {
+            const name = String(this.store.get('account')?.name || '');
+            this.store.set('account', { name });
+            return { loggedIn: true, configured: true, name };
+          }
+        } catch (_) {}
+        const strong = Object.keys(cookies).some((k) => /remember|token|auth|uid/i.test(k) && cookies[k]);
+        return { loggedIn: strong || Boolean(this.store.get('account')), configured: strong || Boolean(this.store.get('account')), name: String(this.store.get('account')?.name || '') };
+      },
     },
     settings: [
       {

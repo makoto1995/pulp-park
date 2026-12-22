@@ -25,7 +25,7 @@ Al iniciar sesión manualmente en PicACG (哔咔漫画), la aplicación conserva
 
 | Categoría | Sitios / servicios |
 | --- | --- |
-| Voz y ASMR | Hentai ASMR · ASMRHoney · Literotica Audio · ASMR Gay · ASMR Moon · EroASMR · JASMR |
+| Voz y ASMR | Hentai ASMR · ASMRHoney · Literotica Audio · ASMR Gay · ASMR Moon · EroASMR · JASMR · ASMR Online |
 | Cotilleos | MRDS · Heiliao · 51CG |
 | Galerías fotográficas | PixiBB · XiuRen · PornPics · CosplayTele · NudeCosplay |
 | Ilustraciones | Danbooru · yande.re · Gelbooru · e621 |

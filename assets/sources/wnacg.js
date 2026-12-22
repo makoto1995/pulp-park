@@ -52,7 +52,7 @@
       "ru": {"3D漫画": "3D-комиксы", "AI图集": "Галереи ИИ", "CG画集": "Сборники CG-иллюстраций", "今年": "В этом году", "单行本": "Тома манги", "单行本（日文）": "Тома манги (японский)", "单行本（汉化）": "Тома манги (перевод на китайский)", "单行本（英文）": "Тома манги (английский)", "可搜索作品名、作者；支持 tag:标签 和 WNACG 编号直达。输入 tag:全彩 tag:原創 可同时匹配两个标签。": "Ищите по названию или автору; используйте tag:тег для поиска по тегу или ID WNACG для прямого открытия произведения. Введите tag:全彩 tag:原創 для поиска по обоим тегам.", "同人志（日文）": "Додзинси (японский)", "同人志（汉化）": "Додзинси (перевод на китайский)", "同人志（英文）": "Додзинси (английский)", "汉化漫画与图集，支持多话合集和自动切换线路": "Комиксы в переводе на китайский и галереи, сборники из нескольких глав и автоматическое переключение серверов", "短篇（日文）": "Короткие истории (японский)", "短篇（汉化）": "Короткие истории (перевод на китайский)", "短篇（英文）": "Короткие истории (английский)", "绅士漫画": "WNACG", "韩漫合集": "Сборники манхвы"},
       "ar": {"3D漫画": "قصص مصورة ثلاثية الأبعاد", "AI图集": "معارض صور بالذكاء الاصطناعي", "CG画集": "مجموعات رسومات CG", "今年": "هذا العام", "单行本": "مجلدات مانغا", "单行本（日文）": "مجلدات مانغا (اليابانية)", "单行本（汉化）": "مجلدات مانغا (مترجمة إلى الصينية)", "单行本（英文）": "مجلدات مانغا (الإنجليزية)", "可搜索作品名、作者；支持 tag:标签 和 WNACG 编号直达。输入 tag:全彩 tag:原創 可同时匹配两个标签。": "ابحث بالعنوان أو المؤلف؛ استخدم tag:وسم للبحث بالوسوم أو معرّف WNACG لفتح العمل مباشرة. اكتب ‎tag:全彩 tag:原創‎ لمطابقة الوسمين.", "同人志（日文）": "دوجينشي (اليابانية)", "同人志（汉化）": "دوجينشي (مترجم إلى الصينية)", "同人志（英文）": "دوجينشي (الإنجليزية)", "汉化漫画与图集，支持多话合集和自动切换线路": "قصص مصورة مترجمة إلى الصينية ومعارض صور، مع مجموعات متعددة الفصول وتبديل تلقائي للخوادم", "短篇（日文）": "قصص قصيرة (اليابانية)", "短篇（汉化）": "قصص قصيرة (مترجمة إلى الصينية)", "短篇（英文）": "قصص قصيرة (الإنجليزية)", "绅士漫画": "WNACG", "韩漫合集": "مجموعات مانهوا"},
     },
-    key: 'wnacg', name: '绅士漫画', version: '0.0.9', minAppVersion: '0.9.2', type: 'comic', category: 'doujin', color: '#E86F9C',
+    key: 'wnacg', name: '绅士漫画', version: '0.0.10', minAppVersion: '0.9.2', type: 'comic', category: 'doujin', color: '#E86F9C',
     description: '汉化漫画与图集，支持多话合集和自动切换线路',
     homepage: 'https://www.wnacg.com', language: 'multi',
     domains: ['wnacg.com', 'wnacg.ru', 'wn001.cfd', 'wn002.cfd', 'wn10.cfd', 'wnacg01.link', 'wnacg02.link'],
@@ -66,6 +66,79 @@
     network: { mode: 'native', headers: {
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
     } },
+    account: {
+      type: 'password',
+      title: '登录',
+      hint: '登录后可使用原站账号功能',
+      loginUrl: 'https://www.wnacg.com/users-login.html',
+      cookieUrl: 'https://www.wnacg.com',
+      fields: [
+        { key: 'username', label: '账号' },
+        { key: 'password', label: '密码', secret: true },
+      ],
+      async login(values) {
+        const origin = (this.origins && this.origins[0]) || 'https://www.wnacg.com';
+        if (values && (values.username || values.password)) {
+          const login_name = String(values.username || '').trim();
+          const login_pass = String(values.password || '');
+          if (!login_name || !login_pass) throw Park.error('LOGIN_REQUIRED', '需要登录');
+          const res = await this.http.post(origin + '/users-check_login.html', {
+            form: { normal: '1', login_name, login_pass, remember_pass: '1' },
+            headers: { Referer: origin + '/users-login.html', Origin: origin, 'X-Requested-With': 'XMLHttpRequest' },
+          });
+          if (!res.ok) throw Park.error('LOGIN_REQUIRED', '需要登录');
+          const st = await this.account.status.call(this);
+          if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+          const name = st.name || login_name;
+          this.store.set('account', { name });
+          return { name };
+        }
+        if (values && typeof values === 'object' && Object.keys(values).length) {
+          await this.cookies.set('https://www.wnacg.com', values);
+          if (origin !== 'https://www.wnacg.com') await this.cookies.set(origin, values);
+          const st = await this.account.status.call(this);
+          if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+          return { name: st.name };
+        }
+        throw Park.error('LOGIN_REQUIRED', '需要登录');
+      },
+      async logout() {
+        for (const o of [...new Set(['https://www.wnacg.com', ...(this.origins || [])])]) {
+          try { await this.cookies.clear(o); } catch (_) {}
+        }
+        this.store.set('account', null);
+      },
+      async status() {
+        const targets = [...new Set(['https://www.wnacg.com', ...(this.origins || [])])];
+        let activeOrigin = '';
+        for (const o of targets) {
+          const c = await this.cookies.get(o);
+          if (c && Object.keys(c).some((k) => /^(?:MPIC_auth|MPIC_uid|PHPSESSID|remember)/i.test(k) && c[k])) {
+            activeOrigin = o;
+            break;
+          }
+        }
+        if (!activeOrigin) {
+          this.store.set('account', null);
+          return { loggedIn: false, configured: false, name: '' };
+        }
+        try {
+          const res = await this.http.get(activeOrigin + '/users.html', { headers: { Referer: activeOrigin + '/' } });
+          if (res.ok && /users-logout\.html|登出|退出/i.test(res.body || '')) {
+            const doc = Park.html.parse(res.body);
+            const name = text(doc.querySelector('.user_name, .u_name, .header_login strong, .top_user strong')) || String(this.store.get('account')?.name || '');
+            this.store.set('account', { name });
+            return { loggedIn: true, configured: true, name };
+          }
+          if (res.ok && /users-check_login|name=["']login_name["']/i.test(res.body || '')) {
+            this.store.set('account', null);
+            return { loggedIn: false, configured: false, name: '' };
+          }
+        } catch (_) {}
+        const name = String(this.store.get('account')?.name || '');
+        return { loggedIn: true, configured: true, name };
+      },
+    },
     rankings: [{ key: 'ranking', label: '排行榜', category: 'doujin', metric: '站内热度', feed: 'ranking' }],
     defaultFeed: 'ranking',
     feeds: [

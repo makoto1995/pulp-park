@@ -9,12 +9,55 @@ Park.register({
     "ru": {"JAV 视频，支持热门、搜索与 HLS 播放": "JAV: популярное, поиск и воспроизведение HLS"},
     "ar": {"JAV 视频，支持热门、搜索与 HLS 播放": "فيديوهات JAV مع قوائم شائعة وبحث وتشغيل HLS"},
   },
-  key: 'jable', name: 'JableTV', version: '0.0.10', minAppVersion: '0.13.6', type: 'video', category: 'jav',
+  key: 'jable', name: 'JableTV', version: '0.0.11', minAppVersion: '0.13.6', type: 'video', category: 'jav',
   color: '#14B8A6', description: 'JAV 视频，支持热门、搜索与 HLS 播放',
   homepage: 'https://jable.tv', domains: ['jable.tv'], language: 'zh-Hant',
   network: {mode: 'browser', origin: 'https://jable.tv', vpnHint: true},
   media: {mode: 'native', scope: 'session', origin: 'https://jable.tv'},
   imageHeaders: {Referer: 'https://jable.tv/'},
+  account: {
+    type: 'cookies', title: '登录', hint: '登录后可使用原站收藏',
+    loginUrl: 'https://jable.tv/login/', cookieUrl: 'https://jable.tv', fields: [],
+    async login(values) {
+      await this.cookies.set('https://jable.tv', values || {});
+      const st = await this.account.status.call(this);
+      if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+      return { name: st.name };
+    },
+    async logout() {
+      await this.cookies.clear('https://jable.tv');
+      this.store.set('account', null);
+    },
+    async status() {
+      const cookies = await this.cookies.get('https://jable.tv');
+      const hasMember = Boolean(cookies && (cookies.kt_member || cookies.kt_is_visited && cookies.PHPSESSID));
+      const strongMember = Boolean(cookies && cookies.kt_member);
+      if (!hasMember) {
+        this.store.set('account', null);
+        return { loggedIn: false, configured: false, name: '' };
+      }
+      try {
+        const res = await this.http.get('https://jable.tv/my/');
+        if (res.ok) {
+          const body = String(res.body || '');
+          if (/\/logout\/|登出|Log out/i.test(body)) {
+            const m = /class=["'][^"']*username[^"']*["'][^>]*>([^<]{1,64})/i.exec(body);
+            const name = m ? m[1].trim() : String(this.store.get('account')?.name || '');
+            this.store.set('account', { name });
+            return { loggedIn: true, configured: true, name };
+          }
+          if (!strongMember && /\/login\//i.test(res.url || '')) {
+            this.store.set('account', null);
+            return { loggedIn: false, configured: false, name: '' };
+          }
+        }
+      } catch (_) {}
+      if (strongMember || this.store.get('account')) {
+        return { loggedIn: true, configured: true, name: String(this.store.get('account')?.name || '') };
+      }
+      return { loggedIn: false, configured: false, name: '' };
+    },
+  },
   linkPatterns: ['jable\\.tv/videos/([a-z0-9][a-z0-9-]{1,120})(?:/|[?#]|$)'],
   idPattern: '^[a-z0-9][a-z0-9-]{1,120}$', idExample: 'ipzz-961',
   rankings: [{key: 'today-hot', label: '今日热门', category: 'jav', section: 'site', metric: '站内热门', feed: 'today-hot'},

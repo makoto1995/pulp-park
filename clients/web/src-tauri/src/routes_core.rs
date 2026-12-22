@@ -195,6 +195,19 @@ async fn patch_settings(
             }
         }
     }
+    let block_changed = patch_obj.keys().any(|k| {
+        matches!(
+            k.as_str(),
+            "blockedWords"
+                | "blockedAuthors"
+                | "blockedWorks"
+                | "blockedTagAliases"
+                | "blockPresets"
+                | "blockedAuthorWorks"
+                | "hidePreviews"
+                | "filterSubscriptionsByBlockRules"
+        )
+    });
     let version = state
         .persist_settings(&next)
         .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "STORAGE"))?;
@@ -202,6 +215,9 @@ async fn patch_settings(
         .store
         .save_preference("settings".into(), next.to_string());
     state.emit_event("account.updated", json!({ "settings": true }));
+    if block_changed {
+        state.emit_event("subscription.updated", json!({ "blockRules": true }));
+    }
     Ok(Json(json!({
         "settings": next,
         "version": version,

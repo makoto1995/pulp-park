@@ -9,12 +9,52 @@ Park.register({
     "ru": {"成人视频播放数据解析失败": "Не удалось разобрать данные воспроизведения видео для взрослых", "综合成人视频，支持推荐、搜索和多清晰度播放": "Видео для взрослых с рекомендациями, поиском и выбором качества"},
     "ar": {"成人视频播放数据解析失败": "تعذر تحليل بيانات تشغيل الفيديو للبالغين", "综合成人视频，支持推荐、搜索和多清晰度播放": "فيديوهات للبالغين مع توصيات وبحث وخيارات جودة متعددة"},
   },
-  key: 'pornhub', name: 'Pornhub', version: '0.0.14', minAppVersion: '0.13.6', type: 'video', category: 'adult',
+  key: 'pornhub', name: 'Pornhub', version: '0.0.15', minAppVersion: '0.13.6', type: 'video', category: 'adult',
   color: '#FF9900', description: '综合成人视频，支持推荐、搜索和多清晰度播放',
   homepage: 'https://www.pornhub.com', domains: ['pornhub.com'], language: 'en',
   network: {mode: 'auto', origin: 'https://www.pornhub.com', vpnHint: true},
   imageHeaders: {Referer: 'https://www.pornhub.com/'},
   media: {mode: 'native', scope: 'session', origin: 'https://www.pornhub.com'},
+  account: {
+    type: 'cookies', title: '登录', hint: '登录后可使用原站账号功能',
+    loginUrl: 'https://www.pornhub.com/login', cookieUrl: 'https://www.pornhub.com', fields: [],
+    async login(values) {
+      await this.cookies.set(this.BASE, values || {});
+      const st = await this.account.status.call(this);
+      if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+      return { name: st.name };
+    },
+    async logout() {
+      await this.cookies.clear(this.BASE);
+      this.store.set('account', null);
+    },
+    async status() {
+      const cookies = await this.cookies.get(this.BASE);
+      const hasAuth = Boolean(cookies && (cookies.il || cookies.ss && cookies.accessAgeDisclaimerPH));
+      const strong = Boolean(cookies && cookies.il);
+      if (!hasAuth) {
+        this.store.set('account', null);
+        return { loggedIn: false, configured: false, name: '' };
+      }
+      try {
+        const res = await this.http.get(this.BASE + '/user/manage');
+        if (res.ok) {
+          const body = String(res.body || '');
+          if (/\/user\/logout|Log Out|Sign Out/i.test(body)) {
+            const m = /data-username=["']([^"']{1,64})["']|class=["'][^"']*username[^"']*["'][^>]*>([^<]{1,64})/i.exec(body);
+            const name = (m && (m[1] || m[2]) || '').trim() || String(this.store.get('account')?.name || '');
+            this.store.set('account', { name });
+            return { loggedIn: true, configured: true, name };
+          }
+          if (!strong && /\/login\b/i.test(res.url || '')) {
+            this.store.set('account', null);
+            return { loggedIn: false, configured: false, name: '' };
+          }
+        }
+      } catch (_) {}
+      return { loggedIn: strong || Boolean(this.store.get('account')), configured: strong || Boolean(this.store.get('account')), name: String(this.store.get('account')?.name || '') };
+    },
+  },
   linkPatterns: ['pornhub\\.com/view_video\\.php\\?(?:[^#]*&)?viewkey=([a-z0-9]{5,64})(?:&|#|$)'],
   idPattern: '^[a-z0-9]{5,64}$', idExample: '6aa2dcb8c56d1',
   defaultFeed: 'recommend', feeds: [

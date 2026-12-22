@@ -1240,6 +1240,15 @@ impl AppState {
         }))
     }
 
+    pub fn block_filter(&self) -> crate::block_filter::BlockFilter {
+        let settings = self
+            .settings
+            .read()
+            .map(|g| g.clone())
+            .unwrap_or_else(|_| json!({}));
+        crate::block_filter::BlockFilter::from_settings(&settings)
+    }
+
     pub fn persist_settings(&self, next: &Value) -> Result<u64, std::io::Error> {
         let _ = fs::create_dir_all(&self.park_root);
         let path = self.park_root.join("settings.json");
@@ -1680,6 +1689,13 @@ pub fn normalize_work(state: &AppState, source: &str, manifest: &Value, raw: &Va
                 }
             }
             obj.insert("tags".into(), Value::Array(norm));
+        }
+    }
+    let block_reason = state.block_filter().match_work(&out);
+    if let Some(reason) = block_reason {
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("blocked".into(), json!(true));
+            obj.insert("blockedReason".into(), json!(reason));
         }
     }
     state.cache_work(&out);

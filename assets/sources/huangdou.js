@@ -46,7 +46,7 @@
       "ru": {"高分推荐": "С высоким рейтингом", "黄豆短剧": "Короткие сериалы Huangdou"},
       "ar": {"高分推荐": "الأعلى تقييمًا", "黄豆短剧": "مسلسلات Huangdou القصيرة"},
     },
-    key: 'huangdou', name: '黄豆短剧', version: '0.0.14', minAppVersion: '0.13.6',
+    key: 'huangdou', name: '黄豆短剧', version: '0.0.15', minAppVersion: '0.13.6',
     type: 'video', category: 'aiDrama', color: '#FFC857',
     description: 'AI短剧与漫剧，支持分类、排行、搜索和分集播放',
     homepage: 'https://aihuangdou.com',
@@ -64,6 +64,33 @@
       'new2.hfdqcn.cn': ['new.hfdqcn.cn', 'image.hfdqcn.cn'],
     },
     network: { mode: 'native', vpnHint: true },
+    account: {
+      type: 'cookies', title: '登录', hint: '登录后可使用原站账号功能',
+      loginUrl: 'https://aihuangdou.com/', cookieUrl: 'https://aihuangdou.com', fields: [],
+      async login(values) {
+        const data = values && typeof values === 'object' ? { ...values } : {};
+        const tok = String(data.token || data.auth_token || data.user_token || '').trim();
+        delete data.token; delete data.auth_token; delete data.user_token;
+        if (Object.keys(data).length) await this.cookies.set('https://aihuangdou.com', data);
+        if (tok) this.store.set('account', { name: '', token: tok });
+        const st = await this.account.status.call(this);
+        if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+        return { name: st.name };
+      },
+      async logout() {
+        await this.cookies.clear('https://aihuangdou.com');
+        this.store.set('account', null);
+      },
+      async status() {
+        const saved = this.store.get('account');
+        const cookies = await this.cookies.get('https://aihuangdou.com');
+        const hasCookie = Object.keys(cookies || {}).some((k) => /token|auth|session|user|uid|member/i.test(k) && cookies[k]);
+        if (!saved?.token && !hasCookie) {
+          return { loggedIn: false, configured: false, name: '' };
+        }
+        return { loggedIn: true, configured: true, name: String(saved?.name || '') };
+      },
+    },
     media: {
       mode: 'native', scope: 'session', origin: 'https://aihuangdou.com',
       referrerDomains: ['sezbfidww.cc', 'fqbsvqpl.cc', 'mcdkghtu.cc'],

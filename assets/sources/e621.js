@@ -2,6 +2,24 @@
 'use strict';
 const E621_API = 'https://e621.net';
 const E621_UA = 'HentaiPark/0.17.2 (https://github.com/twobirdsfly/Hentai-Park)';
+const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+function toBase64(str) {
+  const bytes = [];
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    if (c < 0x80) bytes.push(c);
+    else if (c < 0x800) bytes.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
+    else bytes.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+  }
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const a = bytes[i], b = bytes[i + 1] ?? 0, c = bytes[i + 2] ?? 0;
+    out += B64_CHARS[a >> 2] + B64_CHARS[((a & 3) << 4) | (b >> 4)]
+      + (i + 1 < bytes.length ? B64_CHARS[((b & 15) << 2) | (c >> 6)] : '=')
+      + (i + 2 < bytes.length ? B64_CHARS[c & 63] : '=');
+  }
+  return out;
+}
 const IMAGE_EXTS = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
 const VIDEO_EXTS = ['mp4', 'webm'];
 
@@ -432,7 +450,7 @@ Park.register({
   },
   key: 'e621',
   name: 'e621',
-  version: '0.0.1',
+  version: '0.0.2',
   minAppVersion: '0.13.6',
   apiVersion: 2,
   type: 'comic',
@@ -445,6 +463,66 @@ Park.register({
   imageHeaders: { 'User-Agent': E621_UA },
   media: { mode: 'native', scope: 'session', origin: E621_API },
   network: { mode: 'native', vpnHint: true, headers: { 'User-Agent': E621_UA, Accept: 'application/json' } },
+  authHeaders() {
+    const cred = this.store.get('account');
+    if (cred && cred.login && cred.apiKey) {
+      return { Authorization: 'Basic ' + toBase64(cred.login + ':' + cred.apiKey) };
+    }
+    return {};
+  },
+  account: {
+    type: 'password',
+    title: '登录',
+    hint: '登录后可使用原站账号功能',
+    loginUrl: 'https://e621.net/session/new',
+    cookieUrl: 'https://e621.net',
+    fields: [
+      { key: 'username', label: '账号' },
+      { key: 'password', label: 'API 密钥', secret: true },
+    ],
+    async login(values) {
+      if (values && (values.username || values.password)) {
+        const login = String(values.username || '').trim();
+        const apiKey = String(values.password || '').trim();
+        if (!login || !apiKey) throw Park.error('LOGIN_REQUIRED', '需要登录');
+        const headers = { Authorization: 'Basic ' + toBase64(login + ':' + apiKey) };
+        const res = await this.http.get(E621_API + '/favorites.json', { params: { limit: 1 }, headers });
+        if (!res.ok) throw Park.error('LOGIN_REQUIRED', '需要登录');
+        this.store.set('account', { login, apiKey, name: login });
+        return { name: login };
+      }
+      if (values && typeof values === 'object' && Object.keys(values).length) {
+        await this.cookies.set(E621_API, values);
+        const st = await this.account.status.call(this);
+        if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+        return { name: st.name };
+      }
+      throw Park.error('LOGIN_REQUIRED', '需要登录');
+    },
+    async logout() {
+      this.store.set('account', null);
+      await this.cookies.clear(E621_API);
+    },
+    async status() {
+      const cred = this.store.get('account');
+      const cookies = await this.cookies.get(E621_API);
+      const hasCookie = Boolean(cookies && (cookies._e621_session || cookies.remember));
+      if ((!cred || !cred.apiKey) && !hasCookie) {
+        return { loggedIn: false, configured: false, name: '' };
+      }
+      if (cred && cred.login && cred.apiKey) {
+        try {
+          const res = await this.http.get(E621_API + '/favorites.json', { params: { limit: 1 }, headers: this.authHeaders() });
+          if (res.status === 401 || res.status === 403) {
+            this.store.set('account', null);
+            return { loggedIn: false, configured: false, name: '' };
+          }
+          if (res.ok) return { loggedIn: true, configured: true, name: String(cred.name || cred.login) };
+        } catch (_) {}
+      }
+      return { loggedIn: Boolean(cred?.apiKey || hasCookie), configured: true, name: String(cred?.name || cred?.login || '') };
+    },
+  },
   defaultFeed: 'popular',
   feeds: [
     {
@@ -479,7 +557,7 @@ Park.register({
 
   async listing(path, params, page) {
     const p = pageOf(page);
-    const data = await this.http.json(E621_API + path, { params: { ...params, page: p, limit: 24 } });
+    const data = await this.http.json(E621_API + path, { params: { ...params, page: p, limit: 24 }, headers: this.authHeaders() });
     const rows = Array.isArray(data) ? data : (data && Array.isArray(data.posts) ? data.posts : null);
     if (!rows) throw Park.error('PARSE', 'e621 返回无效数据');
     const items = [];
@@ -498,7 +576,7 @@ Park.register({
       if (!['day', 'week', 'month'].includes(scale)) throw Park.error('CONFIG', '筛选参数无效');
       const rating = String(opts.rating || '');
       const mediaType = String(opts.mediaType || '');
-      const data = await this.http.json(E621_API + '/popular.json', { params: { scale } });
+      const data = await this.http.json(E621_API + '/popular.json', { params: { scale }, headers: this.authHeaders() });
       const rows = Array.isArray(data) ? data : (data && Array.isArray(data.posts) ? data.posts : null);
       if (!rows) throw Park.error('PARSE', 'e621 返回无效数据');
       const items = [];
@@ -552,7 +630,7 @@ Park.register({
 
   async post(value) {
     const id = idOf(value);
-    const data = await this.http.json(E621_API + '/posts/' + id + '.json');
+    const data = await this.http.json(E621_API + '/posts/' + id + '.json', { headers: this.authHeaders() });
     const post = data && data.post ? data.post : data;
     if (!post || String(post.id) !== id) throw Park.error('PARSE', 'e621 返回无效数据');
     if (!readable(post)) throw Park.error('NOT_FOUND', 'e621 帖子没有可用媒体');

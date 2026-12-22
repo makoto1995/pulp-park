@@ -1,7 +1,9 @@
-import { useContext, useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { EmptyState, SegmentedTabs, StatusMessage, confirmAction, showToast } from '@hentai-park/design-system';
+import { countActiveBlockRules, matchSubscriptionBlockReason } from '@hentai-park/domain-model';
 import { allPages, api, historyScopeKey, request, type Source, type Subscription } from './api.js';
 import { SourceNames, navigateClick } from './app/app-context.js';
+import { BlockRulesSheet } from './block-preferences.js';
 import { MediaPlaceholderIcon, workCoverAspect } from './browse-ui.js';
 import { CoverImage } from './cover-image.js';
 import { SourceAvatar } from './home-source.js';
@@ -37,7 +39,19 @@ function SubscriptionList({ navigate }: { navigate: (href: string) => void }) {
   const sourceNames = useContext(SourceNames);
   const state = useAsync(() => api.subscriptions({ limit: 200 }), [version], undefined, { cacheKey: 'subscriptions' });
   const sourceState = useAsync(() => allPages(api.sources), [version], undefined, { cacheKey: 'source-catalog' });
-  const libraryUpdates = useAsync((signal) => api.libraryUpdates({ limit: 100 }, signal), [version], undefined, { cacheKey: 'library-updates' });
+  const settingsState = useAsync(() => api.settings(), [version], undefined, { cacheKey: 'settings' });
+  const [liveSettings, setLiveSettings] = useState<Record<string, unknown>>({});
+  useEffect(() => {
+    if (settingsState.data?.settings) setLiveSettings(settingsState.data.settings);
+  }, [settingsState.data]);
+  const [blockSheetOpen, setBlockSheetOpen] = useState(false);
+  const [showBlockedLibrary, setShowBlockedLibrary] = useState(false);
+  const libraryUpdates = useAsync(
+    (signal) => api.libraryUpdates({ limit: 100, ...(showBlockedLibrary ? { includeBlocked: 1 } : {}) }, signal),
+    [version, showBlockedLibrary],
+    undefined,
+    { cacheKey: showBlockedLibrary ? 'library-updates:all' : 'library-updates' },
+  );
   const recentHistory = useAsync(
     () => api.history({ limit: 12, uniqueWorks: true }),
     [historyVersion],
@@ -162,6 +176,44 @@ function SubscriptionList({ navigate }: { navigate: (href: string) => void }) {
     }
   };
 
+  const activeBlockCount = useMemo(() => countActiveBlockRules(liveSettings), [liveSettings]);
+  const blockFilterEnabled = liveSettings.filterSubscriptionsByBlockRules !== false;
+
+  const evaluatedLibraryUpdates = useMemo(
+    () =>
+      (libraryUpdates.data?.items ?? []).map((item) => {
+        const localReason = matchSubscriptionBlockReason(
+          {
+            source: item.source,
+            workId: item.workId,
+            title: item.workTitle,
+            workTitle: item.workTitle,
+            chapterTitle: item.chapterTitle,
+            tags: item.tags,
+            authors: item.authors,
+          },
+          liveSettings,
+        );
+        const reason = localReason ?? (item.blocked === true ? item.blockedReason || t('屏蔽词') : null);
+        return { item, blockedReason: reason };
+      }),
+    [libraryUpdates.data?.items, liveSettings],
+  );
+  const clientBlockedLibraryCount = useMemo(
+    () => evaluatedLibraryUpdates.filter((entry) => entry.blockedReason !== null).length,
+    [evaluatedLibraryUpdates],
+  );
+  const hiddenLibraryCount = showBlockedLibrary
+    ? clientBlockedLibraryCount
+    : Math.max(libraryUpdates.data?.blockedCount ?? 0, clientBlockedLibraryCount);
+  const visibleLibraryUpdates = useMemo(
+    () =>
+      showBlockedLibrary
+        ? evaluatedLibraryUpdates
+        : evaluatedLibraryUpdates.filter((entry) => entry.blockedReason === null),
+    [evaluatedLibraryUpdates, showBlockedLibrary],
+  );
+
   const items = [...(snapshot?.items ?? []), ...extra];
   const rawView = new URLSearchParams(window.location.search).get('view');
   const activeTab: 'updates' | 'library' | 'manage' =
@@ -176,6 +228,14 @@ function SubscriptionList({ navigate }: { navigate: (href: string) => void }) {
   return (
     <>
       <PageHeader title={t('订阅')}>
+        <button
+          type="button"
+          className={`chip ${activeBlockCount > 0 && blockFilterEnabled ? 'active' : ''}`}
+          onClick={() => setBlockSheetOpen(true)}
+        >
+          {t('屏蔽词')}
+          {activeBlockCount > 0 ? ` · ${activeBlockCount}` : ''}
+        </button>
         {activeTab === 'library' ? (
           <button className="chip" onClick={() => void checkLibraryUpdates()}>
             {checkingLibrary ? t('取消') : t('检查收藏更新')}
@@ -199,7 +259,7 @@ function SubscriptionList({ navigate }: { navigate: (href: string) => void }) {
         }
         items={[
           { value: 'updates', label: t('更新'), badge: snapshot?.unreadCount || undefined },
-          { value: 'library', label: t('收藏追更'), badge: libraryUpdates.data?.items.length || undefined },
+          { value: 'library', label: t('收藏追更'), badge: visibleLibraryUpdates.length || undefined },
           { value: 'manage', label: t('管理订阅'), badge: items.length || undefined },
         ]}
       />
@@ -299,21 +359,49 @@ function SubscriptionList({ navigate }: { navigate: (href: string) => void }) {
               navigate={navigate}
               sources={sourceSnapshot}
               unreadTotal={snapshot?.unreadCount ?? 0}
+              settings={liveSettings}
+              onSettingsUpdated={(next) => setLiveSettings(next)}
+              onOpenBlockRules={() => setBlockSheetOpen(true)}
             />
           )}
         </>
       ) : activeTab === 'library' ? (
         <StateView loading={libraryUpdates.loading && !libraryUpdates.data} error={libraryUpdates.data ? undefined : libraryUpdates.error} empty={false}>
-          {libraryUpdates.data?.items.length ? (
+          {hiddenLibraryCount > 0 || showBlockedLibrary ? (
+            <div className="sub-block-banner" role="status">
+              <span className="sub-block-banner-text">
+                {showBlockedLibrary
+                  ? t('当前临时显示 {count} 条已屏蔽更新', { count: hiddenLibraryCount })
+                  : t('已按屏蔽词隐藏 {count} 条更新', { count: hiddenLibraryCount })}
+              </span>
+              <div className="sub-block-banner-actions">
+                <button
+                  type="button"
+                  className="chip"
+                  onClick={() => setShowBlockedLibrary((prev) => !prev)}
+                >
+                  {showBlockedLibrary ? t('隐藏已屏蔽') : t('显示已屏蔽')}
+                </button>
+                <button type="button" className="chip" onClick={() => setBlockSheetOpen(true)}>
+                  {t('管理屏蔽词')}
+                </button>
+              </div>
+            </div>
+          ) : null}
+          {visibleLibraryUpdates.length ? (
             <ul className="chapter-list">
-              {libraryUpdates.data.items.map((item) => {
+              {visibleLibraryUpdates.map(({ item, blockedReason }) => {
                 const play = item.mediaKind === 'video' || item.mediaKind === 'voice';
                 const chapterHref =
                   (play ? '/watch/' : '/read/') +
                   [item.source, item.workId, item.chapterId].map(encodeURIComponent).join('/');
                 const workHref = '/work/' + [item.source, item.workId].map(encodeURIComponent).join('/');
                 return (
-                  <li key={item.source + ':' + item.workId + ':' + item.chapterId} style={{ gap: 14 }}>
+                  <li
+                    key={item.source + ':' + item.workId + ':' + item.chapterId}
+                    className={blockedReason ? 'is-blocked-preview' : undefined}
+                    style={{ gap: 14 }}
+                  >
                     {item.coverAuthorization ? (
                       <div style={{ width: 52, aspectRatio: '3 / 4', borderRadius: 8, overflow: 'hidden', flexShrink: 0 }}>
                         <CoverImage authorization={item.coverAuthorization} alt={item.workTitle} allowUnblur />
@@ -327,6 +415,11 @@ function SubscriptionList({ navigate }: { navigate: (href: string) => void }) {
                         {item.chapterTitle} · {sourceNames[item.source] ?? item.source} ·{' '}
                         {new Date(item.updatedAt).toLocaleDateString()}
                       </small>
+                      {blockedReason ? (
+                        <span className="sub-block-reason-pill" style={{ marginTop: 4 }}>
+                          {t('命中屏蔽词：{rule}', { rule: blockedReason })}
+                        </span>
+                      ) : null}
                     </span>
                     <a className="primary-link" href={chapterHref} onClick={(e) => navigateClick(e, navigate, chapterHref)}>
                       {play ? t('开始播放') : t('开始阅读')}
@@ -335,13 +428,17 @@ function SubscriptionList({ navigate }: { navigate: (href: string) => void }) {
                 );
               })}
             </ul>
-          ) : (
+          ) : hiddenLibraryCount > 0 ? null : (
             <EmptyState title={t('暂无更新')} detail={t('检查收藏更新后，未读新章节会按时间显示在这里。')} />
           )}
         </StateView>
       ) : (
         <>
           <div className="action-row">
+            <button type="button" className="chip" onClick={() => setBlockSheetOpen(true)}>
+              {t('管理屏蔽词')}
+              {activeBlockCount > 0 ? ` · ${activeBlockCount}` : ''}
+            </button>
             <a className="chip" href="/settings?section=subscriptions" onClick={link}>
               {t('订阅与通知')}
             </a>
@@ -532,6 +629,14 @@ function SubscriptionList({ navigate }: { navigate: (href: string) => void }) {
           setMessage(msg);
           showToast(msg, 'success');
         }}
+      />
+
+      <BlockRulesSheet
+        open={blockSheetOpen}
+        onClose={() => setBlockSheetOpen(false)}
+        settings={liveSettings}
+        onSettingsUpdated={(next) => setLiveSettings(next)}
+        onOpenFullSettings={() => navigate('/settings?section=filter')}
       />
     </>
   );

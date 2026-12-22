@@ -114,7 +114,7 @@
     },
     key: 'lushstories',
     name: 'Lush Stories',
-    version: '0.0.9', minAppVersion: '0.13.6',
+    version: '0.0.10', minAppVersion: '0.13.6',
     type: 'novel',
     category: 'novel',
     language: 'en',
@@ -123,6 +123,38 @@
     domains: ['www.lushstories.com'],
     description: '英文小说社区，支持推荐、搜索与正文阅读',
     network: { mode: 'native', vpnHint: true },
+    account: {
+      type: 'cookies', title: '登录', hint: '登录后可使用原站账号功能',
+      loginUrl: HOME + '/login', cookieUrl: HOME, fields: [],
+      async login(values) {
+        await this.cookies.set(HOME, values || {});
+        const st = await this.account.status.call(this);
+        if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+        return { name: st.name };
+      },
+      async logout() {
+        await this.cookies.clear(HOME);
+        this.store.set('account', null);
+      },
+      async status() {
+        const cookies = await this.cookies.get(HOME);
+        const hasAuth = Object.keys(cookies || {}).some((k) => /remember|lush|session|auth|token/i.test(k) && cookies[k]);
+        if (!hasAuth) {
+          this.store.set('account', null);
+          return { loggedIn: false, configured: false, name: '' };
+        }
+        try {
+          const res = await this.http.get(HOME + '/');
+          if (res.ok && /\/logout\b|Log out|Sign out/i.test(res.body || '')) {
+            const name = String(this.store.get('account')?.name || '');
+            this.store.set('account', { name });
+            return { loggedIn: true, configured: true, name };
+          }
+        } catch (_) {}
+        const strong = Object.keys(cookies || {}).some((k) => /remember|auth|token/i.test(k) && cookies[k]);
+        return { loggedIn: strong || Boolean(this.store.get('account')), configured: strong || Boolean(this.store.get('account')), name: String(this.store.get('account')?.name || '') };
+      },
+    },
     linkPatterns: ['lushstories\\.com/stories/([^/?#]+/[^/?#]+)'],
     idPattern: '^[a-z0-9-]+/[a-z0-9-]+$',
     defaultFeed: 'recommend',

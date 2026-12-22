@@ -3,9 +3,36 @@ Park.register({
   i18n: {
     "zh-Hant": {"短视频热门、搜索与 MP4 播放": "短影片熱門、搜尋與 MP4 播放"}, ja: {"短视频热门、搜索与 MP4 播放": "ショート動画の人気・検索・MP4再生"}, ko: {"短视频热门、搜索与 MP4 播放": "짧은 동영상 인기, 검색 및 MP4 재생"}, en: {"短视频热门、搜索与 MP4 播放": "Trending short videos, search and MP4 playback"}, es: {"短视频热门、搜索与 MP4 播放": "Vídeos cortos populares, búsqueda y reproducción MP4"}, ru: {"短视频热门、搜索与 MP4 播放": "Популярные короткие видео, поиск и воспроизведение MP4"}, ar: {"短视频热门、搜索与 MP4 播放": "مقاطع قصيرة رائجة مع البحث وتشغيل MP4"},
   },
-  key: 'redgifs', name: 'RedGifs', version: '0.0.6', minAppVersion: '0.13.6', type: 'video', category: 'shortvideo', language: 'en',
+  key: 'redgifs', name: 'RedGifs', version: '0.0.7', minAppVersion: '0.13.6', type: 'video', category: 'shortvideo', language: 'en',
   color: '#e52d27', homepage: 'https://www.redgifs.com/', description: '短视频热门、搜索与 MP4 播放',
   domains: ['redgifs.com'], network: {mode: 'native', vpnHint: true}, media: {mode: 'native', scope: 'session', origin: 'https://www.redgifs.com'},
+  account: {
+    type: 'cookies', title: '登录', hint: '登录后可使用原站账号功能',
+    loginUrl: 'https://www.redgifs.com/login', cookieUrl: 'https://www.redgifs.com', fields: [],
+    async login(values) {
+      const data = values && typeof values === 'object' ? { ...values } : {};
+      const tok = String(data.token || data.auth_token || data.redgifs_token || '').trim();
+      delete data.token; delete data.auth_token; delete data.redgifs_token;
+      if (Object.keys(data).length) await this.cookies.set('https://www.redgifs.com', data);
+      if (tok) this.store.set('account', { name: '', token: tok });
+      const st = await this.account.status.call(this);
+      if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+      return { name: st.name };
+    },
+    async logout() {
+      await this.cookies.clear('https://www.redgifs.com');
+      this.store.set('account', null);
+    },
+    async status() {
+      const saved = this.store.get('account');
+      const cookies = await this.cookies.get('https://www.redgifs.com');
+      const hasCookie = Object.keys(cookies || {}).some((k) => /auth|token|user|session/i.test(k) && cookies[k]);
+      if (!saved?.token && !hasCookie) {
+        return { loggedIn: false, configured: false, name: '' };
+      }
+      return { loggedIn: true, configured: true, name: String(saved?.name || '') };
+    },
+  },
   imageNetwork: {mode: 'browser', origin: 'https://www.redgifs.com', domains: ['redgifs.com']},
   idPattern: '^[A-Za-z0-9]{4,32}$', defaultFeed: 'trending', feeds: [{key: 'trending', label: '热门', options: [{key: 'sort', label: '排序', default: 'trending', values: [{value: 'trending', label: '热门'}, {value: 'latest', label: '最新'}]}]},
     {key: 'categories', label: '标签', options: [
@@ -49,7 +76,7 @@ Park.register({
     return [{value: '', label: '全部'}, ...selected.slice((range - 1) * 100, range * 100).map(row => ({value: row.name, label: row.name}))];
   },
   async auth() { const r = await this.http.get('https://api.redgifs.com/v2/auth/temporary', {timeout: 30000}); if (!r.ok) throw Park.error('HTTP', 'RedGifs 授权失败', {status: r.status}); const d = r.json(); if (!d?.token) throw Park.error('PARSE', 'RedGifs 返回的数据无效'); this.token = String(d.token); return this.token; },
-  async api(path, params, retry = true) { if (!this.token) await this.auth(); const r = await this.http.get('https://api.redgifs.com' + path, {params, headers: {Authorization: 'Bearer ' + this.token}, timeout: 30000}); if (r.status === 401 && retry) { this.token = null; return this.api(path, params, false); } if (!r.ok) throw Park.error('HTTP', 'RedGifs 请求失败', {status: r.status}); try { return r.json(); } catch (_) { throw Park.error('PARSE', 'RedGifs 返回的数据无效'); } },
+  async api(path, params, retry = true) { const savedTok = this.store.get('account')?.token || ''; const tok = (retry && savedTok) ? savedTok : (this.token || await this.auth()); const r = await this.http.get('https://api.redgifs.com' + path, {params, headers: {Authorization: 'Bearer ' + tok}, timeout: 30000}); if (r.status === 401 && retry) { this.token = null; return this.api(path, params, false); } if (!r.ok) throw Park.error('HTTP', 'RedGifs 请求失败', {status: r.status}); try { return r.json(); } catch (_) { throw Park.error('PARSE', 'RedGifs 返回的数据无效'); } },
   item(g) { const id = String(g?.id || ''); const title = String(g?.title || g?.name || id).trim(); const cover = String(g?.urls?.thumbnail || g?.urls?.sd || ''); if (!/^[A-Za-z0-9]{4,32}$/.test(id) || !title || !/^https:\/\//i.test(cover)) return null; return {id, title, cover, coverAspect: Number(g.width) && Number(g.height) ? Number(g.width) / Number(g.height) : 1, duration: Number(g.duration) || 0, url: 'https://www.redgifs.com/watch/' + id}; },
   async listing(req = {}, keyword) { const page = Math.max(1, Number(req.page) || 1), order = String(req.options?.sort || 'trending'); if (!['trending', 'latest'].includes(order)) throw Park.error('CONFIG', '筛选参数无效'); const d = await this.api('/v2/gifs/search', {search_text: keyword === undefined ? '' : String(keyword).slice(0, 100), order, count: 20, page}); const rows = Array.isArray(d?.gifs) ? d.gifs : []; return {items: rows.map(x => this.item(x)).filter(Boolean), page, hasNext: Number(d?.pages || 0) > page || !!d?.cursor}; },
   async feed(key, req = {}) { if (!['trending', 'categories'].includes(key)) throw Park.error('CONFIG', '未知热门列表'); const tag = String(req.options?.tag || ''); if (key === 'categories' && tag && !(await this.tagDirectory()).some(row => row.name === tag)) throw Park.error('CONFIG', '筛选参数无效'); return this.listing(req, key === 'categories' ? tag : undefined); }, async search(req) { const q = String(req?.keyword || '').trim(); return this.listing({...req, options: req.filters}, q); },

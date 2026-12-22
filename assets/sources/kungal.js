@@ -36,9 +36,33 @@
       "ru": {"鲲 Galgame":"KUN Galgame","游戏排行、搜索及社区分享资源": "Рейтинги игр, поиск и ресурсы сообщества"},
       "ar": {"鲲 Galgame":"KUN Galgame","游戏排行、搜索及社区分享资源": "تصنيفات ألعاب وبحث وموارد المجتمع"},
     },
-    key: 'kungal', name: '鲲 Galgame', version: '0.0.11', minAppVersion: '0.9.2', type: 'game', category: 'game', color: '#6FA7DF',
+    key: 'kungal', name: '鲲 Galgame', version: '0.0.12', minAppVersion: '0.9.2', type: 'game', category: 'game', color: '#6FA7DF',
     description: '游戏排行、搜索及社区分享资源', homepage: BASE, language: 'multi',
     domains: ['kungal.com', 'image.kungal.iloveren.link'], network: { mode: 'native', vpnHint: true },
+    account: {
+      type: 'cookies', title: '登录', hint: '登录后可使用原站账号功能',
+      loginUrl: BASE + '/', cookieUrl: BASE,
+      loginDomains: ['account.nextmoe.com'], fields: [],
+      async login(values) {
+        await this.cookies.set(BASE, values || {});
+        const st = await this.account.status.call(this);
+        if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+        return { name: st.name };
+      },
+      async logout() {
+        await this.cookies.clear(BASE);
+        this.store.set('account', null);
+      },
+      async status() {
+        const cookies = await this.cookies.get(BASE);
+        const hasAuth = Object.keys(cookies || {}).some((k) => /token|auth|session|kungal|user/i.test(k) && cookies[k]);
+        if (!hasAuth) {
+          this.store.set('account', null);
+          return { loggedIn: false, configured: false, name: '' };
+        }
+        return { loggedIn: true, configured: true, name: String(this.store.get('account')?.name || '') };
+      },
+    },
     linkPatterns: ['https?://(?:www\\.)?kungal\\.com/(?:galgame|works)/(\\d+)'], idPattern: '^(\\d+)$', idExample: '1408',
     defaultFeed: 'ranking', feeds: [{ key: 'ranking', label: '本周热门', options: filters }, { key: 'latest', label: '资源更新', options: filters }],
     searchFilters: [

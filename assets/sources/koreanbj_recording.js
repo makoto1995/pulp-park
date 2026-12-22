@@ -36,13 +36,39 @@ Park.register({
       '录播请求失败': 'فشل طلب التسجيل', '录播数据无效': 'بيانات التسجيل غير صالحة', '录播不存在': 'التسجيل غير موجود',
     },
   },
-  key: 'koreanbj_recording', name: 'KoreanBJ.club 录播', version: '0.0.10', minAppVersion: '0.13.6', type: 'video', category: 'recording',
+  key: 'koreanbj_recording', name: 'KoreanBJ.club 录播', version: '0.0.11', minAppVersion: '0.13.6', type: 'video', category: 'recording',
   color: '#8d2738', description: '韩国主播录播，支持热门、分页、搜索与原生播放', language: 'ko',
   homepage: 'https://ww1.koreanbj.club/', domains: ['koreanbj.club'],
   network: {mode: 'auto', vpnHint: true},
   media: {mode: 'native', scope: 'session', origin: 'https://ww1.koreanbj.club',
     referrerDomains: ['io12379storege.xyz']},
   imageHeaders: {Referer: 'https://ww1.koreanbj.club/'},
+  account: {
+    type: 'cookies', title: '登录', hint: '登录后可使用原站账号功能',
+    loginUrl: 'https://ww1.koreanbj.club/login', cookieUrl: 'https://ww1.koreanbj.club', fields: [],
+    async login(values) {
+      await this.cookies.set(this.BASE, values || {});
+      const st = await this.account.status.call(this);
+      if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+      return { name: st.name };
+    },
+    async logout() {
+      await this.cookies.clear(this.BASE);
+      this.store.set('account', null);
+    },
+    async status() {
+      const cookies = await this.cookies.get(this.BASE);
+      const loggedKey = Object.keys(cookies || {}).find((k) => /^wordpress_logged_in_/i.test(k) && cookies[k]);
+      if (!loggedKey) {
+        this.store.set('account', null);
+        return { loggedIn: false, configured: false, name: '' };
+      }
+      const rawVal = decodeURIComponent(String(cookies[loggedKey] || ''));
+      const name = rawVal.split('|')[0] || String(this.store.get('account')?.name || '');
+      this.store.set('account', { name });
+      return { loggedIn: true, configured: true, name };
+    },
+  },
   idPattern: '^[A-Za-z0-9%._~-]{1,220}$',
   linkPatterns: ['koreanbj\\.club/video/([^/?#]+)'],
   defaultFeed: 'popular', feeds: [

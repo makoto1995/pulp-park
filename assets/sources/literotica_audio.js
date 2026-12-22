@@ -44,12 +44,46 @@
       ru: {...words.ru, '英语原创音声与有声故事，支持排行和搜索': 'Оригинальные английские аудио и рассказы с рейтингами и поиском', '评分最高': 'По рейтингу', '播放最多': 'По прослушиваниям'},
       ar: {...words.ar, '英语原创音声与有声故事，支持排行和搜索': 'صوتيات وقصص إنجليزية أصلية مع ترتيب وبحث', '评分最高': 'الأعلى تقييمًا', '播放最多': 'الأكثر تشغيلًا'},
     },
-    key: 'literotica_audio', name: 'Literotica Audio', version: '0.0.4', minAppVersion: '0.13.6',
+    key: 'literotica_audio', name: 'Literotica Audio', version: '0.0.5', minAppVersion: '0.13.6',
     type: 'voice', category: 'asmr', color: '#AE3942',
     description: '英语原创音声与有声故事，支持排行和搜索',
     homepage: HOME + '/c/audio-sex-stories', domains: ['literotica.com'],
     network: {mode: 'auto', vpnHint: true},
     media: {mode: 'native', scope: 'session', origin: HOME},
+    account: {
+      type: 'cookies', title: '登录', hint: '登录后可使用原站账号功能',
+      loginUrl: HOME + '/login', cookieUrl: HOME, fields: [],
+      async login(values) {
+        await this.cookies.set(HOME, values || {});
+        const st = await this.account.status.call(this);
+        if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+        return { name: st.name };
+      },
+      async logout() {
+        await this.cookies.clear(HOME);
+        this.store.set('account', null);
+      },
+      async status() {
+        const cookies = await this.cookies.get(HOME);
+        const hasAuth = Object.keys(cookies || {}).some((k) => /^(?:auth|member|user|lit_?session|remember|token)/i.test(k) && cookies[k]);
+        if (!hasAuth) {
+          this.store.set('account', null);
+          return { loggedIn: false, configured: false, name: '' };
+        }
+        try {
+          const res = await this.http.get(API + '/check');
+          if (res.ok) {
+            const data = res.json();
+            if (data && (data.username || data.userid)) {
+              const name = String(data.username || '');
+              this.store.set('account', { name });
+              return { loggedIn: true, configured: true, name };
+            }
+          }
+        } catch (_) {}
+        return { loggedIn: true, configured: true, name: String(this.store.get('account')?.name || '') };
+      },
+    },
     browseLayout: 'list', defaultFeed: 'recent', feeds: [
       {key: 'recent', label: '最新'},
       {key: 'rank', label: '排行', options: [

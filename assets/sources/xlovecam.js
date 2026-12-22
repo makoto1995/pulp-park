@@ -78,11 +78,34 @@ Park.register({
     "直播分页参数无效": "معلمات صفحات البث غير صالحة"
   }
 },
-  key: 'xlovecam', name: 'XloveCam', version: '0.0.9', minAppVersion: '0.13.6', type: 'video', category: 'live', language: 'en',
+  key: 'xlovecam', name: 'XloveCam', version: '0.0.10', minAppVersion: '0.13.6', type: 'video', category: 'live', language: 'en',
   chat: {domains: ['spg1-eu-nl.wlresources.com']},
   color: '#990000', description: '公开直播间', homepage: 'https://www.xlovecam.com/en/', domains: ['xlovecam.com'],
   network: {mode: 'native', origin: 'https://www.xlovecam.com', vpnHint: true},
   media: {mode: 'native', scope: 'session', origin: 'https://www.xlovecam.com'},
+  account: {
+    type: 'cookies', title: '登录', hint: '登录后可使用原站账号功能',
+    loginUrl: 'https://www.xlovecam.com/en/login/', cookieUrl: 'https://www.xlovecam.com', fields: [],
+    async login(values) {
+      await this.cookies.set('https://www.xlovecam.com', values || {});
+      const st = await this.account.status.call(this);
+      if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+      return { name: st.name };
+    },
+    async logout() {
+      await this.cookies.clear('https://www.xlovecam.com');
+      this.store.set('account', null);
+    },
+    async status() {
+      const cookies = await this.cookies.get('https://www.xlovecam.com');
+      const hasAuth = Object.keys(cookies || {}).some((k) => /member|user|auth|token|remember|login/i.test(k) && cookies[k]);
+      if (!hasAuth) {
+        this.store.set('account', null);
+        return { loggedIn: false, configured: false, name: '' };
+      }
+      return { loggedIn: true, configured: true, name: String(this.store.get('account')?.name || '') };
+    },
+  },
   imageHeaders: {Referer: 'https://www.xlovecam.com/en/'}, idPattern: '^[A-Za-z0-9_-]{2,80}$', defaultFeed: 'popular', feeds: [{key: 'popular', label: '热门', options: [
     {key: 'group', label: '分类', default: '10', dynamic: true, values: []},
     {key: 'category', label: '分类', default: '', dynamic: true, dependsOn: ['group'], values: []},

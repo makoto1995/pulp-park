@@ -165,7 +165,7 @@
     },
     key: 'literotica',
     name: 'Literotica',
-    version: '0.0.14', minAppVersion: '0.9.2',
+    version: '0.0.15', minAppVersion: '0.9.2',
     type: 'novel',
     category: 'novel',
     language: 'en',
@@ -174,6 +174,40 @@
     domains: ['literotica.com'],
     description: '英文小说与系列故事，支持排行、搜索和完整正文分页',
     network: { mode: 'auto', vpnHint: true },
+    account: {
+      type: 'cookies', title: '登录', hint: '登录后可使用原站账号功能',
+      loginUrl: HOME + '/login', cookieUrl: HOME, fields: [],
+      async login(values) {
+        await this.cookies.set(HOME, values || {});
+        const st = await this.account.status.call(this);
+        if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+        return { name: st.name };
+      },
+      async logout() {
+        await this.cookies.clear(HOME);
+        this.store.set('account', null);
+      },
+      async status() {
+        const cookies = await this.cookies.get(HOME);
+        const hasAuth = Object.keys(cookies || {}).some((k) => /^(?:auth|member|user|lit_?session|remember|token)/i.test(k) && cookies[k]);
+        if (!hasAuth) {
+          this.store.set('account', null);
+          return { loggedIn: false, configured: false, name: '' };
+        }
+        try {
+          const res = await this.http.get(API + '/check');
+          if (res.ok) {
+            const data = res.json();
+            if (data && (data.username || data.userid)) {
+              const name = String(data.username || '');
+              this.store.set('account', { name });
+              return { loggedIn: true, configured: true, name };
+            }
+          }
+        } catch (_) {}
+        return { loggedIn: true, configured: true, name: String(this.store.get('account')?.name || '') };
+      },
+    },
     linkPatterns: ['literotica\\.com/s/([a-z0-9-]+)'],
     idPattern: '^[a-z0-9][a-z0-9-]+$',
     defaultFeed: 'recent',

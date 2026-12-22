@@ -9,13 +9,41 @@ Park.register({
     "ru": {"已编辑": "Изменено", "已删除": "Удалено", "影片列表解析失败":"Не удалось разобрать список видео","里番目录、排行与搜索；支持应用内多清晰度播放":"Каталог аниме, рейтинг и поиск; воспроизведение в приложении с выбором качества","视频解析失败":"Не удалось получить видео"},
     "ar": {"已编辑": "معدّل", "已删除": "محذوف", "影片列表解析失败":"تعذر تحليل قائمة الفيديو","里番目录、排行与搜索；支持应用内多清晰度播放":"دليل الأنمي والترتيب والبحث؛ تشغيل داخل التطبيق بجودات متعددة","视频解析失败":"تعذر تحليل الفيديو"},
   },
-  key: 'hanime', name: 'Hanime.tv', version: '0.0.11', minAppVersion: '0.13.6', type: 'video', category: 'anime',
+  key: 'hanime', name: 'Hanime.tv', version: '0.0.12', minAppVersion: '0.13.6', type: 'video', category: 'anime',
   language: 'en', color: '#EC407A', homepage: 'https://hanime.tv',
   description: '里番目录、排行与搜索；支持应用内多清晰度播放',
   domains: ['hanime.tv', 'hanime-cdn.com', 'guest.freeanimehentai.net'],
   network: {mode: 'native', vpnHint: true},
   media: {mode: 'native', origin: 'https://hanime.tv', scope: 'session'},
   imageHeaders: {Referer: 'https://hanime.tv/'},
+  account: {
+    type: 'cookies', title: '登录', hint: '登录后可使用原站账号功能',
+    loginUrl: 'https://hanime.tv/login', cookieUrl: 'https://hanime.tv', fields: [],
+    async login(values) {
+      const data = values && typeof values === 'object' ? { ...values } : {};
+      const token = data.session_token || data.htv_session_token || '';
+      delete data.session_token;
+      delete data.htv_session_token;
+      if (Object.keys(data).length) await this.cookies.set(this.BASE, data);
+      if (token) this.store.set('account', { name: '', token: String(token) });
+      const st = await this.account.status.call(this);
+      if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+      return { name: st.name };
+    },
+    async logout() {
+      await this.cookies.clear(this.BASE);
+      this.store.set('account', null);
+    },
+    async status() {
+      const saved = this.store.get('account');
+      const cookies = await this.cookies.get(this.BASE);
+      const hasCookie = Object.keys(cookies || {}).some((k) => /session|auth|token|user/i.test(k) && cookies[k]);
+      if (!hasCookie && !saved?.token) {
+        return { loggedIn: false, configured: false, name: '' };
+      }
+      return { loggedIn: true, configured: true, name: String(saved?.name || '') };
+    },
+  },
   defaultFeed: 'rank', feeds: [{key: 'rank', label: '排行', options: [
     {key: 'tag', label: '标签', default: '', dynamic: true, values: []},
     {key: 'brand', label: '作者', default: '', dynamic: true, dependsOn: ['tag'], values: []},

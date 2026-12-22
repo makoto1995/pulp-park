@@ -2,6 +2,24 @@
 'use strict';
 const DAN_API = 'https://danbooru.donmai.us';
 const DAN_UA = 'HentaiPark (Danbooru image source)';
+const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+function toBase64(str) {
+  const bytes = [];
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    if (c < 0x80) bytes.push(c);
+    else if (c < 0x800) bytes.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
+    else bytes.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+  }
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const a = bytes[i], b = bytes[i + 1] ?? 0, c = bytes[i + 2] ?? 0;
+    out += B64_CHARS[a >> 2] + B64_CHARS[((a & 3) << 4) | (b >> 4)]
+      + (i + 1 < bytes.length ? B64_CHARS[((b & 15) << 2) | (c >> 6)] : '=')
+      + (i + 2 < bytes.length ? B64_CHARS[c & 63] : '=');
+  }
+  return out;
+}
 const danImage = (value) => {
   if (typeof value !== 'string' || !value.trim()) return '';
   try { const url = new URL(value); return url.protocol === 'https:' && !url.username && !url.password && (!url.port || url.port === '443') && url.hostname === 'cdn.donmai.us' ? url.href : ''; } catch (_) { return ''; }
@@ -128,11 +146,80 @@ Park.register({
       "Danbooru 帖子没有可用原图": "لا تتوفر صورة أصلية لهذا المنشور في Danbooru"
     }
   },
-  key: 'danbooru', name: 'Danbooru', version: '0.0.9', minAppVersion: '0.10.5', apiVersion: 2,
+  key: 'danbooru', name: 'Danbooru', version: '0.0.10', minAppVersion: '0.10.5', apiVersion: 2,
   type: 'comic', category: 'illustration', color: '#3B73AF',
   homepage: DAN_API, description: '二次元图片图集，保留站内安全、擦边与 R18 分级',
   domains: ['donmai.us'], imageHeaders: {'User-Agent': DAN_UA},
   network: { vpnHint: true, headers: { 'User-Agent': DAN_UA, Accept: 'application/json' } },
+  authHeaders() {
+    const cred = this.store.get('account');
+    if (cred && cred.login && cred.apiKey) {
+      return { Authorization: 'Basic ' + toBase64(cred.login + ':' + cred.apiKey) };
+    }
+    return {};
+  },
+  account: {
+    type: 'password',
+    title: '登录',
+    hint: '登录后可使用原站账号功能',
+    loginUrl: 'https://danbooru.donmai.us/login',
+    cookieUrl: 'https://danbooru.donmai.us',
+    fields: [
+      { key: 'username', label: '账号' },
+      { key: 'password', label: 'API 密钥', secret: true },
+    ],
+    async login(values) {
+      if (values && (values.username || values.password)) {
+        const login = String(values.username || '').trim();
+        const apiKey = String(values.password || '').trim();
+        if (!login || !apiKey) throw Park.error('LOGIN_REQUIRED', '需要登录');
+        const res = await this.http.get(DAN_API + '/profile.json', {
+          headers: { Authorization: 'Basic ' + toBase64(login + ':' + apiKey) },
+        });
+        if (!res.ok) throw Park.error('LOGIN_REQUIRED', '需要登录');
+        const profile = res.json();
+        if (!profile || !profile.id || profile.is_anonymous) throw Park.error('LOGIN_REQUIRED', '需要登录');
+        const name = String(profile.name || login);
+        this.store.set('account', { login, apiKey, name });
+        return { name };
+      }
+      if (values && typeof values === 'object' && Object.keys(values).length) {
+        await this.cookies.set(DAN_API, values);
+        const st = await this.account.status.call(this);
+        if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+        return { name: st.name };
+      }
+      throw Park.error('LOGIN_REQUIRED', '需要登录');
+    },
+    async logout() {
+      this.store.set('account', null);
+      await this.cookies.clear(DAN_API);
+    },
+    async status() {
+      const cred = this.store.get('account');
+      const cookies = await this.cookies.get(DAN_API);
+      const hasCookie = Boolean(cookies && (cookies._danbooru2_session || cookies.remember));
+      if ((!cred || !cred.apiKey) && !hasCookie) {
+        return { loggedIn: false, configured: false, name: '' };
+      }
+      try {
+        const res = await this.http.get(DAN_API + '/profile.json', { headers: this.authHeaders() });
+        if (res.ok) {
+          const profile = res.json();
+          if (profile && profile.id && !profile.is_anonymous) {
+            const name = String(profile.name || cred?.name || cred?.login || '');
+            this.store.set('account', { ...(cred || {}), name });
+            return { loggedIn: true, configured: true, name };
+          }
+          if (!hasCookie) {
+            this.store.set('account', null);
+            return { loggedIn: false, configured: false, name: '' };
+          }
+        }
+      } catch (_) {}
+      return { loggedIn: Boolean(cred?.apiKey || hasCookie), configured: true, name: String(cred?.name || cred?.login || '') };
+    },
+  },
   defaultFeed: 'popular', feeds: [
     { key: 'popular', label: '热门', options: [ratingOption, sortOption], commonFilters: {score: {range: true}, favorites: {range: true}} },
     { key: 'latest', label: '最新', options: [ratingOption, {...sortOption, default: 'date'}], commonFilters: {score: {range: true}, favorites: {range: true}} },
@@ -142,7 +229,7 @@ Park.register({
   linkPatterns: ['danbooru\\.donmai\\.us/posts/(\\d+)'], idPattern: '^(\\d{1,12})$',
   searchHint: '支持原站标签及 rating:g/s/q/e；匿名搜索最多两个普通标签，标签内空格请用下划线',
   async listing(path, params, page) {
-    const data = await this.http.json(DAN_API + path, { params: { ...params, page: pageOf(page), limit: 20 } });
+    const data = await this.http.json(DAN_API + path, { params: { ...params, page: pageOf(page), limit: 20 }, headers: this.authHeaders() });
     if (!Array.isArray(data)) throw Park.error('PARSE', 'Danbooru 返回无效数据');
     const items=[];
     for (const post of data) {
@@ -176,7 +263,7 @@ Park.register({
   },
   async post(value) {
     const id = idOf(value);
-    const post = await this.http.json(DAN_API + '/posts/' + id + '.json');
+    const post = await this.http.json(DAN_API + '/posts/' + id + '.json', { headers: this.authHeaders() });
     if (!post || String(post.id)!==id || !['g','s','q','e'].includes(post.rating)) throw Park.error('PARSE','Danbooru 返回无效数据');
     if (!readable(post)) throw Park.error('NOT_FOUND','Danbooru 帖子没有可用原图');
     if (!danImage(post.file_url)) throw Park.error('PARSE','Danbooru 返回无效数据');

@@ -1,6 +1,8 @@
 import { uuid } from './uuid.js';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { confirmAction } from '@hentai-park/design-system';
+import { matchSubscriptionBlockReason } from '@hentai-park/domain-model';
+import { QuickBlockSheet } from './block-preferences.js';
 import {
   api,
   ApiError,
@@ -703,6 +705,10 @@ type UpdateEvent = {
   unread: number;
   targets: string[];
   targetLabels?: string[];
+  tags?: unknown;
+  authors?: string[];
+  blocked?: boolean;
+  blockedReason?: string;
   coverAuthorization?: MediaTokenRequest;
   observed_at?: string | null;
   createdAt?: number;
@@ -760,20 +766,34 @@ export function SubscriptionUpdates({
   navigate,
   sources = [],
   unreadTotal,
+  settings = {},
+  onSettingsUpdated,
+  onOpenBlockRules,
 }: {
   navigate: (url: string) => void;
   sources?: Source[];
   unreadTotal?: number;
+  settings?: Record<string, unknown>;
+  onSettingsUpdated?: (next: Record<string, unknown>) => void;
+  onOpenBlockRules?: () => void;
 }) {
   const language = useLanguage();
   const sourceNames = useContext(SourceNames);
   const route = new URLSearchParams(location.search);
   const cursor = route.get('cursor');
   const unreadOnly = route.get('unread') === '1';
+  const [showBlocked, setShowBlocked] = useState(false);
+  const [quickBlockItem, setQuickBlockItem] = useState<{
+    source: string;
+    workId?: string;
+    title?: string;
+    author?: string;
+  } | null>(null);
   const query = new URLSearchParams({ limit: '100' });
   if (cursor) query.set('cursor', cursor);
   if (unreadOnly) query.set('unread', '1');
-  const state = useResource<{ items: UpdateEvent[]; nextCursor: string | null }>('/subscription-events?' + query);
+  if (showBlocked) query.set('includeBlocked', '1');
+  const state = useResource<{ items: UpdateEvent[]; nextCursor: string | null; blockedCount?: number }>('/subscription-events?' + query);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [sourceFilter, setSourceFilter] = useState<string>('');
@@ -821,7 +841,29 @@ export function SubscriptionUpdates({
     });
     if (confirmed) await run(() => write('/subscription-events', 'DELETE', item ? { eventId: item.event_id } : { all: true }));
   };
-  const allItems = state.data?.items ?? [];
+  const rawItems = state.data?.items ?? [];
+  const evaluated = useMemo(
+    () =>
+      rawItems.map((item) => {
+        const localReason = matchSubscriptionBlockReason(item, settings);
+        const reason =
+          localReason ?? (item.blocked === true ? item.blockedReason || t('屏蔽词') : null);
+        return { item, blockedReason: reason };
+      }),
+    [rawItems, settings],
+  );
+  const clientBlockedCount = useMemo(
+    () => evaluated.filter((entry) => entry.blockedReason !== null).length,
+    [evaluated],
+  );
+  const hiddenCount = showBlocked
+    ? clientBlockedCount
+    : Math.max(state.data?.blockedCount ?? 0, clientBlockedCount);
+  const allEntries = useMemo(
+    () => (showBlocked ? evaluated : evaluated.filter((entry) => entry.blockedReason === null)),
+    [evaluated, showBlocked],
+  );
+  const allItems = useMemo(() => allEntries.map((entry) => entry.item), [allEntries]);
   const sourceMap = useMemo(() => new Map(sources.map((s) => [s.source, s])), [sources]);
   const sourceCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -831,10 +873,11 @@ export function SubscriptionUpdates({
   useEffect(() => {
     if (sourceFilter && !sourceCounts.some(([src]) => src === sourceFilter)) setSourceFilter('');
   }, [sourceFilter, sourceCounts]);
-  const visible = useMemo(
-    () => (sourceFilter ? allItems.filter((item) => item.source === sourceFilter) : allItems),
-    [allItems, sourceFilter],
+  const visibleEntries = useMemo(
+    () => (sourceFilter ? allEntries.filter(({ item }) => item.source === sourceFilter) : allEntries),
+    [allEntries, sourceFilter],
   );
+  const visible = useMemo(() => visibleEntries.map((entry) => entry.item), [visibleEntries]);
   const hasUnread = (unreadTotal ?? 0) > 0 || allItems.some((item) => Boolean(item.unread));
 
   return (
@@ -918,13 +961,37 @@ export function SubscriptionUpdates({
         </div>
       ) : null}
 
+      {hiddenCount > 0 || showBlocked ? (
+        <div className="sub-block-banner" role="status">
+          <span className="sub-block-banner-text">
+            {showBlocked
+              ? t('当前临时显示 {count} 条已屏蔽更新', { count: hiddenCount })
+              : t('已按屏蔽词隐藏 {count} 条更新', { count: hiddenCount })}
+          </span>
+          <div className="sub-block-banner-actions">
+            <button
+              type="button"
+              className="chip"
+              onClick={() => setShowBlocked((prev) => !prev)}
+            >
+              {showBlocked ? t('隐藏已屏蔽') : t('显示已屏蔽')}
+            </button>
+            {onOpenBlockRules ? (
+              <button type="button" className="chip" onClick={onOpenBlockRules}>
+                {t('管理屏蔽词')}
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
       <Notice error={error || state.error} />
       {!state.data && !state.error ? <p role="status">{t('正在读取更新…')}</p> : null}
-      {state.data && !visible.length ? <p className="muted">{t('建立基线后，新发现的内容会显示在这里。')}</p> : null}
+      {state.data && !visible.length && hiddenCount === 0 ? <p className="muted">{t('建立基线后，新发现的内容会显示在这里。')}</p> : null}
 
-      {visible.length > 0 ? (
+      {visibleEntries.length > 0 ? (
         <div className={`sub-feed-list ${viewMode === 'grid' ? 'is-grid' : 'is-stream'}`}>
-          {visible.map((item, idx) => {
+          {visibleEntries.map(({ item, blockedReason }, idx) => {
             const eventId = item.event_id ?? item.key ?? '';
             const href = updateDestination(item);
             const label = item.title || item.contentId || item.content_id || '';
@@ -937,6 +1004,7 @@ export function SubscriptionUpdates({
             const targetBadge = targetLabels[0] ?? '';
             const relTime = formatRelativeTime(item.observed_at ?? item.createdAt, language);
             const isUnread = Boolean(item.unread);
+            const isBlockedPreview = Boolean(blockedReason);
             const hasCover = Boolean(item.coverAuthorization);
             const showMedia = viewMode === 'grid' || hasCover;
             const linkHref = isUnread
@@ -946,7 +1014,7 @@ export function SubscriptionUpdates({
             return (
               <article
                 key={eventId || href}
-                className={`sub-feed-card${isUnread ? ' is-unread' : ' is-read'}${hasCover ? ' has-cover' : ' no-cover'}${idx >= 12 ? ' is-deferred' : ''}`}
+                className={`sub-feed-card${isUnread ? ' is-unread' : ' is-read'}${hasCover ? ' has-cover' : ' no-cover'}${isBlockedPreview ? ' is-blocked-preview' : ''}${idx >= 12 ? ' is-deferred' : ''}`}
               >
                 {showMedia ? (
                   <div
@@ -1035,7 +1103,13 @@ export function SubscriptionUpdates({
 
                   <footer className="sub-feed-footer">
                     <span className="sub-feed-footer-meta">
-                      {!isUnread ? <span className="sub-feed-read-label">{t('已读')}</span> : null}
+                      {isBlockedPreview ? (
+                        <span className="sub-block-reason-pill" title={blockedReason ?? undefined}>
+                          {t('命中屏蔽词：{rule}', { rule: blockedReason ?? '' })}
+                        </span>
+                      ) : !isUnread ? (
+                        <span className="sub-feed-read-label">{t('已读')}</span>
+                      ) : null}
                     </span>
                     <div className="sub-feed-actions">
                       {isUnread ? (
@@ -1046,6 +1120,23 @@ export function SubscriptionUpdates({
                           onClick={() => void run(() => api.readEvents([eventId]))}
                         >
                           {t('标为已读')}
+                        </button>
+                      ) : null}
+                      {!isBlockedPreview ? (
+                        <button
+                          type="button"
+                          className="chip sub-feed-btn"
+                          disabled={busy}
+                          onClick={() =>
+                            setQuickBlockItem({
+                              source: item.source,
+                              workId: item.workId ?? item.contentId ?? item.content_id,
+                              title: label,
+                              author: item.author,
+                            })
+                          }
+                        >
+                          {t('屏蔽')}
                         </button>
                       ) : null}
                       <button
@@ -1088,6 +1179,15 @@ export function SubscriptionUpdates({
           ) : null}
         </div>
       ) : null}
+
+      <QuickBlockSheet
+        open={quickBlockItem !== null}
+        onClose={() => setQuickBlockItem(null)}
+        item={quickBlockItem}
+        sourceName={quickBlockItem ? sourceNames[quickBlockItem.source] ?? quickBlockItem.source : undefined}
+        settings={settings}
+        onSettingsUpdated={onSettingsUpdated}
+      />
     </section>
   );
 }

@@ -1,9 +1,45 @@
 Park.register({
-  key: 'catalog-dlsite', name: 'DLsite', version: '0.0.8', minAppVersion: '0.11.0',
+  key: 'catalog-dlsite', name: 'DLsite', version: '0.0.9', minAppVersion: '0.11.0',
   type: 'comic', category: 'doujin', metadataOnly: true,
   description: '排行榜与作品资料', homepage: 'https://www.dlsite.com/',
   domains: ['dlsite.com', 'dlsite.jp'], network: { vpnHint: true },
   imageHeaders: { Referer: 'https://www.dlsite.com/' },
+  account: {
+    type: 'cookies', title: '登录', hint: '登录后可使用原站账号功能',
+    loginUrl: 'https://login.dlsite.com/login', cookieUrl: 'https://www.dlsite.com', fields: [],
+    async login(values) {
+      await this.cookies.set('https://www.dlsite.com', values || {});
+      const st = await this.account.status.call(this);
+      if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+      return { name: st.name };
+    },
+    async logout() {
+      await this.cookies.clear('https://www.dlsite.com');
+      await this.cookies.clear('https://login.dlsite.com');
+      this.store.set('account', null);
+    },
+    async status() {
+      const cookies = await this.cookies.get('https://www.dlsite.com');
+      const hasAuth = Object.keys(cookies || {}).some((k) => /^(?:__DLsite_SID|login_id|adultchecked|dl_session)/i.test(k) && cookies[k]);
+      if (!hasAuth) {
+        this.store.set('account', null);
+        return { loggedIn: false, configured: false, name: '' };
+      }
+      try {
+        const res = await this.http.get('https://www.dlsite.com/home/mypage');
+        if (res.ok && !/login\.dlsite\.com|\/login\b/i.test(res.url || '') && /logout|ログアウト/i.test(res.body || '')) {
+          const name = String(this.store.get('account')?.name || '');
+          this.store.set('account', { name });
+          return { loggedIn: true, configured: true, name };
+        }
+        if (/login\.dlsite\.com|\/login\b/i.test(res.url || '')) {
+          this.store.set('account', null);
+          return { loggedIn: false, configured: false, name: '' };
+        }
+      } catch (_) {}
+      return { loggedIn: Boolean(cookies?.__DLsite_SID), configured: true, name: String(this.store.get('account')?.name || '') };
+    },
+  },
   defaultFeed: 'maniax',
   feeds: [['maniax', '同人漫画'], ['books', '成年漫画']].map(([key,label]) => ({key, label, options: [
     {key: 'sort', label: '排序', dynamic: true, default: 'trend'},
