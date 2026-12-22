@@ -276,6 +276,20 @@ export function OfflinePage({ taskId }: { taskId: string }) {
               {t('刷新已下载页')}
             </button>
           ) : null}
+          {state.data && !state.data.incomplete ? (
+            <a
+              className="secondary-link"
+              href={api.downloadExportUrl(taskId, 'raw')}
+              download
+              onClick={(event) => {
+                if (isAndroidTauri() && downloadAndroidFile(api.downloadExportUrl(taskId, 'raw'), taskId, '')) {
+                  event.preventDefault();
+                }
+              }}
+            >
+              {t('保存文件到本地')}
+            </a>
+          ) : null}
           <a
             className="secondary-link navigation-link"
             href="/downloads"
@@ -436,7 +450,7 @@ export function OfflineReader({content, onFailure, active = true, requestedPage 
           </p> : null}
           {content.previewOnly ? <p role="status">{t('仅原站公开预览')}</p> : null}
           {content.blocks ? (
-            <article className="article-reader">
+            <article className="article-reader editorial-article">
               {content.blocks.map((block, index) =>
                 block.type === 'text' ? (
                   <p key={index} style={{ whiteSpace: 'pre-wrap' }}>

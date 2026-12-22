@@ -19,6 +19,7 @@ export const CategoryCatalog = createContext<{
 
 export const settingsSectionTitles = {
   accounts: '站点账号',
+  sites: '站点管理',
   appearance: '外观',
   reading: '阅读',
   shortVideo: '短视频',

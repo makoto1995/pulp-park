@@ -669,7 +669,7 @@ export function LibraryPage({
                         {new Date(item.updatedAt).toLocaleDateString()}
                       </small>
                     </span>
-                    <a className="primary-link" href={chapterHref} onClick={(e) => navigateClick(e, navigate, chapterHref)}>
+                    <a className="chip" href={chapterHref} onClick={(e) => navigateClick(e, navigate, chapterHref)}>
                       {play ? t('开始播放') : t('开始阅读')}
                     </a>
                   </li>
@@ -687,7 +687,7 @@ export function LibraryPage({
                 items={works}
                 view={display === 'list' ? 'list' : 'grid'}
                 navigate={navigate}
-                manageCollections
+                hideFavoriteBadge
               />
             ) : null}
             {unavailable.length ? (

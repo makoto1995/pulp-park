@@ -129,9 +129,9 @@ export function AlbumPage({
 
   return (
     <>
-      <PageHeader title={t('相册')} description={t('按原站顺序浏览高密度媒体画廊，图片与视频支持同流全屏预览。')}>
+      <PageHeader title={t('相册')}>
         <a
-          className="navigation-link"
+          className="chip"
           href={'/source/' + encodeURIComponent(source)}
           onClick={(event) => navigateClick(event, navigate, '/source/' + encodeURIComponent(source))}
         >

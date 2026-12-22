@@ -1,5 +1,5 @@
 import { uuid } from '../uuid.js';
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useState } from 'react';
 import { AdaptiveSheet, SegmentedTabs, StatusMessage, confirmAction } from '@hentai-park/design-system';
 import { allPages, api, ApiError, request, requestErrorMessage, type DownloadTask } from '../api.js';
 import { navigateClick } from '../app/app-context.js';
@@ -9,7 +9,7 @@ import { CoverImage } from '../cover-image.js';
 import { CategoryEditor } from '../collection-controls.js';
 import { t } from '../i18n.js';
 import { usePreferences } from '../preferences.js';
-import { useDownloadTelemetry } from '../native.js';
+import { useBackDismissable, useDownloadTelemetry } from '../native.js';
 import { PageHeader, StateView, errorMessage, useAsync, useServerVersion } from '../page-ui.js';
 import { GameDownloadList } from './game-download-list.js';
 import { RecordingControls, StopRecording } from '../recording-controls.js';
@@ -108,6 +108,10 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string) =>
   const [selectedTasks, setSelectedTasks] = useState<string[]>([]);
   const [expandedWorks, setExpandedWorks] = useState<string[]>([]);
   const [batchBusy, setBatchBusy] = useState(false);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  useBackDismissable(filterOpen, () => setFilterOpen(false));
+  useBackDismissable(importOpen, () => setImportOpen(false));
 
   useEffect(() => {
     if (state.data) setPrevious(state.data);
@@ -275,16 +279,33 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string) =>
 
   void RecordingControls;
 
+  const activeDlFilterCount = Number(Boolean(kind)) + Number(Boolean(status)) + Number(Boolean(source));
+  const hasPausable = items.some((task) => eligible(task, 'pause'));
+  const hasResumable = items.some((task) => eligible(task, 'resume'));
+
   return (
     <>
       {pdfExport ? <PdfExportOptions href={pdfExport} close={() => setPdfExport(undefined)} /> : null}
       {lineTask && <DownloadLineOptions task={lineTask} close={() => setLineTask(undefined)} saved={() => {setLineTask(undefined);retry();}} />}
-      <PageHeader title={t('书架')} description={t('按作品聚合管理离线任务，支持边下边读与服务端无损导出。')}>
+      <PageHeader title={t('书架')}>
         {state.loading || state.error ? (
           <span className="muted" aria-label={t('下载列表同步状态')}>
             {state.error ? t('更新失败') : t('正在同步')}
           </span>
         ) : null}
+        {hasPausable ? (
+          <button className="chip" disabled={batchBusy} onClick={() => void batch('pause', items)}>
+            {t('全部暂停')}
+          </button>
+        ) : null}
+        {hasResumable ? (
+          <button className="chip" disabled={batchBusy} onClick={() => void batch('resume', items)}>
+            {t('全部继续')}
+          </button>
+        ) : null}
+        <button type="button" className="chip" onClick={() => setImportOpen(true)}>
+          {t('导入本地漫画')}
+        </button>
       </PageHeader>
       <SegmentedTabs
         ariaLabel={t('书架视图')}
@@ -304,12 +325,6 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string) =>
       />
       <GameDownloadList active={active} />
 
-      <div className="action-row">
-        <button className="chip" disabled={batchBusy || !items.some(task => eligible(task, 'pause'))}
-          onClick={() => void batch('pause', items)}>{t('全部暂停')}</button>
-        <button className="chip" disabled={batchBusy || !items.some(task => eligible(task, 'resume'))}
-          onClick={() => void batch('resume', items)}>{t('全部继续')}</button>
-      </div>
       {selected.length ? (
         <div className="selection-toolbar action-row" role="toolbar">
           <strong>{t('已选 {value0}', { value0: selected.length })}</strong>
@@ -328,58 +343,117 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string) =>
         </div>
       ) : null}
 
-      <div className="filter-row">
-        <label>
-          {t('下载视图')}
-          <select value={grid ? 'grid' : 'list'} disabled={!prefs.ready}
-            onChange={event => void prefs.save({downloadDisplay:event.target.value})}>
-            <option value="list">{t('列表')}</option>
-            <option value="grid">{t('网格')}</option>
-          </select>
-        </label>
-        <label>
-          {t('搜索')}
-          <input aria-label={t('搜索')} value={query} onChange={(event) => filter('q', event.target.value)} />
-        </label>
-        <label>
-          {t('媒体类型')}
-          <select aria-label={t('媒体类型')} value={kind} onChange={(event) => filter('kind', event.target.value)}>
-            <option value="">{t('全部')}</option>
-            {Object.entries(mediaLabels).map(([value, label]) => (
-              <option key={value} value={value}>
-                  {t(label)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          {t('状态')}
-          <select aria-label={t('状态')} value={status} onChange={(event) => filter('status', event.target.value)}>
-            <option value="">{t('全部')}</option>
-            {Object.entries(statusNames).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          {t('站点')}
-          <select aria-label={t('站点')} value={source} onChange={(event) => filter('source', event.target.value)}>
-            <option value="">{t('全部')}</option>
-            {[...new Set(items.map((item) => item.source))].map((value) => (
-              <option key={value} value={value}>
-                {sourceLabel(value)}
-              </option>
-            ))}
-          </select>
-        </label>
+      <div className="library-compact-bar">
+        <input
+          type="search"
+          className="library-compact-search"
+          aria-label={t('搜索')}
+          placeholder={t('搜索')}
+          value={query}
+          onChange={(event) => filter('q', event.target.value)}
+        />
+        <button
+          type="button"
+          className={`chip ${activeDlFilterCount > 0 ? 'active' : ''}`}
+          aria-haspopup="dialog"
+          aria-expanded={filterOpen}
+          onClick={() => setFilterOpen(true)}
+        >
+          <span>{t('筛选')}</span>
+          {activeDlFilterCount > 0 ? (
+            <span className="filter-count-dot" aria-hidden="true">{activeDlFilterCount}</span>
+          ) : null}
+        </button>
+        <div className="view-toggle-group" role="group" aria-label={t('下载视图')}>
+          <button
+            type="button"
+            className={`view-toggle-btn ${!grid ? 'active' : ''}`}
+            disabled={!prefs.ready}
+            aria-pressed={!grid}
+            aria-label={t('列表')}
+            title={t('列表')}
+            onClick={() => void prefs.save({ downloadDisplay: 'list' })}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+              <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" strokeLinecap="round" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            className={`view-toggle-btn ${grid ? 'active' : ''}`}
+            disabled={!prefs.ready}
+            aria-pressed={grid}
+            aria-label={t('网格')}
+            title={t('网格')}
+            onClick={() => void prefs.save({ downloadDisplay: 'grid' })}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+              <rect x="3" y="3" width="7" height="7" rx="1" />
+              <rect x="14" y="3" width="7" height="7" rx="1" />
+              <rect x="3" y="14" width="7" height="7" rx="1" />
+              <rect x="14" y="14" width="7" height="7" rx="1" />
+            </svg>
+          </button>
+        </div>
       </div>
 
-      <details className="browse-tools">
-        <summary>{t('导入本地漫画')}</summary>
+      <AdaptiveSheet open={filterOpen} title={t('筛选')} closeLabel={t('关闭')} onClose={() => setFilterOpen(false)}>
+        <div className="library-sheet-body">
+          <div className="history-primary-filters">
+            <label>
+              {t('媒体类型')}
+              <select aria-label={t('媒体类型')} value={kind} onChange={(event) => filter('kind', event.target.value)}>
+                <option value="">{t('全部')}</option>
+                {Object.entries(mediaLabels).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {t(label)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {t('状态')}
+              <select aria-label={t('状态')} value={status} onChange={(event) => filter('status', event.target.value)}>
+                <option value="">{t('全部')}</option>
+                {Object.entries(statusNames).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {t('站点')}
+              <select aria-label={t('站点')} value={source} onChange={(event) => filter('source', event.target.value)}>
+                <option value="">{t('全部')}</option>
+                {[...new Set(items.map((item) => item.source))].map((value) => (
+                  <option key={value} value={value}>
+                    {sourceLabel(value)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          {activeDlFilterCount > 0 ? (
+            <div className="action-row">
+              <button
+                type="button"
+                className="chip"
+                onClick={() => {
+                  navigate('/downloads' + (query ? '?q=' + encodeURIComponent(query) : ''));
+                  setFilterOpen(false);
+                }}
+              >
+                {t('清除筛选')}
+              </button>
+            </div>
+          ) : null}
+        </div>
+      </AdaptiveSheet>
+
+      <AdaptiveSheet open={importOpen} title={t('导入本地漫画')} closeLabel={t('关闭')} onClose={() => setImportOpen(false)}>
         <ImportComic />
-      </details>
+      </AdaptiveSheet>
 
       {exportRetry && (
         <StatusMessage tone="danger" title={t('下载操作失败')}>
@@ -451,18 +525,22 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string) =>
           return (
             <section className="download-work-card" key={key}>
               <div className="download-work-header">
-                <div className="download-progress-ring" style={{ '--progress': progressPct } as CSSProperties}>
-                  <div className="download-progress-ring-inner" style={{ display: 'grid', placeItems: 'center', padding: 6 }}>
-                    {head.coverAuthorization && <CoverImage authorization={head.coverAuthorization} alt="" scope="cards" />}
-                    <strong className="download-cover-percent">{progressPct}%</strong>
-                    <a className="download-cover-target" href={coverHref}
-                      aria-label={(grid && readerHref ? t('开始阅读') : t('作品详情')) + ' · ' + (head.workTitle || head.workId)}
-                      onClick={e => navigateClick(e, navigate, coverHref)} />
-                  </div>
+                <div className="download-work-thumb">
+                  {head.coverAuthorization ? (
+                    <CoverImage authorization={head.coverAuthorization} alt="" scope="cards" />
+                  ) : (
+                    <span className="download-work-thumb-fallback">{progressPct}%</span>
+                  )}
+                  <a
+                    className="download-cover-target"
+                    href={coverHref}
+                    aria-label={(grid && readerHref ? t('开始阅读') : t('作品详情')) + ' · ' + (head.workTitle || head.workId)}
+                    onClick={(e) => navigateClick(e, navigate, coverHref)}
+                  />
                 </div>
 
-                <div style={{ minWidth: 0 }}>
-                  <h2 style={{ margin: '0 0 4px', fontSize: 17, overflowWrap: 'anywhere' }}>
+                <div className="download-work-info">
+                  <h2 className="download-work-title">
                     <a href={titleHref} onClick={(e) => navigateClick(e, navigate, titleHref)}>
                       {head.workTitle || head.workId}
                     </a>
@@ -471,6 +549,14 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string) =>
                     {sourceLabel(head.source)} · {completedChapters}/{group.length} {t('章节')} · {size(totalBytes)}
                     {activeSpeed > 0 ? ` · ${size(activeSpeed)}/s` : ''}
                   </p>
+                  {progressPct < 100 ? (
+                    <div className="download-inline-meter" aria-label={t('下载进度')}>
+                      <span className="download-inline-meter-track">
+                        <span style={{ width: `${progressPct}%` }} />
+                      </span>
+                      <span className="download-inline-meter-pct">{progressPct}%</span>
+                    </div>
+                  ) : null}
                 </div>
 
                 <div className="action-row" style={{ margin: 0 }}>
@@ -540,17 +626,22 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string) =>
                             }
                           />
                           <span style={{ minWidth: 0 }}>
-                            {item.status === 'completed' || canOpenPartial ? (
-                              <a
-                                className="download-content-link"
-                                href={offlineHref}
-                                onClick={(event) => navigateClick(event, navigate, offlineHref)}
-                              >
-                                <strong>{item.chapterTitle ?? item.chapterId}</strong>
-                              </a>
-                            ) : (
-                              <strong>{item.chapterTitle ?? item.chapterId}</strong>
-                            )}
+                            {(() => {
+                              const rawRowTitle = (item.chapterTitle ?? item.chapterId ?? '').trim();
+                              const sameAsWork = group.length === 1 && rawRowTitle === (head.workTitle ?? '').trim();
+                              const rowLabel = sameAsWork ? t('离线内容') : rawRowTitle || t('离线内容');
+                              return item.status === 'completed' || canOpenPartial ? (
+                                <a
+                                  className="download-content-link"
+                                  href={offlineHref}
+                                  onClick={(event) => navigateClick(event, navigate, offlineHref)}
+                                >
+                                  <strong>{rowLabel}</strong>
+                                </a>
+                              ) : (
+                                <strong>{rowLabel}</strong>
+                              );
+                            })()}
                             <small className="chapter-state">
                               {size(item.bytes)}
                               {item.status === 'running' && item.speed !== null ? t(' · 速度：') + size(item.speed) + '/s' : null}

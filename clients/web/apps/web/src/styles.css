@@ -106,9 +106,9 @@ html[data-theme='dark'] .image-error { color: #fca5a5; }
 .skip-link:focus { position: static; width: auto; height: auto; display: inline-block; padding: 12px; }
 .comic-pages.double-page { max-width: none; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .chapter-text { white-space: pre-wrap; text-align: start; }
-.audio-subtitles { margin-top: 16px; padding: 16px; text-align: start; background: #18202d; color: #f3f6fb; border-radius: 12px; }
-.audio-subtitles p { min-height: 3em; white-space: pre-wrap; }
-.audio-subtitles select { min-height: 40px; margin-inline-start: 8px; color: inherit; background: #18202d; }
+.audio-subtitles { margin-top: 16px; padding: 16px; text-align: start; background: transparent; color: var(--browse-text); border-radius: 12px; }
+.audio-subtitles p { min-height: 2em; white-space: pre-wrap; }
+.audio-subtitles select { min-height: 36px; margin-inline-start: 8px; color: inherit; background: var(--browse-surface); }
 .reader-controls select, .settings-panel select { min-height: 40px; font: inherit; color: inherit; background: transparent; border: 1px solid #737b88; border-radius: 8px; padding: 6px; }
 .chapter-list li { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; padding: 10px 16px; }
 .chapter-list li > span { overflow-wrap: anywhere; min-width: 0; }
@@ -399,7 +399,7 @@ html[data-theme='dark'] .collection-tag { background: #193a66; color: #b9d4fa; }
   .subscription-dialog::backdrop { backdrop-filter: none; }
 }
 
-.reader-kind-article { color: var(--browse-text); background: var(--browse-surface); }
+.reader-kind-article { color: var(--browse-text); background: transparent; }
 
 .reader-canvas:has(> .text-reader) { color: var(--browse-text); background: var(--browse-surface); min-height: 0; }
 .text-reader { width: min(100%,72ch); padding: 16px; color: var(--browse-text); }

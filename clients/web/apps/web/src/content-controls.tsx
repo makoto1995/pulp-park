@@ -17,14 +17,15 @@ function durationText(value:unknown){const text=String(value),match=/^PT(?:(\d+)
 const errorText=(error:unknown)=>error instanceof Error?error.message:t("请求未能完成。");
 function useContent<T>(path:string|undefined){const [data,setData]=useState<T>(),[error,setError]=useState(''),[loading,setLoading]=useState(false),[attempt,setAttempt]=useState(0),lastPath=useRef(path);useEffect(()=>{const pathChanged=lastPath.current!==path;lastPath.current=path;if(pathChanged)setData(undefined);setError('');if(!path){setLoading(false);return;}const abort=new AbortController();setLoading(true);void request<T>(path,{signal:abort.signal}).then(setData).catch(error=>{if(!abort.signal.aborted)setError(errorText(error));}).finally(()=>{if(!abort.signal.aborted)setLoading(false);});return()=>abort.abort();},[path,attempt]);return {data:lastPath.current===path?data:undefined,error,loading,retry:()=>setAttempt(n=>n+1)};}
 export function ContentImage({authorization,alt,retry=true,openOnError=false}:{authorization:MediaTokenRequest;alt:string;retry?:boolean;openOnError?:boolean}){return <div className="content-image"><CoverImage authorization={authorization} alt={alt} scope="cards" openOnError={openOnError} retryLabel={retry?t("重试图片"):t("图片加载失败")}/></div>;}
-interface WorkDetailsProps {work:Row;source:string;workId:string;readHref?:string;navigate?:(href:string)=>void;}
+interface WorkDetailsProps {work:Row;source:string;workId:string;readHref?:string;navigate?:(href:string)=>void;hideAuthors?:boolean;}
 function dateText(value:unknown){const text=String(value);if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(text))return text;const date=new Date(text);return Number.isFinite(date.getTime())?date.toLocaleString():text;}
 export function WorkSummary({work}:{work:Row}) {
  const voice:Record<string,string>={audioOnly:t('纯音频'),videoOnly:t('带视频'),mixed:t('音画混合'),chineseSpoken:t('中文配音'),chineseSubtitled:t('中文字幕'),foreignOriginal:t('外语原版')};
  const parts = [work.subtitle&&work.subtitle!==work.title&&work.subtitle!==work.summary&&work.category!=='doujin'?work.subtitle:undefined,voice[String(work.voiceMediaForm)],voice[String(work.voiceLanguageStatus)],Array.isArray(work.authors)?work.authors.map(author=>typeof author==='string'?author:String((author as Row).name??(author as Row).label??'')).filter(Boolean).join(' · '):'',work.workCode,work.language,Array.isArray(work.editions)?work.editions.join(' · '):'',work.badge,work.duration!==undefined?durationText(work.duration):'',typeof work.pages==='number'&&work.pages>0?work.pages+' '+t('页'):'',work.rating!==undefined?t('评分')+' '+work.rating:'',work.likes!==undefined?t('点赞数')+' '+work.likes:'',work.views!==undefined?t('观看次数')+' '+work.views:'',work.uploaded?dateText(work.uploaded):''].filter(value=>value!==undefined&&value!==null&&String(value).trim()!=='');
  return parts.length?<p className="work-summary">{[...new Set(parts.map(String))].join(' · ')}</p>:null;
 }
-export function WorkFacts({work}:{work:Row}){const facts:[string,string][]=[['releaseDate',t("发行日期")],['duration',t("时长")],['director',t("导演")],['studio',t("制作商")],['publisher',t("发行商")],['rating',t("评分")],['language',t("语言")],['pages',t('页数')],['likes',t('点赞数')],['views',t('观看次数')],['uploaded',t('上传时间')],['uploader',t('上传者')],['size',t('大小')],['comments',t('评论数')]];const rows=facts.filter(([key])=>work[key]!==undefined&&work[key]!==null&&work[key]!=='');return rows.length?<dl className="work-facts">{rows.map(([key,label])=><div key={key}><dt>{label}</dt><dd>{key==='duration'?durationText(work[key]):['releaseDate','uploaded'].includes(key)?dateText(work[key]):String(work[key])}</dd></div>)}</dl>:null;}
+function countText(value:unknown){if(typeof value==='number'&&Number.isFinite(value))return new Intl.NumberFormat().format(value);const text=String(value).trim();return /^\d+$/.test(text)?new Intl.NumberFormat().format(Number(text)):String(value);}
+export function WorkFacts({work}:{work:Row}){const facts:[string,string][]=[['releaseDate',t("发行日期")],['duration',t("时长")],['director',t("导演")],['studio',t("制作商")],['publisher',t("发行商")],['rating',t("评分")],['language',t("语言")],['pages',t('页数')],['likes',t('点赞数')],['views',t('观看次数')],['uploaded',t('上传时间')],['uploader',t('上传者')],['size',t('大小')],['comments',t('评论数')]];const rows=facts.filter(([key])=>work[key]!==undefined&&work[key]!==null&&work[key]!=='');return rows.length?<dl className="work-facts">{rows.map(([key,label])=><div key={key}><dt>{label}</dt><dd>{key==='duration'?durationText(work[key]):['releaseDate','uploaded'].includes(key)?dateText(work[key]):['views','likes','comments','pages'].includes(key)?countText(work[key]):String(work[key])}</dd></div>)}</dl>:null;}
 async function resolveContentAddress(source:string,address:string,signal:AbortSignal) {
   const {items}=await api.resolveSearch(address,source,signal);
   const target=items[0];
@@ -34,7 +35,7 @@ async function resolveContentAddress(source:string,address:string,signal:AbortSi
   return external.href;
 }
 
-function WorkAuthors({work,source,navigate}:{work:Row;source:string;navigate?:(href:string)=>void}){
+export function WorkAuthors({work,source,navigate}:{work:Row;source:string;navigate?:(href:string)=>void}){
  const spec=work.authorSearch as Row|undefined;
  const authors=Array.isArray(work.authors)?work.authors.flatMap(a=>typeof a==='string'?[a]:a&&typeof a==='object'?[String(a.name??a.label??'')]:[]).filter(Boolean):[];
  const tags=Array.isArray(work.tags)?work.tags:[];
@@ -55,23 +56,23 @@ function WorkAuthors({work,source,navigate}:{work:Row;source:string;navigate?:(h
    }catch(reason){if(!controller.signal.aborted)setError(errorText(reason));}
    finally{if(current.current===controller&&!controller.signal.aborted)setBusy(false);}
  }
- return <div className="tag-row"><span>{t("作者")}</span>{names.map(name=>{
-   if(link)return <button type="button" key={name} className="chip" disabled={busy} onClick={()=>void follow(link,name)}>{name}</button>;
-   const params=new URLSearchParams({source,q:String(spec?.keyword??name),scope:'all'});
-   if(spec?.filters)params.set('filters',JSON.stringify(spec.filters));
-   const href='/search?'+params;
-   return <a className="chip navigation-link" key={name} href={href} onClick={e=>{if(navigate&&e.button===0&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!e.shiftKey){e.preventDefault();navigate(href);}}}>{name}</a>;
- })}{error?<p role="alert">{error}</p>:null}</div>;
+  return <div className="work-authors-row"><small className="detail-tag-namespace">{t("作者")}</small><div className="tag-row">{names.map(name=>{
+    if(link)return <button type="button" key={name} className="chip" disabled={busy} onClick={()=>void follow(link,name)}>{name}</button>;
+    const params=new URLSearchParams({source,q:String(spec?.keyword??name),scope:'all'});
+    if(spec?.filters)params.set('filters',JSON.stringify(spec.filters));
+    const href='/search?'+params;
+    return <a className="chip navigation-link" key={name} href={href} onClick={e=>{if(navigate&&e.button===0&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!e.shiftKey){e.preventDefault();navigate(href);}}}>{name}</a>;
+  })}</div>{error?<p role="alert">{error}</p>:null}</div>;
 }
-export function WorkDetails({work,source,workId,navigate,readHref}:WorkDetailsProps){const caps=(work.capabilities??{}) as Record<string,boolean>,base='/api/v1/works/'+[source,workId].map(enc).join('/'),images=useContent<{images:Array<{mediaAuthorization:MediaTokenRequest;thumbnailAuthorization:MediaTokenRequest}>;thumbnails?:import("./thumbnail-panel.js").Thumbnail[]}>(base+'/content');const [image,setImage]=useState<number>();useEffect(()=>{setImage(undefined);},[base]);const magnets=useContent<Page>(caps.metadataMagnets?base+'/magnets':undefined);
+export function WorkDetails({work,source,workId,navigate,readHref,hideAuthors=false}:WorkDetailsProps){const caps=(work.capabilities??{}) as Record<string,boolean>,base='/api/v1/works/'+[source,workId].map(enc).join('/'),images=useContent<{images:Array<{mediaAuthorization:MediaTokenRequest;thumbnailAuthorization:MediaTokenRequest}>;thumbnails?:import("./thumbnail-panel.js").Thumbnail[]}>(base+'/content');const [image,setImage]=useState<number>();useEffect(()=>{setImage(undefined);},[base]);const magnets=useContent<Page>(caps.metadataMagnets?base+'/magnets':undefined);
  const open=(href:string,event:React.MouseEvent<HTMLAnchorElement>)=>{if(navigate&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey&&event.button===0){event.preventDefault();navigate(href);}};
  const [openedComments,setOpenedComments]=useState<string>();
  const code=typeof work.workCode==='string'?work.workCode.trim():'';
  const domain=useContext(SourceCatalog).data?.find(record=>record.source===source)?.manifest?.category;
  const searchEdition=(key:'source'|'category',scope:string)=>'/search?'+new URLSearchParams({q:code,scope:'all',[key]:scope});
  const commentContext=typeof work.sourceUrl==='string' && /^https?:\/\//.test(work.sourceUrl) ? {url:work.sourceUrl} : {};
- return <section className="section-block" aria-label={t("完整作品资料")}>{Array.isArray(work.editions)&&work.editions.length?<p>{t("版本：")}{work.editions.map(String).join(' · ')}</p>:null}<WorkAuthors work={work} source={source} navigate={navigate}/>
- {images.data?<ThumbnailPanel initialItems={images.data.thumbnails??[]} readHref={readHref} navigate={navigate} source={source} workId={workId} available={caps.thumbnails===true} total={typeof work.thumbnailsTotal==='number'?work.thumbnailsTotal:undefined}/>:null}{['series','variants','related','relatedSections'].map(key=>work[key]===undefined?null:<details key={key}><summary>{key==='series'?t("系列"):key==='variants'?t("其他版本"):t("相关作品")}</summary><RelatedEntries source={source} value={work[key]} navigate={navigate} versionNames={key==="variants"}/></details>)}
+ return <section className="section-block work-details-section" aria-label={t("完整作品资料")}>{Array.isArray(work.editions)&&work.editions.length?<p>{t("版本：")}{work.editions.map(String).join(' · ')}</p>:null}{!hideAuthors ? <WorkAuthors work={work} source={source} navigate={navigate}/> : null}
+ {images.data?<ThumbnailPanel initialItems={images.data.thumbnails??[]} readHref={readHref} navigate={navigate} source={source} workId={workId} available={caps.thumbnails===true} total={typeof work.thumbnailsTotal==='number'?work.thumbnailsTotal:undefined}/>:null}{['series','variants','related','relatedSections'].map(key=>work[key]===undefined?null:<details key={key} className="detail-secondary"><summary>{key==='series'?t("系列"):key==='variants'?t("其他版本"):t("相关作品")}</summary><RelatedEntries source={source} value={work[key]} navigate={navigate} versionNames={key==="variants"}/></details>)}
  {code?<div className="action-row">
    {caps.search?<a className="chip navigation-link" href={searchEdition('source',source)} onClick={e=>open(e.currentTarget.getAttribute('href')!,e)}>{t("站内查找版本")}</a>:null}
    {typeof domain==='string'&&domain?<a className="chip navigation-link" href={searchEdition('category',domain)} onClick={e=>open(e.currentTarget.getAttribute('href')!,e)}>{t("跨站查找版本")}</a>:null}

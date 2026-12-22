@@ -615,16 +615,6 @@ export function DiscoverPage({
         <section className="section-block">
           <div className="section-header">
             <h2>{t('继续看')}</h2>
-            {visibleHistory.length > 1 ? (
-              <div className="shelf-actions history-header-arrows">
-                <button className="chip" onClick={() => moveHistory(-1)} aria-label={t('向前浏览')}>
-                  {t('上一页')}
-                </button>
-                <button className="chip" onClick={() => moveHistory(1)} aria-label={t('向后浏览')}>
-                  {t('下一页')}
-                </button>
-              </div>
-            ) : null}
             <a
               href={'/history' + (scope !== domainOrder.join(',') ? '?categories=' + encodeURIComponent(scope) : '')}
               onClick={(event) => navigateClick(event, navigate, event.currentTarget.getAttribute('href')!)}

@@ -1,6 +1,6 @@
 // 从地址栏恢复搜索条件，分别处理分组与混合分页。人工验证完成后只更新失败来源。
 import { useContext, useEffect, useRef, useState } from 'react';
-import { Button, StatusMessage } from '@hentai-park/design-system';
+import { StatusMessage } from '@hentai-park/design-system';
 import type { WorkTag } from '@hentai-park/domain-model';
 import {
   // 仅展示协议允许的错误码，未知异常不复制异常正文。
@@ -261,8 +261,9 @@ export function ReverseSearch({ navigate }: { navigate: (to: string) => void }) 
         }
       }}
     >
-      <p>{t('候选只用于核对出处，可拖拽或粘贴图片，裁剪主体后再上传检索。')}</p>
-      <p>{t('点击搜索后，图片会经本实例上传至所选服务。请勿上传私人或敏感图片。')}</p>
+      <p className="muted" style={{ margin: 0 }}>
+        {t('拖拽、粘贴或选择图片，点击搜索后将上传至所选服务。')}
+      </p>
 
       {available.length > 1 ? (
         <div className="action-row" style={{ flexBasis: '100%', margin: 0 }}>
@@ -968,7 +969,7 @@ export function SearchPage({
 
   return (
     <div className="search-page">
-      <PageHeader title={t('搜索')} description={t('提交关键词后并发查询各站点，命中结果实时流式呈现。')}>
+      <PageHeader title={t('搜索')}>
         <SearchBox
           navigate={navigate}
           initial={initialQuery}
@@ -980,37 +981,52 @@ export function SearchPage({
         />
       </PageHeader>
 
-      {initialSource && manifest ? <details className="browse-tools"><summary>{t('筛选')}</summary>
-        <SourceSearchForm source={initialSource} manifest={manifest} navigate={navigate} results />
-      </details> : null}
-      <p className="search-scope-label">
-        {t('搜索范围：')}
-        {(initialSource ? sourceLabel(initialSource) : '') ||
-          JSON.parse(selection).sources?.map(sourceLabel).join('、') ||
-          (JSON.parse(selection).category
-            ? t(categoryLabels[JSON.parse(selection).category] ?? JSON.parse(selection).category)
-            : t('全部已启用站点'))}
-        {streamingProgress ? ` · ${streamingProgress.done} / ${streamingProgress.total}` : ''}
-      </p>
-
-      <details
-        className="browse-tools search-options"
-        open={Boolean(initialFilters) || new URLSearchParams(window.location.search).get('mode') === 'reverse'}
-      >
-        <summary>{t('更多')}</summary>
-        <SearchScope navigate={navigate} />
-        <details className="browse-tools" id="reverse-search" open={new URLSearchParams(window.location.search).get('mode') === 'reverse'}>
-          <summary>{t('以图搜图')}</summary>
-          <ReverseSearch navigate={navigate} />
+      {initialSource && manifest ? (
+        <details className="browse-tools">
+          <summary>{t('筛选')}</summary>
+          <SourceSearchForm source={initialSource} manifest={manifest} navigate={navigate} results />
         </details>
-        <div className="filter-row">
-          <button className="chip" type="button" disabled={shared.incognito !== false} onClick={restore}>
-            {t('恢复上次搜索')}
+      ) : null}
+
+      <div className="search-toolbar-row">
+        <div className="segmented-tabs" role="tablist" aria-label={t('视图')}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === 'grouped'}
+            className={`segmented-tab ${view === 'grouped' ? 'active' : ''}`}
+            onClick={() => setViewInUrl('grouped')}
+          >
+            {t('站点分组')}
           </button>
-          {shared.incognito === true ? <span className="filter-label">{t('无痕模式不保存或恢复最近搜索')}</span> : null}
-          <button className="chip" type="button" onClick={clear}>
-            {t('清空结果')}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === 'grid'}
+            className={`segmented-tab ${view === 'grid' ? 'active' : ''}`}
+            onClick={() => setViewInUrl('grid')}
+          >
+            {t('网格')}
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === 'list'}
+            className={`segmented-tab ${view === 'list' ? 'active' : ''}`}
+            onClick={() => setViewInUrl('list')}
+          >
+            {t('列表')}
+          </button>
+        </div>
+
+        <div className="search-toolbar-actions">
+          <a
+            className="chip"
+            href="/search?mode=reverse#reverse-search"
+            onClick={(event) => navigateClick(event, navigate, '/search?mode=reverse#reverse-search')}
+          >
+            {t('以图搜图')}
+          </a>
           {loading ? (
             <button
               className="chip"
@@ -1025,6 +1041,50 @@ export function SearchPage({
               {t('取消搜索')}
             </button>
           ) : null}
+          {initialSource && manifest
+            ? (() => {
+                const { values, common } = splitFilterPayload(initialFilters);
+                const cond = buildSearchCondition(manifest, initialQuery, values, common);
+                if (!cond || !hasUpdateDimension(manifest, cond.dimension)) return null;
+                return (
+                  <QuickSubscribeButton
+                    source={initialSource}
+                    dimension={cond.dimension}
+                    target={cond.target}
+                    label={cond.label}
+                    buttonLabel={t('订阅此搜索条件')}
+                    subscribedLabel={t('已订阅此条件')}
+                  />
+                );
+              })()
+            : null}
+        </div>
+      </div>
+
+      <p className="search-scope-label">
+        {t('搜索范围：')}
+        {(initialSource ? sourceLabel(initialSource) : '') ||
+          JSON.parse(selection).sources?.map(sourceLabel).join('、') ||
+          (JSON.parse(selection).category
+            ? t(categoryLabels[JSON.parse(selection).category] ?? JSON.parse(selection).category)
+            : t('全部已启用站点'))}
+        {streamingProgress ? ` · ${streamingProgress.done} / ${streamingProgress.total}` : ''}
+      </p>
+
+      <details
+        className="browse-tools search-options"
+        open={Boolean(initialFilters)}
+      >
+        <summary>{t('范围与选项')}</summary>
+        <SearchScope navigate={navigate} />
+        <div className="filter-row">
+          <button className="chip" type="button" disabled={shared.incognito !== false} onClick={restore}>
+            {t('恢复上次搜索')}
+          </button>
+          {shared.incognito === true ? <span className="filter-label">{t('无痕模式不保存或恢复最近搜索')}</span> : null}
+          <button className="chip" type="button" onClick={clear}>
+            {t('清空结果')}
+          </button>
         </div>
         <div className="filter-row" role="group" aria-label={t('范围')}>
           {initialFilters ? (
@@ -1071,35 +1131,6 @@ export function SearchPage({
           ))}
         </div>
       </details>
-
-      <div className="filter-row">
-        <Button aria-pressed={view === 'grouped'} onClick={() => setViewInUrl('grouped')}>
-          {t('站点分组')}
-        </Button>
-        <Button aria-pressed={view === 'grid'} onClick={() => setViewInUrl('grid')}>
-          {t('网格')}
-        </Button>
-        <Button aria-pressed={view === 'list'} onClick={() => setViewInUrl('list')}>
-          {t('列表')}
-        </Button>
-        {initialSource && manifest
-          ? (() => {
-              const { values, common } = splitFilterPayload(initialFilters);
-              const cond = buildSearchCondition(manifest, initialQuery, values, common);
-              if (!cond || !hasUpdateDimension(manifest, cond.dimension)) return null;
-              return (
-                <QuickSubscribeButton
-                  source={initialSource}
-                  dimension={cond.dimension}
-                  target={cond.target}
-                  label={cond.label}
-                  buttonLabel={t('订阅此搜索条件')}
-                  subscribedLabel={t('已订阅此条件')}
-                />
-              );
-            })()
-          : null}
-      </div>
 
       {cancelled ? <StatusMessage title={t('搜索已取消')}>{t('可以重新提交当前关键词。')}</StatusMessage> : null}
       {[...searchFailures(sourceResults)].map(([source, errors]) => (

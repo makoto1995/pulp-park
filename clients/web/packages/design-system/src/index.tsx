@@ -114,78 +114,78 @@ function contrastRatio(rgbA: [number, number, number], rgbB: [number, number, nu
   return (lighter + 0.05) / (darker + 0.05);
 }
 
-/** Returns high-contrast ink ('#ffffff' or '#1d2129') for any hex background color (WCAG-safe). */
-export function contrastInkForHex(hex: string): '#ffffff' | '#1d2129' {
+/** Returns high-contrast ink ('#faf9f5' or '#141413') for any hex background color (WCAG-safe). */
+export function contrastInkForHex(hex: string): '#faf9f5' | '#141413' {
   const rgb = parseHexColor(hex);
-  if (!rgb) return '#ffffff';
-  const whiteContrast = contrastRatio(rgb, [255, 255, 255]);
-  const darkContrast = contrastRatio(rgb, [29, 33, 41]);
-  return whiteContrast >= darkContrast ? '#ffffff' : '#1d2129';
+  if (!rgb) return '#faf9f5';
+  const lightContrast = contrastRatio(rgb, [250, 249, 245]);
+  const darkContrast = contrastRatio(rgb, [20, 20, 19]);
+  return lightContrast >= darkContrast ? '#faf9f5' : '#141413';
 }
 
 export function hexToSeedColor(hex: string): number {
   const rgb = parseHexColor(hex);
-  if (!rgb) return 0xff165dff;
+  if (!rgb) return 0xff141413;
   return ((0xff000000 | (rgb[0] << 16) | (rgb[1] << 8) | rgb[2]) >>> 0);
 }
 
-/** Derives WCAG AA contrast-safe Arco-style accent tokens from a user seed color (ARGB int or hex string). */
+/** Derives WCAG AA contrast-safe editorial accent tokens from a user seed color (ARGB int or hex string). */
 export function computeSeedPalette(seedColor: number | string | undefined, mode: 'light' | 'dark') {
   const normalizedHex = seedColorToHex(seedColor);
   const rgb = normalizedHex ? parseHexColor(normalizedHex) : null;
-  if (!rgb || normalizedHex === '#165dff') {
+  if (!rgb || normalizedHex === '#165dff' || normalizedHex === '#c96442' || normalizedHex === '#141413' || normalizedHex === '#30302e') {
     return mode === 'dark'
       ? {
-          accent: '#3c7eff',
-          accentHover: '#6aa1ff',
-          soft: 'rgb(60 126 255 / 16%)',
-          softBorder: 'rgb(60 126 255 / 32%)',
-          shadow: 'rgb(60 126 255 / 26%)',
-          onAction: '#ffffff',
-          themeMeta: '#141518',
+          accent: '#faf9f5',
+          accentHover: '#e8e6dc',
+          soft: '#262624',
+          softBorder: '#3d3d3a',
+          shadow: 'rgb(0 0 0 / 28%)',
+          onAction: '#141413',
+          themeMeta: '#141413',
         }
       : {
-          accent: '#165dff',
-          accentHover: '#4080ff',
-          soft: '#e8f3ff',
-          softBorder: '#bedaff',
-          shadow: 'rgb(22 93 255 / 20%)',
-          onAction: '#ffffff',
-          themeMeta: '#f5f6f8',
+          accent: '#141413',
+          accentHover: '#30302e',
+          soft: '#e8e6dc',
+          softBorder: '#c2c0b6',
+          shadow: 'rgb(20 20 19 / 12%)',
+          onAction: '#faf9f5',
+          themeMeta: '#faf9f5',
         };
   }
   const [h, s] = rgbToHsl(rgb[0], rgb[1], rgb[2]);
-  const sat = Math.max(0.42, Math.min(0.86, s));
+  const sat = Math.max(0.28, Math.min(0.68, s));
   if (mode === 'dark') {
-    const accent = hslToHex(h, Math.min(0.88, sat * 0.92), 0.64);
+    const accent = hslToHex(h, Math.min(0.72, sat * 0.9), 0.68);
     const accentRgb = parseHexColor(accent)!;
     const onAction = contrastInkForHex(accent);
     return {
       accent,
-      accentHover: hslToHex(h, Math.min(0.92, sat * 0.95), 0.72),
-      soft: `rgb(${accentRgb[0]} ${accentRgb[1]} ${accentRgb[2]} / 18%)`,
-      softBorder: `rgb(${accentRgb[0]} ${accentRgb[1]} ${accentRgb[2]} / 34%)`,
-      shadow: `rgb(${accentRgb[0]} ${accentRgb[1]} ${accentRgb[2]} / 26%)`,
+      accentHover: hslToHex(h, Math.min(0.76, sat * 0.94), 0.75),
+      soft: `rgb(${accentRgb[0]} ${accentRgb[1]} ${accentRgb[2]} / 16%)`,
+      softBorder: `rgb(${accentRgb[0]} ${accentRgb[1]} ${accentRgb[2]} / 30%)`,
+      shadow: 'rgb(0 0 0 / 28%)',
       onAction,
-      themeMeta: '#141518',
+      themeMeta: '#141413',
     };
   }
-  let lig = 0.45;
+  let lig = 0.42;
   let accent = hslToHex(h, sat, lig);
   let accentRgb = parseHexColor(accent)!;
-  while (contrastRatio(accentRgb, [255, 255, 255]) < 4.5 && lig > 0.28) {
+  while (contrastRatio(accentRgb, [250, 249, 245]) < 4.5 && lig > 0.24) {
     lig -= 0.02;
     accent = hslToHex(h, sat, lig);
     accentRgb = parseHexColor(accent)!;
   }
   return {
     accent,
-    accentHover: hslToHex(h, sat, Math.min(0.56, lig + 0.07)),
-    soft: `rgb(${accentRgb[0]} ${accentRgb[1]} ${accentRgb[2]} / 11%)`,
-    softBorder: `rgb(${accentRgb[0]} ${accentRgb[1]} ${accentRgb[2]} / 28%)`,
-    shadow: `rgb(${accentRgb[0]} ${accentRgb[1]} ${accentRgb[2]} / 20%)`,
-    onAction: '#ffffff',
-    themeMeta: '#f5f6f8',
+    accentHover: hslToHex(h, sat, Math.min(0.52, lig + 0.06)),
+    soft: `rgb(${accentRgb[0]} ${accentRgb[1]} ${accentRgb[2]} / 10%)`,
+    softBorder: `rgb(${accentRgb[0]} ${accentRgb[1]} ${accentRgb[2]} / 26%)`,
+    shadow: 'rgb(20 20 19 / 12%)',
+    onAction: '#faf9f5',
+    themeMeta: '#faf9f5',
   };
 }
 

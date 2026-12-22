@@ -72,9 +72,9 @@ export function SourceOrderPreferences({settings,onChange}:{settings:Record<stri
    if(confirmed){clear();onChange({homeSourceOrder:[]});}
  };
  return (
-   <fieldset>
+   <fieldset className="source-order-pref">
      <legend>{t('站点顺序')}</legend>
-     <p>{t('使用按钮调整首页各域中的站点顺序。')}</p>
+     <p className="setting-note">{t('使用按钮调整首页各域中的站点顺序。')}</p>
      <div className="action-row">
        {progress ? <>
          <span role="status">{t('正在探测：{done}/{total}',progress)}</span>
@@ -86,15 +86,21 @@ export function SourceOrderPreferences({settings,onChange}:{settings:Record<stri
        <button type="button" className="chip" disabled={!!progress || !saved.length} onClick={()=>void reset()}>{t('恢复站点默认顺序')}</button>
      </div>
      {error?<p role="status">{error}</p>:null}
-     {ordered.map((source,index)=>{
-       const name=String(source.manifest?.name??source.source);
-       return <div className="action-row" key={source.source}>
-         <span>{name}</span>
-         {times?.has(source.source) && <small>{times.get(source.source)} ms</small>}
-         <button type="button" className="chip" disabled={!!progress || index===0} aria-label={name+' '+t('上移')} onClick={()=>move(index,-1)}>{t('上移')}</button>
-         <button type="button" className="chip" disabled={!!progress || index===ordered.length-1} aria-label={name+' '+t('下移')} onClick={()=>move(index,1)}>{t('下移')}</button>
-       </div>;
-     })}
+     <div className="order-pref-list">
+       {ordered.map((source,index)=>{
+         const name=String(source.manifest?.name??source.source);
+         return <div className="order-pref-row" key={source.source}>
+           <span className="order-pref-label">
+             <span>{name}</span>
+             {times?.has(source.source) && <small className="muted">{times.get(source.source)} ms</small>}
+           </span>
+           <div className="order-pref-btns">
+             <button type="button" className="chip" disabled={!!progress || index===0} aria-label={name+' '+t('上移')} onClick={()=>move(index,-1)}>{t('上移')}</button>
+             <button type="button" className="chip" disabled={!!progress || index===ordered.length-1} aria-label={name+' '+t('下移')} onClick={()=>move(index,1)}>{t('下移')}</button>
+           </div>
+         </div>;
+       })}
+     </div>
    </fieldset>
  );
 }

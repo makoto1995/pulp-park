@@ -116,7 +116,7 @@ export function BlockPreferences({
 
       <section className="block-rule-editor">
         <div className="form-row" style={{ margin: 0 }}>
-          <label>
+          <label className="settings-stacked-field">
             {t('规则类型')}
             <select value={ruleScope} onChange={(e) => setRuleScope(e.target.value as RuleScope)}>
               <option value="plain">{t('关键词（标题 / 标签 / 作者 / 简介）')}</option>
@@ -127,7 +127,7 @@ export function BlockPreferences({
               <option value="regex">{t('正则表达式')}</option>
             </select>
           </label>
-          <label style={{ flex: 1 }}>
+          <label className="settings-stacked-field" style={{ flex: 1 }}>
             {t('新增屏蔽规则')}
             <input
               value={ruleDraft}
@@ -290,7 +290,7 @@ export function BlockPreferences({
         </details>
       ) : null}
 
-      <h3 style={{ marginBlock: '12px 6px' }}>{t('10大常见雷点预设包')}</h3>
+      <h3 className="block-preset-heading">{t('10大常见雷点预设包')}</h3>
       <div className="block-preset-list">
         {blockPresets.map((preset) => {
           const config = presets[preset.id] ?? {};
@@ -307,84 +307,93 @@ export function BlockPreferences({
           const update = (patch: Record<string, unknown>) =>
             onChange({ blockPresets: { ...presets, [preset.id]: { ...config, ...patch } } });
           return (
-            <details key={preset.id}>
+            <details key={preset.id} className="block-preset-item">
               <summary>
                 <span>{t(preset.name)}</span>
                 <small className="muted" style={{ marginInlineStart: 8 }}>
                   {isOn ? `${t('已启用')} · ${activeCount}` : `${preset.entries.length}`}
                 </small>
               </summary>
-              <div className="block-preset-controls">
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={isOn}
-                    onChange={(event) => update({ on: event.target.checked })}
-                  />
-                  {t('启用预设')}
-                </label>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={config.title === true}
-                    onChange={(event) => update({ title: event.target.checked })}
-                  />
-                  {t('同时匹配标题')}
-                </label>
-                {hasStrong ? (
-                  <label>
+              <div className="block-preset-body">
+                <div className="block-preset-controls">
+                  <label className="settings-inline-check">
                     <input
                       type="checkbox"
-                      checked={config.strong === true}
-                      onChange={(event) => update({ strong: event.target.checked })}
+                      checked={isOn}
+                      onChange={(event) => update({ on: event.target.checked })}
                     />
-                    {t('启用强规则')}
+                    {t('启用预设')}
                   </label>
-                ) : null}
-              </div>
-              {!compact ? (
-                <>
-                  <label>
-                    {t('屏蔽词')}
-                    <textarea
-                      value={((config.entries ?? preset.entries) as readonly string[]).join('\n')}
-                      onChange={(event) => update({ entries: lines(event.target.value) })}
+                  <label className="settings-inline-check">
+                    <input
+                      type="checkbox"
+                      checked={config.title === true}
+                      onChange={(event) => update({ title: event.target.checked })}
                     />
+                    {t('同时匹配标题')}
                   </label>
                   {hasStrong ? (
-                    <label>
-                      {t('强规则')}
-                      <textarea
-                        value={((config.strongEntries ?? preset.strongEntries) as readonly string[]).join('\n')}
-                        onChange={(event) => update({ strongEntries: lines(event.target.value) })}
+                    <label className="settings-inline-check">
+                      <input
+                        type="checkbox"
+                        checked={config.strong === true}
+                        onChange={(event) => update({ strong: event.target.checked })}
                       />
+                      {t('启用强规则')}
                     </label>
                   ) : null}
-                  <details>
-                    <summary>{t('别名')}</summary>
-                    {((config.entries ?? preset.entries) as readonly string[]).map((entry) => (
-                      <label key={entry}>
-                        {entry}
+                </div>
+                {!compact ? (
+                  <>
+                    <label className="block-preset-field">
+                      <span>{t('屏蔽词')}</span>
+                      <textarea
+                        rows={5}
+                        value={((config.entries ?? preset.entries) as readonly string[]).join('\n')}
+                        onChange={(event) => update({ entries: lines(event.target.value) })}
+                      />
+                    </label>
+                    {hasStrong ? (
+                      <label className="block-preset-field">
+                        <span>{t('强规则')}</span>
                         <textarea
-                          value={((config.aliases as Record<string, string[]> | undefined)?.[entry] ?? []).join('\n')}
-                          onChange={(event) =>
-                            update({
-                              aliases: { ...((config.aliases as object) ?? {}), [entry]: lines(event.target.value) },
-                            })
-                          }
+                          rows={4}
+                          value={((config.strongEntries ?? preset.strongEntries) as readonly string[]).join('\n')}
+                          onChange={(event) => update({ strongEntries: lines(event.target.value) })}
                         />
                       </label>
-                    ))}
-                  </details>
-                  <button
-                    type="button"
-                    className="chip"
-                    onClick={() => update({ entries: [...preset.entries], strongEntries: [...preset.strongEntries], aliases: {} })}
-                  >
-                    {t('恢复默认规则')}
-                  </button>
-                </>
-              ) : null}
+                    ) : null}
+                    <details className="block-preset-aliases">
+                      <summary>{t('别名')}</summary>
+                      <div className="block-preset-aliases-body">
+                        {((config.entries ?? preset.entries) as readonly string[]).map((entry) => (
+                          <label key={entry} className="block-preset-field">
+                            <span>{entry}</span>
+                            <textarea
+                              rows={2}
+                              value={((config.aliases as Record<string, string[]> | undefined)?.[entry] ?? []).join('\n')}
+                              onChange={(event) =>
+                                update({
+                                  aliases: { ...((config.aliases as object) ?? {}), [entry]: lines(event.target.value) },
+                                })
+                              }
+                            />
+                          </label>
+                        ))}
+                      </div>
+                    </details>
+                    <div className="block-preset-actions">
+                      <button
+                        type="button"
+                        className="chip"
+                        onClick={() => update({ entries: [...preset.entries], strongEntries: [...preset.strongEntries], aliases: {} })}
+                      >
+                        {t('恢复默认规则')}
+                      </button>
+                    </div>
+                  </>
+                ) : null}
+              </div>
             </details>
           );
         })}

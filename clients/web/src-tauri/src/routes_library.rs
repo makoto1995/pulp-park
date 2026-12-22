@@ -174,23 +174,31 @@ async fn get_library_works(State(state): State<Arc<AppState>>) -> Result<Json<Va
                 .and_then(|s| serde_json::from_str(&s).ok())
                 .unwrap_or_else(|| json!({}));
             let cover = stored["cover"].as_str().filter(|s| !s.is_empty());
-            let cover_auth = cover.map(|u| {
-                st.authorize_media(
-                    &w.source,
-                    &format!("cover:{}:{}", w.source, w.work_id),
-                    u,
-                    None,
-                )
-            });
+            let cover_auth = cover
+                .or_else(|| w.downloaded.then_some("offline://cover"))
+                .map(|u| {
+                    st.authorize_media(
+                        &w.source,
+                        &format!("cover:{}:{}", w.source, w.work_id),
+                        u,
+                        None,
+                    )
+                });
             let category = w
                 .content_domain
                 .clone()
                 .or_else(|| stored["category"].as_str().map(str::to_string))
                 .unwrap_or_else(|| "other".into());
-            let media_kind = if !w.media.is_empty() {
+            let media_kind = if !w.media.is_empty() && w.media != "bundle" {
                 w.media.clone()
             } else {
-                w.item_kind.clone().unwrap_or_else(|| "comic".into())
+                stored["mediaKind"]
+                    .as_str()
+                    .filter(|s| !s.is_empty() && *s != "bundle")
+                    .map(str::to_string)
+                    .or_else(|| w.item_kind.clone().filter(|s| !s.is_empty() && s != "bundle"))
+                    .or_else(|| (!w.media.is_empty()).then(|| w.media.clone()))
+                    .unwrap_or_else(|| "comic".into())
             };
             let mut item = json!({
                 "source": w.source,
@@ -209,6 +217,9 @@ async fn get_library_works(State(state): State<Arc<AppState>>) -> Result<Json<Va
             }
             if let Some(c) = cover {
                 item["cover"] = json!(c);
+            }
+            if let Some(p) = stored["presentation"].as_str().filter(|s| !s.is_empty()) {
+                item["presentation"] = json!(p);
             }
             out.push(item);
         }
@@ -245,6 +256,11 @@ async fn set_library(
     let wid_c = work_id.clone();
     let entry = tokio::task::spawn_blocking(move || -> Result<Value, ApiError> {
         let cached = st.get_cached_work(&src_c, &wid_c);
+        let cached_post = if cached.is_none() {
+            st.get_cached_post(&src_c, &wid_c)
+        } else {
+            None
+        };
         let summary_json = if let Some(ref w) = cached {
             let mut s = json!({
                 "id": wid_c,
@@ -254,8 +270,60 @@ async fn set_library(
                 "mediaKind": w["mediaKind"],
                 "contentDomain": w["category"],
             });
+            if let Some(p) = w["presentation"].as_str().filter(|v| !v.is_empty()) {
+                s["presentation"] = json!(p);
+            }
             if let Some(tags) = w.get("tags") {
                 s["tags"] = tags.clone();
+            }
+            s.to_string()
+        } else if let Some(ref p) = cached_post {
+            let title = p["title"]
+                .as_str()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_string)
+                .or_else(|| {
+                    p["text"]
+                        .as_str()
+                        .map(|t| t.split_whitespace().collect::<Vec<_>>().join(" "))
+                        .filter(|v| !v.is_empty())
+                        .map(|v| v.chars().take(64).collect())
+                })
+                .unwrap_or_else(|| wid_c.clone());
+            let cover = p["cover"]
+                .as_str()
+                .filter(|v| !v.is_empty())
+                .or_else(|| {
+                    p["media"].as_array().and_then(|arr| {
+                        arr.iter().find_map(|m| {
+                            if m["type"].as_str() == Some("image") {
+                                m["url"].as_str().filter(|v| !v.is_empty())
+                            } else {
+                                m["preview"]
+                                    .as_str()
+                                    .or_else(|| m["thumbnail"].as_str())
+                                    .or_else(|| m["poster"].as_str())
+                                    .filter(|v| !v.is_empty())
+                            }
+                        })
+                    })
+                });
+            let domain = st
+                .manifest_value(&src_c)
+                .ok()
+                .and_then(|m| m["category"].as_str().map(str::to_string))
+                .unwrap_or_else(|| "other".to_string());
+            let mut s = json!({
+                "id": wid_c,
+                "title": title,
+                "url": p["url"].as_str().or_else(|| p["sourceUrl"].as_str()).unwrap_or(""),
+                "mediaKind": "article",
+                "presentation": "post",
+                "contentDomain": domain,
+            });
+            if let Some(c) = cover {
+                s["cover"] = json!(c);
             }
             s.to_string()
         } else {
@@ -842,6 +910,7 @@ async fn list_downloads(
                 .as_ref()
                 .and_then(|v| v["cover"].as_str())
                 .filter(|s| !s.is_empty())
+                .or_else(|| (w.downloaded || info.as_ref().is_some_and(|i| i.done > 0)).then_some("offline://cover"))
                 .map(|u| {
                     st.authorize_media(
                         &w.source,
@@ -1009,6 +1078,15 @@ async fn create_download(
             None
         }
     });
+    let mut scope_raw = body.get("downloadScope").and_then(|v| {
+        if v.is_string() {
+            v.as_str().map(str::to_string)
+        } else if v.is_object() {
+            serde_json::to_string(v).ok()
+        } else {
+            None
+        }
+    });
 
     let st = state.clone();
     let s_c = source.clone();
@@ -1024,6 +1102,58 @@ async fn create_download(
             .ok()
             .flatten()
             .and_then(|s| serde_json::from_str(&s).ok());
+        if cached.is_none() {
+            if let Some(p) = st.get_cached_post(&s_c, &w_c) {
+                if scope_raw.is_none() {
+                    if let Some(ds) = p.get("downloadScope").filter(|v| v.is_object()) {
+                        scope_raw = serde_json::to_string(ds).ok();
+                    }
+                }
+                let p_title = p["title"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty())
+                    .map(str::to_string)
+                    .or_else(|| {
+                        p["text"]
+                            .as_str()
+                            .map(|t| t.split_whitespace().collect::<Vec<_>>().join(" "))
+                            .filter(|v| !v.is_empty())
+                            .map(|v| v.chars().take(64).collect())
+                    })
+                    .unwrap_or_else(|| w_c.clone());
+                let p_cover = p["cover"]
+                    .as_str()
+                    .filter(|v| !v.is_empty())
+                    .or_else(|| {
+                        p["media"].as_array().and_then(|arr| {
+                            arr.iter().find_map(|m| {
+                                if m["type"].as_str() == Some("image") {
+                                    m["url"].as_str().filter(|v| !v.is_empty())
+                                } else {
+                                    m["preview"]
+                                        .as_str()
+                                        .or_else(|| m["thumbnail"].as_str())
+                                        .or_else(|| m["poster"].as_str())
+                                        .filter(|v| !v.is_empty())
+                                }
+                            })
+                        })
+                    });
+                let mut post_work = json!({
+                    "title": p_title,
+                    "mediaKind": "article",
+                    "presentation": "post",
+                });
+                if let Some(c) = p_cover {
+                    post_work["cover"] = json!(c);
+                }
+                if let Some(cat) = manifest.as_ref().and_then(|m| m["category"].as_str()) {
+                    post_work["category"] = json!(cat);
+                }
+                cached = Some(post_work);
+            }
+        }
         if cached.is_none() && stored.is_none() && s_c != "local" {
             if let Some(ref m) = manifest {
                 if let Ok(raw_detail) =
@@ -1171,7 +1301,7 @@ async fn create_download(
                     effective_chapter_id = "_".to_string();
                 }
                 st.store
-                    .enqueue_attachment_bundle(book, node_raw, None, dl_dir)?;
+                    .enqueue_attachment_bundle(book, node_raw, scope_raw, dl_dir)?;
             }
             _ => {
                 let dl_media = if media == "novel" { "novel" } else { "comic" };
@@ -1492,7 +1622,13 @@ fn zip_export_files(dest_zip: &FsPath, files: &[(PathBuf, String)]) -> Result<()
     let mut buf = [0u8; 65536];
     let mut used = HashSet::new();
     for (path, raw_name) in files {
-        let mut entry_name = raw_name.replace(['\\', '/'], "_");
+        let mut entry_name: String = raw_name
+            .replace('\\', "/")
+            .split('/')
+            .map(str::trim)
+            .filter(|seg| !seg.is_empty() && *seg != "." && *seg != "..")
+            .collect::<Vec<_>>()
+            .join("/");
         if entry_name.is_empty() {
             entry_name = "file".to_string();
         }
@@ -1655,7 +1791,7 @@ async fn export_work_impl(
                 return Ok((out, name, "text/plain; charset=utf-8", "txt"));
             }
 
-            if fmt_c == "raw" && media == "bundle" {
+            if fmt_c == "raw" && matches!(media.as_str(), "bundle" | "article" | "voice") {
                 let key = ChapterKey {
                     source: s_c.clone(),
                     work_id: w_c.clone(),
@@ -1663,27 +1799,145 @@ async fn export_work_impl(
                 };
                 let bundle = st.store.offline_bundle(key.clone())?;
                 let mut resolved: Vec<(PathBuf, String)> = Vec::new();
-                for entry in bundle.entries {
+                let mut used_names: HashSet<String> = HashSet::new();
+                let unique_name = |used: &mut HashSet<String>, base: String| -> String {
+                    if used.insert(base.clone()) {
+                        return base;
+                    }
+                    let (stem, ext) = match base.rsplit_once('.') {
+                        Some((s, e)) => (s.to_string(), format!(".{e}")),
+                        None => (base.clone(), String::new()),
+                    };
+                    for idx in 2..=9999 {
+                        let cand = format!("{stem}-{idx}{ext}");
+                        if used.insert(cand.clone()) {
+                            return cand;
+                        }
+                    }
+                    base
+                };
+                let sniff_img_ext = |path: &FsPath| -> Option<&'static str> {
+                    let mut head = [0u8; 16];
+                    let n = fs::File::open(path).ok().and_then(|mut f| std::io::Read::read(&mut f, &mut head).ok())?;
+                    if n >= 3 && head[0] == 0xFF && head[1] == 0xD8 && head[2] == 0xFF {
+                        return Some("jpg");
+                    }
+                    if n >= 8 && &head[..8] == b"\x89PNG\r\n\x1a\n" {
+                        return Some("png");
+                    }
+                    if n >= 6 && (&head[..6] == b"GIF87a" || &head[..6] == b"GIF89a") {
+                        return Some("gif");
+                    }
+                    if n >= 12 && &head[..4] == b"RIFF" && &head[8..12] == b"WEBP" {
+                        return Some("webp");
+                    }
+                    if n >= 12 && &head[4..8] == b"ftyp" {
+                        if &head[8..12] == b"avif" || &head[8..12] == b"avis" {
+                            return Some("avif");
+                        }
+                    }
+                    None
+                };
+                let mut has_hls = false;
+                let mut image_seq = 0usize;
+                let mut video_seq = 0usize;
+                let is_article_bundle = !bundle.blocks.is_empty();
+                for entry in &bundle.entries {
                     if let Ok(bf) = st.store.bundle_file(key.clone(), entry.id.clone()) {
                         let p = PathBuf::from(&bf.path);
-                        if p.is_file() {
-                            let safe = sanitize_export_stem(&entry.name);
-                            let fname = match p.extension().and_then(|e| e.to_str()) {
-                                Some(ext) if !safe.to_ascii_lowercase().ends_with(&format!(".{}", ext.to_ascii_lowercase())) => {
-                                    format!("{safe}.{ext}")
-                                }
-                                _ => safe,
-                            };
-                            resolved.push((p, fname));
+                        if !p.is_file() {
+                            continue;
                         }
+                        let raw_ext = p
+                            .extension()
+                            .and_then(|e| e.to_str())
+                            .map(|e| e.to_ascii_lowercase())
+                            .unwrap_or_default();
+                        let safe = sanitize_export_stem(&entry.name);
+                        if raw_ext == "m3u8" {
+                            has_hls = true;
+                            video_seq += 1;
+                            let origin = p.parent().unwrap_or_else(|| FsPath::new(""));
+                            let folder = unique_name(
+                                &mut used_names,
+                                format!("video-{:02}", video_seq),
+                            );
+                            for path_ref in std::iter::once(p.as_path())
+                                .chain(bf.resources.iter().map(FsPath::new))
+                            {
+                                if !path_ref.is_file() {
+                                    continue;
+                                }
+                                let rel = path_ref
+                                    .strip_prefix(origin)
+                                    .ok()
+                                    .and_then(FsPath::to_str)
+                                    .map(|s| s.replace('\\', "/"))
+                                    .or_else(|| {
+                                        path_ref
+                                            .file_name()
+                                            .and_then(|n| n.to_str())
+                                            .map(str::to_string)
+                                    })
+                                    .unwrap_or_else(|| "index.m3u8".to_string());
+                                resolved.push((path_ref.to_path_buf(), format!("{folder}/{rel}")));
+                            }
+                            continue;
+                        }
+                        let final_ext = if raw_ext == "img" || raw_ext.is_empty() {
+                            sniff_img_ext(&p)
+                                .map(str::to_string)
+                                .unwrap_or_else(|| if raw_ext.is_empty() { "bin".to_string() } else { raw_ext.clone() })
+                        } else {
+                            raw_ext.clone()
+                        };
+                        let base_name = if is_article_bundle && entry.kind == "image" {
+                            image_seq += 1;
+                            format!("images/{:02}.{}", image_seq, final_ext)
+                        } else if is_article_bundle && entry.kind == "video" {
+                            video_seq += 1;
+                            format!("video-{:02}.{}", video_seq, final_ext)
+                        } else if !final_ext.is_empty()
+                            && !safe
+                                .to_ascii_lowercase()
+                                .ends_with(&format!(".{final_ext}"))
+                        {
+                            format!("{safe}.{final_ext}")
+                        } else {
+                            safe
+                        };
+                        let fname = unique_name(&mut used_names, base_name);
+                        resolved.push((p, fname));
+                    }
+                }
+                // Include article prose as article.txt alongside images & videos when exporting an article bundle
+                let text_paragraphs: Vec<&str> = bundle
+                    .blocks
+                    .iter()
+                    .filter(|b| b.kind == "text")
+                    .filter_map(|b| b.text.as_deref())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .collect();
+                if !text_paragraphs.is_empty() && (resolved.len() > 1 || has_hls || resolved.is_empty()) {
+                    let article_txt_path = export_dir.join(format!("{}-article.txt", sanitize_export_stem(&title)));
+                    let mut content = String::new();
+                    if !title.trim().is_empty() {
+                        content.push_str(title.trim());
+                        content.push_str("\n\n");
+                    }
+                    content.push_str(&text_paragraphs.join("\n\n"));
+                    if fs::write(&article_txt_path, content.as_bytes()).is_ok() {
+                        let fname = unique_name(&mut used_names, "article.txt".to_string());
+                        resolved.push((article_txt_path, fname));
                     }
                 }
                 if resolved.is_empty() {
                     return Err(ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"));
                 }
-                if resolved.len() == 1 {
+                if resolved.len() == 1 && !has_hls {
                     let (p, fname) = resolved.remove(0);
-                    let ext_lower = p
+                    let ext_lower = FsPath::new(&fname)
                         .extension()
                         .and_then(|e| e.to_str())
                         .map(|e| e.to_ascii_lowercase())
@@ -1698,6 +1952,8 @@ async fn export_work_impl(
                         "jpg" | "jpeg" => ("image/jpeg", "jpg"),
                         "png" => ("image/png", "png"),
                         "webp" => ("image/webp", "webp"),
+                        "gif" => ("image/gif", "gif"),
+                        "txt" => ("text/plain; charset=utf-8", "txt"),
                         "zip" => ("application/zip", "zip"),
                         _ => ("application/octet-stream", "bin"),
                     };

@@ -421,7 +421,7 @@ function SubscriptionList({ navigate }: { navigate: (href: string) => void }) {
                         </span>
                       ) : null}
                     </span>
-                    <a className="primary-link" href={chapterHref} onClick={(e) => navigateClick(e, navigate, chapterHref)}>
+                    <a className="chip" href={chapterHref} onClick={(e) => navigateClick(e, navigate, chapterHref)}>
                       {play ? t('开始播放') : t('开始阅读')}
                     </a>
                   </li>
@@ -435,17 +435,12 @@ function SubscriptionList({ navigate }: { navigate: (href: string) => void }) {
       ) : (
         <>
           <div className="action-row">
-            <button type="button" className="chip" onClick={() => setBlockSheetOpen(true)}>
-              {t('管理屏蔽词')}
-              {activeBlockCount > 0 ? ` · ${activeBlockCount}` : ''}
-            </button>
             <a className="chip" href="/settings?section=subscriptions" onClick={link}>
               {t('订阅与通知')}
             </a>
             <a className="chip" href="/discover" onClick={link}>
-              {t('去逛站点一键订阅')}
+              {t('发现')}
             </a>
-            <span className="muted">{t('无需登录即可保存订阅；媒体访问取决于原站权限。')}</span>
           </div>
           {sourceState.error ? (
             <StatusMessage tone="danger" title={t('订阅站点读取失败')}>

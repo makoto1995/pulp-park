@@ -1,14 +1,18 @@
 import { uuid } from './uuid.js';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { confirmAction, showToast } from '@hentai-park/design-system';
 import { api, ApiError, request, type MediaTokenRequest, type Subscription } from './api.js';
+import { AppNavigate, SourceNames, navigateClick } from './app/app-context.js';
 import { ContentImage } from './content-controls.js';
 import { FilePicker } from './file-picker.js';
 import { t } from './i18n.js';
 import { TavernAssetEditor } from './tavern-editor.js';
 import { useMediaGrant } from './media-grant.js';
+import { MediaSurface } from './media-surface.js';
 import { TavernChat } from './tavern-chat.js';
 import { WorldbookTermPacks } from './worldbook-controls.js';
+import { FavoriteButton } from './shared/favorite-button.js';
+import { MediaDownloadButton, type PostDownloadItem } from './shared/media-download-button.js';
 import { MediaLightboxModal, type LightboxMediaItem } from './shared/media-lightbox.js';
 import { useOpenedSubscription } from './subscription-navigation.js';
 
@@ -123,21 +127,21 @@ function ContentVideo({
           </button>
         </p>
       ) : null}
-      <video
-        ref={video}
-        controls
-        playsInline
-        preload="metadata"
-        style={{ maxWidth: '100%', maxHeight: '75vh' }}
-        aria-label={t('帖子视频播放器')}
-        onLoadedMetadata={() => {
-          if (video.current) {
-            if (position.current > 0) video.current.currentTime = position.current;
-            if (resume.current) void video.current.play().catch(() => {});
-          }
-        }}
-        onError={() => setError(t('视频加载失败，请重取授权。'))}
-      />
+      <MediaSurface globalShortcuts={false}>
+        <video
+          ref={video}
+          playsInline
+          preload="metadata"
+          aria-label={t('帖子视频播放器')}
+          onLoadedMetadata={() => {
+            if (video.current) {
+              if (position.current > 0) video.current.currentTime = position.current;
+              if (resume.current) void video.current.play().catch(() => {});
+            }
+          }}
+          onError={() => setError(t('视频加载失败，请重取授权。'))}
+        />
+      </MediaSurface>
     </div>
   );
 }
@@ -195,12 +199,42 @@ export function PostDownloads({
   );
 }
 
-function PostCard({ post, standalone = false }: { post: Row; standalone?: boolean }) {
+function formatPostDate(raw: unknown): string {
+  const text = String(raw ?? '').trim();
+  if (!text) return '';
+  const ts = Date.parse(text);
+  if (!Number.isFinite(ts)) return text;
+  const diffSec = Math.floor((Date.now() - ts) / 1000);
+  if (diffSec >= 0 && diffSec < 60) return t('刚刚');
+  if (diffSec >= 60 && diffSec < 3600) return t('{count} 分钟前', { count: Math.floor(diffSec / 60) });
+  if (diffSec >= 3600 && diffSec < 86400) return t('{count} 小时前', { count: Math.floor(diffSec / 3600) });
+  if (diffSec >= 86400 && diffSec < 86400 * 7) return t('{count} 天前', { count: Math.floor(diffSec / 86400) });
+  return new Date(ts).toLocaleDateString();
+}
+
+function PostCard({
+  post,
+  standalone = false,
+  channelTarget,
+  channelLabel,
+  navigate,
+}: {
+  post: Row;
+  standalone?: boolean;
+  channelTarget?: string;
+  channelLabel?: string;
+  navigate?: (to: string) => void;
+}) {
+  const ctxNavigate = useContext(AppNavigate);
+  const sourceNames = useContext(SourceNames);
+  const navFn = navigate ?? ctxNavigate;
   const Heading = standalone ? 'h1' : 'h2';
   const [active, setActive] = useState('');
   const [reveal, setReveal] = useState(false);
+  const [expandedText, setExpandedText] = useState(standalone);
   const [selected, setSelected] = useState<{ source: unknown; postId: unknown; mediaId: string }>();
   const opener = useRef<HTMLButtonElement | null>(null);
+
   const closeGallery = useCallback(() => {
     setSelected(undefined);
     const target = opener.current;
@@ -209,112 +243,335 @@ function PostCard({ post, standalone = false }: { post: Row; standalone?: boolea
       if (target?.isConnected) target.focus({ preventScroll: true });
     });
   }, []);
+
   useEffect(() => {
     setReveal(false);
     setActive('');
     setSelected(undefined);
-  }, [post.source, post.id, post.blocked, post.media]);
+    setExpandedText(standalone);
+  }, [post.source, post.id, post.blocked, post.media, standalone]);
+
   if (post.blocked && !reveal) {
     return (
-      <article className="feed-item">
+      <article className="editorial-post is-blocked">
         <p>{t('已按屏蔽规则隐藏此帖子。')}</p>
-        <button className="chip" onClick={() => setReveal(true)}>
+        <button type="button" className="chip" onClick={() => setReveal(true)}>
           {t('临时显示此帖子')}
         </button>
       </article>
     );
   }
+
+  const source = String(post.source ?? '');
+  const postWorkId = String(post.workId ?? post.id ?? '');
+  const postTitle = String(post.title ?? '').trim();
+  const postText = String(post.text ?? '').trim();
+  const displayTitle = postTitle || (postText ? postText.split(/\r?\n/)[0]!.slice(0, 72) : postWorkId);
+  const postHref = '/post/' + [source, postWorkId].map(enc).join('/');
   const media = Array.isArray(post.media) ? (post.media as Row[]) : [];
-  const gallery: LightboxMediaItem[] = standalone ? media.flatMap((item) => {
-    if ((item.hiddenByPreferences && !reveal) || item.blurred || (post.locked && !item.previewOnly)
-      || (item.type !== 'image' && item.type !== 'video') || !item.mediaAuthorization) return [];
-    return [{ id: String(item.id), type: item.type, authorization: item.mediaAuthorization as MediaTokenRequest,
-      format: typeof item.format === 'string' ? item.format : undefined, caption: item.previewOnly ? t('仅原站公开预览') : undefined }];
-  }) : [];
-  const galleryIndex = selected && selected.source === post.source && selected.postId === post.id
-    ? gallery.findIndex(item => item.id === selected.mediaId) : -1;
-  const openGallery = (mediaId: string, button: HTMLButtonElement) => {
-    opener.current = button;
+
+  // Unified lightbox gallery enabled in BOTH channel feeds and standalone post pages!
+  const gallery: LightboxMediaItem[] = media.flatMap((item) => {
+    if (
+      (item.hiddenByPreferences && !reveal) ||
+      item.blurred ||
+      (post.locked && !item.previewOnly) ||
+      (item.type !== 'image' && item.type !== 'video') ||
+      !item.mediaAuthorization
+    ) {
+      return [];
+    }
+    return [
+      {
+        id: String(item.id),
+        type: item.type,
+        authorization: item.mediaAuthorization as MediaTokenRequest,
+        format: typeof item.format === 'string' ? item.format : undefined,
+        caption: item.previewOnly ? t('仅原站公开预览') : undefined,
+      },
+    ];
+  });
+
+  const galleryIndex =
+    selected && selected.source === post.source && selected.postId === post.id
+      ? gallery.findIndex((item) => item.id === selected.mediaId)
+      : -1;
+
+  const openGallery = (mediaId: string, button?: HTMLButtonElement | null) => {
+    if (button) opener.current = button;
     setActive('');
     setSelected({ source: post.source, postId: post.id, mediaId });
   };
-  const trigger = (item: Row, image: boolean) => {
-    const index = gallery.findIndex(entry => entry.id === String(item.id));
-    if (index < 0) return null;
-    const label = t('浏览相册') + ' · ' + (index + 1) + ' / ' + gallery.length;
-    return <button type="button" className={image ? 'post-gallery-open' : 'chip'} aria-label={label}
-      onClick={event => openGallery(String(item.id), event.currentTarget)}>{image ? null : label}</button>;
+
+  // Separate hidden-preference notices, visible image grid, and video blocks
+  const hiddenMedia = media.filter((item) => item.hiddenByPreferences && !reveal);
+  const visibleMedia = media.filter((item) => !(item.hiddenByPreferences && !reveal));
+  const imageItems = visibleMedia.filter((item) => item.type === 'image');
+  const videoItems = visibleMedia.filter((item) => item.type !== 'image');
+
+  const maxGridTiles = standalone ? imageItems.length : 6;
+  const displayedImages = imageItems.slice(0, maxGridTiles);
+  const overflowCount = imageItems.length - displayedImages.length;
+  const gridVariant =
+    displayedImages.length === 1
+      ? 'count-1'
+      : displayedImages.length === 2
+        ? 'count-2'
+        : displayedImages.length === 3
+          ? 'count-3'
+          : displayedImages.length === 4
+            ? 'count-4'
+            : 'count-many';
+
+  const isLongText = !standalone && (postText.length > 280 || postText.split('\n').length > 6);
+
+  // Build download items list for MediaDownloadButton
+  const postDownloadItems: PostDownloadItem[] = [];
+  if (!post.locked && postText.length > 0 && post.textDownloadNodeId) {
+    postDownloadItems.push({
+      id: 'text',
+      label: t('下载帖子正文'),
+      chapterId: String(post.textDownloadNodeId),
+    });
+  }
+  media
+    .filter((item) => !post.locked || item.previewOnly)
+    .forEach((item, index) => {
+      postDownloadItems.push({
+        id: String(item.id),
+        label: (item.type === 'video' ? t('视频 ') : t('图片 ')) + (index + 1),
+        chapterId: String(item.downloadNodeId ?? item.id),
+        previewOnly: item.previewOnly === true,
+      });
+    });
+
+  const canDownloadPost =
+    (!post.locked && postText.length > 0) || media.some((item) => !post.locked || item.previewOnly);
+
+  const favWork = {
+    source,
+    workId: postWorkId,
+    title: displayTitle,
+    mediaKind: 'article' as const,
+    presentation: 'post' as const,
+    category: 'other',
+    capabilities: {},
   };
+
+  const formattedDate = formatPostDate(post.date);
+  const authorMeta = channelLabel || (typeof post.author === 'string' ? post.author : '') || sourceNames[source] || source;
+  const norm = (value: string) => value.replace(/^@/, '').trim().toLowerCase();
+  const titleRepeatsAuthor =
+    Boolean(postTitle) &&
+    (norm(postTitle) === norm(authorMeta) || (Boolean(channelTarget) && norm(postTitle) === norm(channelTarget ?? '')));
+
   return (
-    <article className="feed-item" aria-label={String(post.title ?? t('帖子'))}>
-      <Heading title={String(post.title ?? post.id)}>{String(post.title ?? post.id)}</Heading>
-      {reveal && (post.blocked || media.some((item) => item.hiddenByPreferences)) ? (
-        <button
-          className="chip"
-          onClick={() => {
-            setActive('');
-            setReveal(false);
-          }}
-        >
-          {post.blocked ? t('恢复屏蔽') : t('恢复隐藏预览')}
-        </button>
-      ) : null}
-      {post.date ? <time>{String(post.date)}</time> : null}
-      {post.locked ? <p>{t('原站锁定，仅显示明确公开的内容。')}</p> : null}
-      <p style={{ whiteSpace: 'pre-wrap' }}>{String(post.text ?? '')}</p>
-      {media.map((item) =>
-        item.hiddenByPreferences && !reveal ? (
-          <div key={String(item.id)}>
-            <p>{t('公开预览已按偏好隐藏。')}</p>
-            <button className="chip" onClick={() => setReveal(true)}>
-              {t('临时显示公开预览')}
+    <article className={`editorial-post${standalone ? ' is-standalone' : ''}`} aria-label={displayTitle}>
+      <header className="editorial-post-head">
+        <div className="editorial-post-byline">
+          <span className="editorial-post-author">{authorMeta}</span>
+          {formattedDate ? (
+            <time dateTime={String(post.date ?? '')} title={String(post.date ?? '')}>
+              {formattedDate}
+            </time>
+          ) : null}
+          {post.locked ? <span className="editorial-post-badge">{t('仅公开预览')}</span> : null}
+          {reveal && (post.blocked || media.some((item) => item.hiddenByPreferences)) ? (
+            <button
+              type="button"
+              className="editorial-post-inline-btn"
+              onClick={() => {
+                setActive('');
+                setReveal(false);
+              }}
+            >
+              {post.blocked ? t('恢复屏蔽') : t('恢复隐藏预览')}
             </button>
-          </div>
-        ) : (
-          <figure className="post-media" key={String(item.id)}>
-            {item.type === 'image' ? (
-              <div className={standalone ? 'post-gallery-target' : undefined} style={item.blurred ? { filter: 'blur(12px)' } : undefined}>
-                {trigger(item, true)}
-                <ContentImage authorization={item.mediaAuthorization as MediaTokenRequest} alt={t('帖子图片')} />
-              </div>
-            ) : active === String(item.id) ? (
-              <>
-                <ContentVideo
-                  source={String(post.source)}
-                  workId={String(post.workId ?? post.id)}
-                  mediaId={String(item.id)}
-                  authorization={item.mediaAuthorization as MediaTokenRequest}
-                  format={typeof item.format === 'string' ? item.format : undefined}
-                />
-                <button className="chip" onClick={() => setActive('')}>
-                  {t('关闭视频')}
-                </button>
-              </>
+          ) : null}
+        </div>
+        {postTitle && postTitle !== postText && (standalone || !titleRepeatsAuthor) ? (
+          <Heading className="editorial-post-title" title={postTitle}>
+            {standalone ? (
+              postTitle
             ) : (
-              <>
-                {item.previewAuthorization ? (
-                  <div className="post-video-preview">
-                    <ContentImage authorization={item.previewAuthorization as MediaTokenRequest} alt={t('视频预览图')} />
-                  </div>
-                ) : null}
-                <button className="chip" onClick={() => setActive(String(item.id))}>
-                  {item.previewOnly ? t('播放公开预览') : t('播放此视频')}
-                </button>
-              </>
+              <a href={postHref} onClick={(e) => navigateClick(e, navFn, postHref)}>
+                {postTitle}
+              </a>
             )}
-            {item.type === 'video' ? trigger(item, false) : null}
-            {item.previewOnly ? <figcaption>{t('仅原站公开预览')}</figcaption> : null}
-          </figure>
-        ),
-      )}
-      {galleryIndex >= 0 ? <MediaLightboxModal open title={String(post.title ?? post.id)} items={gallery} index={galleryIndex}
-        onIndexChange={index => setSelected({ source: post.source, postId: post.id, mediaId: gallery[index]!.id })}
-        onClose={closeGallery} /> : null}
-      {(!post.locked && String(post.text ?? '').length > 0) || media.some((item) => !post.locked || item.previewOnly) ? (
-        <details className="detail-secondary post-downloads">
-          <summary>{t('下载')}</summary>
-          <PostDownloads post={{ ...post, source: post.source, id: post.id }} />
-        </details>
+          </Heading>
+        ) : standalone ? (
+          <h1 className="editorial-post-title" title={displayTitle}>
+            {displayTitle}
+          </h1>
+        ) : null}
+      </header>
+
+      {post.locked ? <p className="editorial-post-lock-note">{t('原站锁定，仅显示明确公开的内容。')}</p> : null}
+
+      {postText ? (
+        <div className="editorial-post-text-wrap">
+          <p className={`editorial-post-text${isLongText && !expandedText ? ' is-clamped' : ''}`}>{postText}</p>
+          {isLongText ? (
+            <button
+              type="button"
+              className="editorial-post-expand"
+              aria-expanded={expandedText}
+              onClick={() => setExpandedText((v) => !v)}
+            >
+              {expandedText ? t('收起') : t('展开全文')}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {hiddenMedia.length > 0 ? (
+        <div className="editorial-post-hidden-notice">
+          <span>{t('公开预览已按偏好隐藏。')}</span>
+          <button type="button" className="chip" onClick={() => setReveal(true)}>
+            {t('临时显示公开预览')}
+          </button>
+        </div>
+      ) : null}
+
+      {displayedImages.length > 0 ? (
+        <div className={`post-media-grid ${gridVariant}`}>
+          {displayedImages.map((item, idx) => {
+            const gIdx = gallery.findIndex((entry) => entry.id === String(item.id));
+            const isOverflowTile = overflowCount > 0 && idx === displayedImages.length - 1;
+            const canOpen = gIdx >= 0;
+            return (
+              <figure className="post-grid-tile" key={String(item.id)}>
+                <div className="post-grid-media" style={item.blurred ? { filter: 'blur(12px)' } : undefined}>
+                  {canOpen ? (
+                    <button
+                      type="button"
+                      className="post-gallery-open"
+                      aria-label={t('浏览相册') + ' · ' + (gIdx + 1) + ' / ' + gallery.length}
+                      onClick={(event) => openGallery(String(item.id), event.currentTarget)}
+                    />
+                  ) : null}
+                  <ContentImage authorization={item.mediaAuthorization as MediaTokenRequest} alt={t('帖子图片')} />
+                  {isOverflowTile ? (
+                    <span className="post-grid-overflow" aria-hidden="true">
+                      +{overflowCount}
+                    </span>
+                  ) : null}
+                  {item.previewOnly ? <span className="post-tile-tag">{t('预览')}</span> : null}
+                </div>
+              </figure>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {videoItems.length > 0 ? (
+        <div className="post-video-stack">
+          {videoItems.map((item) => {
+            const gIdx = gallery.findIndex((entry) => entry.id === String(item.id));
+            return (
+              <figure className="post-video-card" key={String(item.id)}>
+                {active === String(item.id) ? (
+                  <div className="post-video-active">
+                    <ContentVideo
+                      source={source}
+                      workId={postWorkId}
+                      mediaId={String(item.id)}
+                      authorization={item.mediaAuthorization as MediaTokenRequest}
+                      format={typeof item.format === 'string' ? item.format : undefined}
+                    />
+                    <div className="post-video-active-bar">
+                      <button type="button" className="chip" onClick={() => setActive('')}>
+                        {t('关闭视频')}
+                      </button>
+                      {gIdx >= 0 ? (
+                        <button
+                          type="button"
+                          className="chip"
+                          onClick={(e) => openGallery(String(item.id), e.currentTarget)}
+                        >
+                          {t('灯箱查看')}
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="post-video-poster">
+                    {item.previewAuthorization ? (
+                      <ContentImage authorization={item.previewAuthorization as MediaTokenRequest} alt={t('视频预览图')} />
+                    ) : null}
+                    <button
+                      type="button"
+                      className="post-video-play-btn"
+                      aria-label={item.previewOnly ? t('播放公开预览') : t('播放此视频')}
+                      onClick={() => setActive(String(item.id))}
+                    >
+                      <span className="poster-play-disc" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor">
+                          <path d="M7.5 4.5v15l12-7.5-12-7.5Z" />
+                        </svg>
+                      </span>
+                      <span className="poster-play-label">
+                        {item.previewOnly ? t('播放公开预览') : t('播放视频')}
+                      </span>
+                    </button>
+                    {item.previewOnly ? <span className="post-tile-tag">{t('仅原站公开预览')}</span> : null}
+                  </div>
+                )}
+              </figure>
+            );
+          })}
+        </div>
+      ) : null}
+
+      <footer className="editorial-post-footer">
+        <FavoriteButton work={favWork} navigate={navFn} className="chip media-fav-btn" />
+        {canDownloadPost ? (
+          <MediaDownloadButton
+            source={source}
+            workId={postWorkId}
+            chapterId="_"
+            chapterTitle={displayTitle}
+            mediaKind="post"
+            navigate={navFn}
+            downloadScope={
+              channelTarget
+                ? { target: channelTarget }
+                : post.downloadScope && typeof post.downloadScope === 'object'
+                  ? (post.downloadScope as Record<string, unknown>)
+                  : undefined
+            }
+            postItems={postDownloadItems}
+          />
+        ) : null}
+        {gallery.length > 1 ? (
+          <button
+            type="button"
+            className="chip"
+            onClick={(e) => openGallery(gallery[0]!.id, e.currentTarget)}
+          >
+            {t('浏览图集')} ({gallery.length})
+          </button>
+        ) : null}
+        {!standalone ? (
+          <a
+            className="editorial-post-permalink"
+            href={postHref}
+            onClick={(e) => navigateClick(e, navFn, postHref)}
+          >
+            {t('查看详情')}
+          </a>
+        ) : null}
+      </footer>
+
+      {galleryIndex >= 0 ? (
+        <MediaLightboxModal
+          open
+          title={displayTitle}
+          items={gallery}
+          index={galleryIndex}
+          onIndexChange={(index) => setSelected({ source: post.source, postId: post.id, mediaId: gallery[index]!.id })}
+          onClose={closeGallery}
+        />
       ) : null}
     </article>
   );
@@ -736,7 +993,7 @@ export function ChannelPage({
   );
 
   return (
-    <>
+    <div className="channel-page-shell">
       <header className="page-header">
         <div>
           <h1>{target ? currentTargetLabel : t('频道与创作者')}</h1>
@@ -787,10 +1044,16 @@ export function ChannelPage({
       ) : (
         managementBody
       )}
-      <section aria-label={t('完整帖子列表')}>
+      <section className="editorial-post-stream" aria-label={t('完整帖子列表')}>
         {!target ? <h2>{t('选择频道后浏览帖子')}</h2> : null}
         {posts.map((post) => (
-          <PostCard key={String(post.id)} post={post} />
+          <PostCard
+            key={String(post.id)}
+            post={post}
+            channelTarget={target}
+            channelLabel={currentTargetLabel}
+            navigate={navigate}
+          />
         ))}
         {loading ? (
           <p role="status">{t('正在读取内容')}</p>
@@ -811,15 +1074,22 @@ export function ChannelPage({
           </button>
         ) : null}
       </section>
-    </>
+    </div>
   );
 }
 
 export function PostPage({ source, workId }: { source: string; workId: string }) {
+  const navigate = useContext(AppNavigate);
   const value = usePage<Row>('/api/v1/posts/' + [source, workId].map(enc).join('/'));
   const updateRead = useOpenedSubscription(!value.loading && !value.error && value.data?.source === source && value.data.id === workId);
+  const channelHref = '/channel/' + enc(source);
   return (
-    <>
+    <div className="editorial-post-page">
+      <div className="editorial-post-topbar">
+        <a className="editorial-inline-link" href={channelHref} onClick={(e) => navigateClick(e, navigate, channelHref)}>
+          {t('频道')}
+        </a>
+      </div>
       {value.loading ? (
         <p role="status">{t('正在读取帖子')}</p>
       ) : value.error ? (
@@ -828,15 +1098,15 @@ export function PostPage({ source, workId }: { source: string; workId: string })
           <button className="chip" onClick={value.retry}>
             {t('重试内容')}
           </button>
-          <a className="chip navigation-link" href={'/channel/' + enc(source)}>
+          <a className="chip navigation-link" href={channelHref} onClick={(e) => navigateClick(e, navigate, channelHref)}>
             {t('频道')}
           </a>
         </p>
       ) : value.data ? (
-        <PostCard post={value.data} standalone />
+        <PostCard post={value.data} standalone navigate={navigate} />
       ) : null}
       {updateRead.error ? <button className="chip" onClick={updateRead.retry}>{t('标为已读')}</button> : null}
-    </>
+    </div>
   );
 }
 

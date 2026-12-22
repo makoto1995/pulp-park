@@ -157,7 +157,6 @@ export function RankingsPage({ search, navigate }: { search: string; navigate: (
       <section className="page-header">
         <div>
           <h1>{t('排行榜')}</h1>
-          <p>{t('按领域、站点与周期浏览图文排行榜，点击条目直达作品或跨站搜索。')}</p>
         </div>
         <a className="chip" href="/discover" onClick={(event) => jump(event, '/discover', navigate)}>
           {t('返回发现')}

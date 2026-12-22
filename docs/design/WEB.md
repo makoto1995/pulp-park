@@ -2,17 +2,20 @@
 name: PulpPark
 description: 内容优先、按任务组织的跨站浏览与消费界面
 colors:
-  background: "#edf1f8"
-  surface: "#ffffff"
-  text: "#171717"
-  muted: "#555d69"
-  border: "#c7ced8"
-  background-dark: "#0d1119"
-  surface-dark: "#1b212b"
+  background: "#faf9f5"
+  surface: "#f5f4ed"
+  surface-strong: "#e8e6dc"
+  text: "#141413"
+  muted: "#5e5d59"
+  border: "#dedcd1"
+  background-dark: "#141413"
+  surface-dark: "#1e1e1c"
+  border-dark: "#3d3d3a"
 rounded:
+  cover: "6px"
   control: "8px"
-  surface: "16px"
-  navigation: "20px"
+  surface: "12px"
+  navigation: "9999px"
 spacing:
   group: "8px"
   control: "12px"
@@ -31,15 +34,15 @@ spacing:
 
 ## Colors
 
-`src/tokens.css` 与 `src/refactor-ux.css` 使用 `@layer reset, tokens, base, components, utilities;` 管理样式优先级，断点不重新定义配色。浅深主题分别确定背景、表面、文字与边界。
+`src/tokens.css` 与 `src/refactor-ux.css` 使用 `@layer reset, tokens, base, components, utilities;` 管理样式优先级，断点不重新定义配色。全站采用暖象牙纸面（`#faf9f5` / 暗色 `#141413`）、燕麦控件面（`#f5f4ed` / `#e8e6dc` / 暗色 `#1e1e1c` / `#262624`）与 1px 细线（`#dedcd1` / 暗色 `#3d3d3a`），界面本身默认不引入高饱和品牌色，把色彩归还给作品封面与媒体内容。
 
-主要操作使用 `--action` 和根据亮度选择的 `--on-action`；自定义主题色来自已有 `seedColor`（由 `computeSeedPalette` 派生符合对比度要求的浅深主题强调色，并同步更新 `<meta name="theme-color">`）。普通筛选胶囊与二级操作采用无描边色调填充（Tonal Pill），`:hover` 统一包裹在 `@media (hover: hover) and (pointer: fine)` 中，触控设备使用 `:active` 微缩放反馈。导航选中使用中性 `--navigation-selected`，成功、警告与危险不得借用导航选中色。
+主要操作使用墨黑填充 `--action`（默认 `#141413` / 暗色 `#faf9f5`）与对应反色 `--on-action`，每屏严格限制高权重主按钮数量；若用户在设置中选择自定义强调色，则由 `computeSeedPalette` 派生符合对比度要求的低饱和强调色并同步更新 `<meta name="theme-color">`。筛选胶囊与次级控件采用燕麦底细边，`:hover` 统一包裹在 `@media (hover: hover) and (pointer: fine)` 中。列表项、设置分节、站点账号与下载任务组默认无外框白盒、无装饰阴影，以留白分段、以 1px 细线分组。
 
 阅读内容的纸张、夜间和护眼主题仅作用于正文。工具面板跟随应用表面，不从阅读画布继承一整组深色输入令牌。视频画面保留暗色舞台；画内设置使用应用表面。
 
 ## Typography
 
-系统无衬线字体栈全端共用，桌面主体 14px，标题通常 28px。移动输入保持可读字号及触控面积，正文阅读字号、字体与行距保留用户偏好。长标题自然换行；封面卡片摘要可截断，链接可访问名称保留完整标题。技术标识仅用于诊断、授权和必要的资源判断。
+界面与控件采用无衬线字体栈（`--font-sans`），长文、小说正文与空状态引导句采用衬线字体栈（`--font-serif`），计数、编号与时长采用等宽数字（`--font-mono` + `tabular-nums`）。桌面按钮保持 34–36px、筛选与小胶囊保持 28–30px；移动端保留舒适点击热区与可读字号。长标题自然换行，链接可访问名称保留完整标题，避免在页头和空态堆砌说明书腔副标题。
 
 ## Layout
 

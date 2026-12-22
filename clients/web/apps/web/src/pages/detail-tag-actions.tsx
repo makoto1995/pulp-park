@@ -9,11 +9,11 @@ import { errorMessage } from '../page-ui.js';
 
 export function DetailTag({tag, navigate, more}: {tag: WorkTag; navigate: (path: string) => void; more: () => void}) {
   const name = <TranslatedTag {...tag} />;
-  return <span className="detail-tag" onContextMenu={event => {event.preventDefault(); more();}}>
+  return <span className="detail-tag action-tag" onContextMenu={event => {event.preventDefault(); more();}}>
     {canSearchTag(tag) ? <>
-      <a className="chip" href={tagHref(tag)} onClick={event => navigateClick(event, navigate, tagHref(tag))}>{name}</a>
-      <button type="button" className="chip" aria-label={t('更多') + ' · ' + tag.label} onClick={more}>…</button>
-    </> : <button type="button" className="chip" onClick={more}>{name}</button>}
+      <a className="action-tag-link" href={tagHref(tag)} onClick={event => navigateClick(event, navigate, tagHref(tag))}>{name}</a>
+      <button type="button" className="action-tag-more" aria-label={t('更多') + ' · ' + tag.label} onClick={more}>⋯</button>
+    </> : <button type="button" className="action-tag-link" onClick={more}>{name}</button>}
   </span>;
 }
 

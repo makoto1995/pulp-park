@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { StatusMessage, applySeedTheme, confirmAction, hexToSeedColor, seedColorToHex, showToast } from '@hentai-park/design-system';
 import { api } from './api.js';
 import { AppUpdatePanel } from './app-update-controls.js';
@@ -17,10 +17,12 @@ import { RuntimeSettings } from './runtime-settings.js';
 import { StorageControls } from './storage-controls.js';
 import { AccountLoginSpotlight } from './subscription-condition.js';
 
+const EmbeddedSourcesPage = lazy(() => import('./pages/source-page.js').then((m) => ({ default: m.SourcesPage })));
+
 import { settingsSectionTitles } from './app/app-context.js';
 export { settingsSectionTitles };
 
-const SEED_PRESETS = ['#165dff', '#722ed1', '#00b42a', '#c96442', '#0fc6c2', '#f5319d'];
+const SEED_PRESETS = ['#141413', '#b5563b', '#2f7d4b', '#2f5d8a', '#6b4c7a', '#9a6523'];
 
 function SettingsSectionIcon({ name }: { name: string }) {
   const paths: Record<string, string> = {
@@ -302,6 +304,7 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
   ];
   const sections = [
     'accounts',
+    'sites',
     'appearance',
     'reading',
     'shortVideo',
@@ -375,7 +378,7 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
       title: '账号与站点',
       items: [
         { key: 'accounts', title: titles.accounts, href: '/settings?section=accounts' },
-        { key: 'sites', title: '站点管理', href: '/sources' },
+        { key: 'sites', title: titles.sites, href: '/settings?section=sites' },
         { key: 'network', title: titles.network, href: '/settings?section=network' },
       ],
     },
@@ -433,7 +436,17 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
     case 'accounts':
       content = (
         <section className="settings-panel">
-          <AccountLoginSpotlight navigate={navigate} />
+          <AccountLoginSpotlight navigate={navigate} hideTitle />
+        </section>
+      );
+      break;
+
+    case 'sites':
+      content = (
+        <section className="settings-panel settings-panel-sites">
+          <Suspense fallback={<p role="status">{t('正在加载')}</p>}>
+            <EmbeddedSourcesPage navigate={navigate} embedded />
+          </Suspense>
         </section>
       );
       break;
@@ -491,13 +504,15 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
             {t('主题强调色')}
             <div className="seed-swatch-row">
               {SEED_PRESETS.map((hex) => {
-                const selected = (seedColorToHex(settings.seedColor as number | string | undefined) ?? '#165dff') === hex.toLowerCase();
+                const rawHex = seedColorToHex(settings.seedColor as number | string | undefined);
+                const currentHex = !rawHex || rawHex === '#165dff' || rawHex === '#c96442' ? '#141413' : rawHex;
+                const selected = currentHex === hex.toLowerCase();
                 return (
                   <button
                     key={hex}
                     type="button"
                     className={`seed-swatch ${selected ? 'active' : ''}`}
-                    aria-label={hex}
+                    aria-label={hex === '#141413' ? t('默认墨色') : hex}
                     aria-pressed={selected}
                     disabled={busy || external}
                     onClick={() => void immediateSetting('seedColor', hexToSeedColor(hex))}
@@ -509,7 +524,10 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
                 type="color"
                 className="seed-swatch-picker"
                 aria-label={t('自定义强调色')}
-                value={seedColorToHex(settings.seedColor as number | string | undefined) ?? '#165dff'}
+                value={(() => {
+                  const rawHex = seedColorToHex(settings.seedColor as number | string | undefined);
+                  return !rawHex || rawHex === '#165dff' || rawHex === '#c96442' ? '#141413' : rawHex;
+                })()}
                 disabled={busy || external}
                 onChange={(e) => void immediateSetting('seedColor', hexToSeedColor(e.target.value))}
               />
@@ -539,11 +557,13 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
           />
           <details className="advanced-options">
             <summary>{t('首页内容与顺序')}</summary>
-            <CollectionPreferences kind="home" settings={settings} disabled={busy || external} onChange={(patch) => {
-              const [key, value] = Object.entries(patch)[0]!;
-              void immediateSetting(key, value);
-            }} />
-            <SourceOrderPreferences settings={settings} onChange={(patch) => setSettings({ ...settings, ...patch })} />
+            <div className="settings-disclosure-body">
+              <CollectionPreferences kind="home" hideLegend settings={settings} disabled={busy || external} onChange={(patch) => {
+                const [key, value] = Object.entries(patch)[0]!;
+                void immediateSetting(key, value);
+              }} />
+              <SourceOrderPreferences settings={settings} onChange={(patch) => setSettings({ ...settings, ...patch })} />
+            </div>
           </details>
           {saveButton}
         </section>
@@ -698,7 +718,7 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
           />
           <div className="action-row">
             {saveButton}
-            <a className="secondary-link" href="/sources" onClick={link}>
+            <a className="secondary-link" href="/settings?section=sites" onClick={link}>
               {t('管理站点与验证状态')}
             </a>
           </div>
@@ -881,12 +901,12 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
             ))}
           </div>
           <p className="muted">{t('包含凭据时必须加密。请单独保管密码，遗失后无法恢复。')}</p>
-          <label><input type="checkbox" checked={encrypt} disabled={sensitive || busy}
+          <label className="settings-inline-check"><input type="checkbox" checked={encrypt} disabled={sensitive || busy}
             onChange={event => setProtectExport(event.target.checked)} />{t('加密备份')}</label>
-          {encrypt && <div className="action-row">
-            <label>{t('备份密码')}<input type="password" autoComplete="new-password" disabled={busy}
+          {encrypt && <div className="backup-field-grid">
+            <label className="settings-stacked-field">{t('备份密码')}<input type="password" autoComplete="new-password" disabled={busy}
               value={backupPassword} onChange={event => setBackupPassword(event.target.value)} /></label>
-            <label>{t('再次输入备份密码')}<input type="password" autoComplete="new-password" disabled={busy}
+            <label className="settings-stacked-field">{t('再次输入备份密码')}<input type="password" autoComplete="new-password" disabled={busy}
               value={repeatPassword} onChange={event => setRepeatPassword(event.target.value)} /></label>
           </div>}
           <div className="action-row">
@@ -897,8 +917,8 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
               {t('导出 JSON 备份')}
             </button>
           </div>
-          <div className="action-row">
-            <label>{t('导入密码（自动备份和旧备份留空）')}
+          <div className="backup-import-row">
+            <label className="settings-stacked-field">{t('导入密码（自动备份和旧备份留空）')}
               <input type="password" autoComplete="off" value={restorePassword} disabled={busy || !!preview}
                 onChange={event => setRestorePassword(event.target.value)} />
             </label>
@@ -1039,8 +1059,7 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
               <label className="settings-toggle settings-incognito">
                 <span>
                   <strong>{t('无痕模式')}</strong>
-                  <small>{t('暂停记录历史、阅读进度与已读状态')}</small>
-                  <small>{t('暂停在线联想和自动联网检查。酒馆临时会话不会保存。')}</small>
+                  <small>{t('暂停记录历史、阅读进度与在线联想')}</small>
                 </span>
                 <input
                   type="checkbox"

@@ -14,14 +14,14 @@ import { navigateClick } from './app/app-context.js';
 import { ReadVerification } from './source-login-controls.js';
 
 const FALLBACK_AVATAR_PALETTE = [
-  '#165DFF', // Arco Blue
-  '#0FC6C2', // Cyan
-  '#722ED1', // Purple
-  '#00B42A', // Green
-  '#D96B27', // Warm Amber
-  '#3491FA', // Sky
-  '#B84B76', // Berry
-  '#4E6EF2', // Indigo
+  '#30302e', // Charcoal Ink
+  '#9c5138', // Terracotta
+  '#3b6650', // Pine Green
+  '#3e5c76', // Slate Blue
+  '#6c4f70', // Muted Plum
+  '#8c6239', // Warm Ochre
+  '#5a6351', // Olive
+  '#7d4953', // Dusty Rose
 ] as const;
 
 function normalizeBrandHex(raw: unknown): string | undefined {
@@ -36,7 +36,7 @@ export function computeSourceBadge(
   displayName: string,
   category?: string,
   brandColor?: unknown,
-): { short: string; color: string; ink: '#ffffff' | '#1d2129' } {
+): { short: string; color: string; ink: string } {
   const cleanName = displayName.trim();
   let short = '';
   const cjkMatch = cleanName.match(/[\u4e00-\u9fa5]/);

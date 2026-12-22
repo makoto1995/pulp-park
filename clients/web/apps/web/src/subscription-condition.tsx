@@ -5,6 +5,7 @@ import { SourceCatalog, navigateClick } from './app/app-context.js';
 import { SourceAvatar } from './home-source.js';
 import { pluginText, t } from './i18n.js';
 import { errorMessage } from './page-ui.js';
+import { SourceAccountSheet } from './shared/source-account-sheet.js';
 
 export type FilterValueDef = { value: string | number | boolean; label: string };
 export type FilterFieldDef = {
@@ -395,12 +396,16 @@ export function QuickSubscribeButton({
 export function AccountLoginSpotlight({
   navigate,
   sources: explicitSources,
+  hideTitle = false,
 }: {
   navigate: (to: string) => void;
   sources?: Source[];
+  hideTitle?: boolean;
 }) {
   const catalog = useContext(SourceCatalog);
   const list = explicitSources ?? catalog.data ?? [];
+  const [filterText, setFilterText] = useState('');
+  const [activeSource, setActiveSource] = useState<string | null>(null);
 
   const accountSources = useMemo(() => {
     const priority = ['pixiv', 'x', 'fanbox', 'ehentai', 'telegram', 'reddit', 'pica', 'jm', 'myfans'];
@@ -417,15 +422,31 @@ export function AccountLoginSpotlight({
       });
   }, [list]);
 
+  const filteredSources = useMemo(() => {
+    const q = filterText.trim().toLocaleLowerCase();
+    if (!q) return accountSources;
+    return accountSources.filter((item) => {
+      const manifest = item.manifest ?? {};
+      const name = pluginText(manifest, String(manifest.name ?? item.source));
+      const accName = typeof item.account?.name === 'string' ? item.account.name : '';
+      return [item.source, name, accName].join(' ').toLocaleLowerCase().includes(q);
+    });
+  }, [accountSources, filterText]);
+
   const { loggedInSources, loggedOutSources } = useMemo(() => {
     const loggedIn: Source[] = [];
     const loggedOut: Source[] = [];
-    for (const item of accountSources) {
+    for (const item of filteredSources) {
       if (item.account?.loggedIn === true || item.account?.configured === true) loggedIn.push(item);
       else loggedOut.push(item);
     }
     return { loggedInSources: loggedIn, loggedOutSources: loggedOut };
-  }, [accountSources]);
+  }, [filteredSources]);
+
+  const activeRecord = useMemo(
+    () => (activeSource ? accountSources.find((item) => item.source === activeSource) : undefined),
+    [accountSources, activeSource],
+  );
 
   if (!accountSources.length) return null;
 
@@ -437,7 +458,6 @@ export function AccountLoginSpotlight({
     const verifiedSignedIn = item.account?.loggedIn === true;
     const configuredOnly = !verifiedSignedIn && item.account?.configured === true;
     const accountName = typeof item.account?.name === 'string' ? item.account.name.trim() : '';
-    const href = '/source/' + encodeURIComponent(item.source) + '?tab=manage';
     const subline = verifiedSignedIn
       ? accountName || t('已登录')
       : configuredOnly
@@ -458,11 +478,11 @@ export function AccountLoginSpotlight({
         ? t('已保存')
         : t('未登录');
     return (
-      <a
+      <button
         key={item.source}
+        type="button"
         className={`account-spotlight-card ${signedInGroup ? stateClass : 'is-logged-out'}`}
-        href={href}
-        onClick={(event) => navigateClick(event, navigate, href)}
+        onClick={() => setActiveSource(item.source)}
       >
         <SourceAvatar
           sourceKey={item.source}
@@ -482,44 +502,47 @@ export function AccountLoginSpotlight({
         <svg className="account-spotlight-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="m9 6 6 6-6 6" />
         </svg>
-      </a>
+      </button>
     );
   };
 
   return (
-    <section className="account-spotlight" aria-label={t('站点账号与代理快捷配置')}>
-      <div className="section-header">
-        <div>
-          <h2>{t('账号登录快捷入口')}</h2>
-          <p className="muted">{t('以下站点支持登录以解锁关注列表、高清原图或里站内容，点击即可直接配置。')}</p>
-          <div className="account-spotlight-summary" aria-label={t('账号登录统计')}>
-            <span className="account-spotlight-stat is-logged-in">
-              <span className="account-spotlight-dot" aria-hidden="true" />
-              {t('已登录')} {loggedInSources.length}
-            </span>
-            <span className="account-spotlight-stat is-logged-out">
-              <span className="account-spotlight-dot" aria-hidden="true" />
-              {t('未登录')} {loggedOutSources.length}
-            </span>
+    <section className="account-spotlight" aria-label={t('站点账号')}>
+      {hideTitle ? (
+        <div className="account-spotlight-toolbar">
+          <input
+            type="search"
+            className="library-compact-search"
+            value={filterText}
+            onChange={(event) => setFilterText(event.target.value)}
+            placeholder={t('筛选站点')}
+            aria-label={t('筛选站点')}
+          />
+          <span className="muted">
+            {filteredSources.length} / {accountSources.length}
+          </span>
+        </div>
+      ) : (
+        <div className="section-header">
+          <h2>{t('站点账号')}</h2>
+          <div className="action-row" style={{ margin: 0 }}>
+            <a
+              className="chip"
+              href="/settings?section=network"
+              onClick={(event) => navigateClick(event, navigate, '/settings?section=network')}
+            >
+              {t('网络与代理设置')}
+            </a>
+            <a
+              className="chip"
+              href="/settings?section=sites"
+              onClick={(event) => navigateClick(event, navigate, '/settings?section=sites')}
+            >
+              {t('站点管理')}
+            </a>
           </div>
         </div>
-        <div className="action-row">
-          <a
-            className="chip"
-            href="/settings?section=network"
-            onClick={(event) => navigateClick(event, navigate, '/settings?section=network')}
-          >
-            {t('网络与代理设置')}
-          </a>
-          <a
-            className="chip"
-            href="/sources"
-            onClick={(event) => navigateClick(event, navigate, '/sources')}
-          >
-            {t('站点管理')}
-          </a>
-        </div>
-      </div>
+      )}
 
       <div className="account-spotlight-group">
         <header className="account-spotlight-group-head">
@@ -534,7 +557,7 @@ export function AccountLoginSpotlight({
             {loggedInSources.map((item) => renderChannelRow(item, true))}
           </div>
         ) : (
-          <p className="account-spotlight-empty">{t('暂无已登录渠道，点击下方站点即可完成登录。')}</p>
+          <p className="account-spotlight-empty">{t('暂无已登录站点')}</p>
         )}
       </div>
 
@@ -554,6 +577,13 @@ export function AccountLoginSpotlight({
           <p className="account-spotlight-empty">{t('全部支持的站点均已登录。')}</p>
         )}
       </div>
+
+      <SourceAccountSheet
+        source={activeSource}
+        initialRecord={activeRecord}
+        onClose={() => setActiveSource(null)}
+        navigate={navigate}
+      />
     </section>
   );
 }

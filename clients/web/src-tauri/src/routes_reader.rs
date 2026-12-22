@@ -86,14 +86,196 @@ pub fn router() -> Router<Arc<AppState>> {
         )
 }
 
+fn verify_offline_chapter_ready(st: &AppState, key: &ChapterKey, media: &str) -> bool {
+    match media {
+        "comic" => st
+            .store
+            .chapter_images(key.clone(), st.cache_dir.to_string_lossy().into_owned())
+            .is_ok(),
+        "novel" => st
+            .store
+            .offline_novel(key.clone(), "zh-CN".to_string(), "none".to_string())
+            .is_ok(),
+        "video" => st.store.video_file(key.clone()).is_ok(),
+        "bundle" | "article" | "voice" => st
+            .store
+            .offline_bundle(key.clone())
+            .map(|b| b.complete && !b.preview_only)
+            .unwrap_or(false),
+        _ => false,
+    }
+}
+
+struct OfflineChapterHit {
+    task_id: String,
+    chapter_id: String,
+    chapter_title: String,
+    work_title: String,
+    media_kind: String,
+    completed: bool,
+    partial: bool,
+}
+
+fn lookup_offline_chapter(
+    st: &AppState,
+    source: &str,
+    work_id: &str,
+    chapter_id: &str,
+) -> Option<OfflineChapterHit> {
+    let dl_info = st
+        .store
+        .download_row_info(source.to_string(), work_id.to_string())
+        .ok()?;
+    let work_meta = st
+        .store
+        .library_works()
+        .ok()
+        .and_then(|list| {
+            list.into_iter()
+                .find(|w| w.source == source && w.work_id == work_id)
+        });
+    let raw_media = work_meta
+        .as_ref()
+        .map(|w| w.media.as_str())
+        .filter(|m| !m.is_empty())
+        .unwrap_or("comic");
+    let domain = work_meta.as_ref().and_then(|w| w.content_domain.as_deref());
+    let work_title = work_meta
+        .as_ref()
+        .map(|w| w.title.clone())
+        .filter(|t| !t.trim().is_empty())
+        .unwrap_or_else(|| work_id.to_string());
+
+    let matched = dl_info
+        .chapters
+        .iter()
+        .find(|c| c.id == chapter_id)
+        .map(|c| (c.id.clone(), c.title.clone()))
+        .or_else(|| {
+            if chapter_id == "_" && dl_info.chapters.len() == 1 {
+                dl_info
+                    .chapters
+                    .first()
+                    .map(|c| (c.id.clone(), c.title.clone()))
+            } else if chapter_id == "_" && dl_info.chapters.is_empty() {
+                Some(("_".to_string(), work_title.clone()))
+            } else {
+                None
+            }
+        })?;
+
+    let multi = dl_info.chapters.len() > 1;
+    let task_id = make_download_task_id(source, work_id, Some(&matched.0), multi);
+    let key = ChapterKey {
+        source: source.to_string(),
+        work_id: work_id.to_string(),
+        chapter_id: matched.0.clone(),
+    };
+    let marked_done = dl_info.completed.iter().any(|c| c == &matched.0)
+        || (dl_info.status == 3
+            && (dl_info.chapters.iter().any(|c| c.id == matched.0)
+                || (dl_info.chapters.is_empty() && matched.0 == "_")));
+    let completed = marked_done && verify_offline_chapter_ready(st, &key, raw_media);
+    let partial = !completed
+        && (dl_info.done > 0
+            || (raw_media == "comic"
+                && find_pending_comic_dir(st, &key)
+                    .is_some_and(|dir| !list_pending_comic_files(&dir).is_empty())));
+
+    let media_kind = if raw_media == "bundle" {
+        if domain == Some("asmr") {
+            "voice".to_string()
+        } else {
+            "article".to_string()
+        }
+    } else {
+        raw_media.to_string()
+    };
+
+    Some(OfflineChapterHit {
+        task_id,
+        chapter_id: matched.0,
+        chapter_title: matched.1,
+        work_title,
+        media_kind,
+        completed,
+        partial,
+    })
+}
+
+fn try_offline_cover_bytes(st: &AppState, source: &str, resource_key: &str) -> Option<Vec<u8>> {
+    let prefix = format!("cover:{source}:");
+    let work_id = resource_key.strip_prefix(&prefix)?;
+    let info = st
+        .store
+        .download_row_info(source.to_string(), work_id.to_string())
+        .ok()?;
+    let chapter_id = info
+        .completed
+        .first()
+        .cloned()
+        .or_else(|| info.chapters.first().map(|c| c.id.clone()))
+        .unwrap_or_else(|| "_".to_string());
+    let key = ChapterKey {
+        source: source.to_string(),
+        work_id: work_id.to_string(),
+        chapter_id,
+    };
+    let cache_dir = st.cache_dir.to_string_lossy().into_owned();
+    if let Ok(images) = st.store.chapter_images(key.clone(), cache_dir) {
+        if images.count() > 0 {
+            if let Ok(page) = images.image(0, false, false, Request::new()) {
+                if let Ok(path) = page.path() {
+                    if let Ok(bytes) = fs::read(&path) {
+                        if !bytes.is_empty() {
+                            return Some(bytes);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if let Some(dir) = find_pending_comic_dir(st, &key) {
+        if let Some(first) = list_pending_comic_files(&dir).first() {
+            if let Ok(bytes) = fs::read(dir.join(first)) {
+                if !bytes.is_empty() {
+                    return Some(bytes);
+                }
+            }
+        }
+    }
+    if let Ok(bundle) = st.store.offline_bundle(key.clone()) {
+        if let Some(img_entry) = bundle.entries.iter().find(|e| e.kind == "image") {
+            if let Ok(bf) = st.store.bundle_file(key, img_entry.id.clone()) {
+                if let Ok(bytes) = fs::read(&bf.path) {
+                    if !bytes.is_empty() {
+                        return Some(bytes);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
 async fn get_reader(
     State(state): State<Arc<AppState>>,
     Path((source, work_id, chapter_id)): Path<(String, String, String)>,
-    Query(_q): Query<HashMap<String, String>>,
+    Query(q): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, ApiError> {
+    let prefer_offline = matches!(
+        q.get("preferOffline").map(String::as_str),
+        Some("true" | "1")
+    );
     let st = state.clone();
     let payload = tokio::task::spawn_blocking(move || -> Result<Value, ApiError> {
-        let manifest = st.manifest_value(&source)?;
+        let manifest_res = st.manifest_value(&source);
+        let offline_hit = lookup_offline_chapter(&st, &source, &work_id, &chapter_id);
+        let manifest = match manifest_res {
+            Ok(m) => m,
+            Err(_) if offline_hit.as_ref().is_some_and(|h| h.completed || h.partial) => json!({}),
+            Err(e) => return Err(e),
+        };
         let mut cached_work = st.get_cached_work(&source, &work_id);
         if cached_work.is_none() {
             if let Ok(Some(stored_str)) = st.store.stored_work(source.clone(), work_id.clone()) {
@@ -102,6 +284,76 @@ async fn get_reader(
                 }
             }
         }
+
+        // Fast-path: when a complete local offline download matches this exact chapter and
+        // preferOffline is requested, return immediately with ZERO network requests.
+        if prefer_offline {
+            if let Some(ref hit) = offline_hit {
+                if hit.completed && hit.chapter_id == chapter_id {
+                    let key = ChapterKey {
+                        source: source.clone(),
+                        work_id: work_id.clone(),
+                        chapter_id: chapter_id.clone(),
+                    };
+                    let prog = st.store.read(key).ok().flatten();
+                    let read_state = if prog.as_ref().is_some_and(|p| p.read) {
+                        "read"
+                    } else if prog
+                        .as_ref()
+                        .is_some_and(|p| p.page_index > 0 || p.position_seconds > 0)
+                    {
+                        "in_progress"
+                    } else {
+                        "unread"
+                    };
+                    let category = cached_work
+                        .as_ref()
+                        .and_then(|w| {
+                            w["category"]
+                                .as_str()
+                                .or_else(|| w["contentDomain"].as_str())
+                        })
+                        .or_else(|| manifest["category"].as_str())
+                        .unwrap_or("other");
+                    let work_title = cached_work
+                        .as_ref()
+                        .and_then(|w| w["title"].as_str())
+                        .filter(|s| !s.trim().is_empty() && *s != work_id)
+                        .or_else(|| {
+                            (!hit.work_title.trim().is_empty() && hit.work_title != work_id)
+                                .then_some(hit.work_title.as_str())
+                        })
+                        .or_else(|| {
+                            (!hit.chapter_title.trim().is_empty() && hit.chapter_title != "_")
+                                .then_some(hit.chapter_title.as_str())
+                        })
+                        .unwrap_or(&hit.work_title);
+                    let ch_title = if hit.chapter_title.trim().is_empty() || hit.chapter_title == "_" {
+                        work_title
+                    } else {
+                        &hit.chapter_title
+                    };
+                    return Ok(json!({
+                        "source": source,
+                        "workId": work_id,
+                        "chapterId": chapter_id,
+                        "title": ch_title,
+                        "workTitle": work_title,
+                        "category": category,
+                        "mediaKind": hit.media_kind,
+                        "readState": read_state,
+                        "pageProgress": prog.as_ref().map(|p| p.page_index),
+                        "videoPosition": prog.as_ref().map(|p| p.position_seconds),
+                        "duration": prog.as_ref().map(|p| p.duration_seconds),
+                        "offlineCandidate": true,
+                        "offlineTaskId": hit.task_id,
+                        "version": 1,
+                        "requestId": st.req_id(),
+                    }));
+                }
+            }
+        }
+
         let is_voice_source = manifest["type"].as_str() == Some("voice")
             || manifest["category"].as_str() == Some("asmr")
             || manifest["capabilities"]["voiceDirectory"] == true
@@ -371,15 +623,26 @@ async fn get_reader(
             }
         }
 
-        if let Ok(dl_info) = st.store.download_row_info(source.clone(), work_id.clone()) {
-            let multi = dl_info.chapters.len() > 1;
-            let tid = make_download_task_id(&source, &work_id, Some(&chapter_id), multi);
-            if dl_info.completed.iter().any(|c| c == &chapter_id) || dl_info.status == 3 {
-                base["offlineTaskId"] = json!(tid);
-            } else if dl_info.done > 0 {
-                base["partialOfflineTaskId"] = json!(tid);
+        if let Some(ref hit) = offline_hit {
+            if hit.completed {
+                base["offlineTaskId"] = json!(hit.task_id);
+            } else if hit.partial {
+                base["partialOfflineTaskId"] = json!(hit.task_id);
             }
         }
+
+        // Helper for falling back to verified local offline files if live upstream fetch fails
+        // (e.g. when network is offline even after online retry).
+        let offline_fallback = |mut b: Value| -> Option<Value> {
+            let hit = offline_hit.as_ref()?;
+            if hit.completed && hit.chapter_id == chapter_id {
+                b["offlineCandidate"] = json!(true);
+                b["offlineTaskId"] = json!(hit.task_id);
+                b["mediaKind"] = json!(hit.media_kind);
+                return Some(b);
+            }
+            None
+        };
 
         if media_kind == "article" {
             let raw_detail = cached_work
@@ -389,19 +652,26 @@ async fn get_reader(
                 .cloned();
             let detail = match raw_detail {
                 Some(d) => d,
-                None => {
-                    let d = st.browse_value(
-                        &source,
-                        park_ffi::BrowseMethod::Detail,
-                        json!([work_id]),
-                    )?;
-                    let mut norm = crate::state::normalize_work(&st, &source, &manifest, &d);
-                    if let Some(obj) = norm.as_object_mut() {
-                        obj.insert("_rawDetail".into(), d.clone());
+                None => match st.browse_value(
+                    &source,
+                    park_ffi::BrowseMethod::Detail,
+                    json!([work_id]),
+                ) {
+                    Ok(d) => {
+                        let mut norm = crate::state::normalize_work(&st, &source, &manifest, &d);
+                        if let Some(obj) = norm.as_object_mut() {
+                            obj.insert("_rawDetail".into(), d.clone());
+                        }
+                        st.cache_work(&norm);
+                        d
                     }
-                    st.cache_work(&norm);
-                    d
-                }
+                    Err(e) => {
+                        if let Some(fb) = offline_fallback(base) {
+                            return Ok(fb);
+                        }
+                        return Err(e);
+                    }
+                },
             };
             let title = detail["title"]
                 .as_str()
@@ -473,10 +743,18 @@ async fn get_reader(
                 .ok()
                 .and_then(|g| g["language"].as_str().map(str::to_string))
                 .unwrap_or_else(|| "zh-CN".into());
-            let doc = st
+            let doc = match st
                 .service
                 .novel_chapter(st.store.clone(), key, locale, "none".into(), Request::new())
-                .map_err(ApiError::from)?;
+            {
+                Ok(d) => d,
+                Err(e) => {
+                    if let Some(fb) = offline_fallback(base) {
+                        return Ok(fb);
+                    }
+                    return Err(ApiError::from(e));
+                }
+            };
             let paragraphs: Vec<String> = doc
                 .text
                 .split('\n')
@@ -617,16 +895,31 @@ async fn get_reader(
                             json!({ "verificationId": vid }),
                         ));
                     }
+                    if let Some(fb) = offline_fallback(base) {
+                        return Ok(fb);
+                    }
                     return Err(ApiError::from(e));
                 }
             }
         }
 
         // Default: comic / gallery / manga images via native park-ffi ChapterImages
-        let ch_images = st
-            .service
-            .comic_chapter(st.store.clone(), key, Request::new())
-            .map_err(ApiError::from)?;
+        let ch_images = match st.service.comic_chapter(st.store.clone(), key.clone(), Request::new()) {
+            Ok(img) => img,
+            Err(e) => {
+                if let Some(fb) = offline_fallback(base.clone()) {
+                    return Ok(fb);
+                }
+                if let Ok(offline_img) = st
+                    .store
+                    .chapter_images(key, st.cache_dir.to_string_lossy().into_owned())
+                {
+                    offline_img
+                } else {
+                    return Err(ApiError::from(e));
+                }
+            }
+        };
         let count = ch_images.count().max(0);
         let aspects = ch_images.aspects();
         let handle_id = format!("ch_{}", random_hex(10));
@@ -1146,20 +1439,39 @@ async fn serve_media(
     }
 
     // 3. Remote image via native SourceService::source_images (per-source headers, cookies, decrypt & cache)
+    //    Falls back to local offline downloaded artwork for `cover:{source}:{workId}` when disconnected.
     if rec.url.is_empty() {
         return Err(ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"));
     }
     let st = state.clone();
     let source = rec.source.clone();
     let url = rec.url.clone();
+    let rkey = rec.resource_key.clone();
     let bytes = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, ApiError> {
-        let images = st
-            .service
-            .source_images(source, st.store.clone(), Request::new())
-            .map_err(ApiError::from)?;
-        let page = images.load(url, Request::new()).map_err(ApiError::from)?;
-        let path = page.path().map_err(ApiError::from)?;
-        fs::read(&path).map_err(|_| ApiError::new(StatusCode::BAD_GATEWAY, "NETWORK"))
+        if url == "offline://cover" {
+            return try_offline_cover_bytes(&st, &source, &rkey)
+                .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"));
+        }
+        let remote_res = (|| -> Result<Vec<u8>, ApiError> {
+            let images = st
+                .service
+                .source_images(source.clone(), st.store.clone(), Request::new())
+                .map_err(ApiError::from)?;
+            let page = images.load(url, Request::new()).map_err(ApiError::from)?;
+            let path = page.path().map_err(ApiError::from)?;
+            fs::read(&path).map_err(|_| ApiError::new(StatusCode::BAD_GATEWAY, "NETWORK"))
+        })();
+        match remote_res {
+            Ok(b) => Ok(b),
+            Err(err) => {
+                if rkey.starts_with("cover:") {
+                    if let Some(local_cover) = try_offline_cover_bytes(&st, &source, &rkey) {
+                        return Ok(local_cover);
+                    }
+                }
+                Err(err)
+            }
+        }
     })
     .await
     .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
@@ -1920,8 +2232,10 @@ fn resolve_offline_chapter_meta(
             })
             .unwrap_or_else(|| ("_".to_string(), work_title.clone())),
     };
-    let is_completed =
-        info.completed.iter().any(|c| c == &chosen_ch.0) || info.status == 3;
+    let is_completed = info.completed.iter().any(|c| c == &chosen_ch.0)
+        || (info.status == 3
+            && (info.chapters.iter().any(|c| c.id == chosen_ch.0)
+                || (info.chapters.is_empty() && chosen_ch.0 == "_")));
 
     let key = ChapterKey {
         source,
@@ -2131,7 +2445,7 @@ async fn get_offline_content(
                 base["incomplete"] = json!(false);
                 Ok(base)
             }
-            "bundle" => {
+            "bundle" | "article" | "voice" => {
                 let bundle = st.store.offline_bundle(key.clone())?;
                 let effective_media = if domain.as_deref() == Some("asmr")
                     || bundle.kind.eq_ignore_ascii_case("voice")
@@ -2490,4 +2804,27 @@ async fn get_offline_file(
         HeaderValue::from_static("nosniff"),
     );
     Ok(res)
+}
+
+#[cfg(test)]
+mod offline_tests {
+    use super::*;
+
+    #[test]
+    fn ehentai_url_work_id_roundtrips_task_id_and_url_segment() {
+        let work_id = "https://e-hentai.org/g/3123456/abcdef0123/";
+        let tid = make_download_task_id("ehentai", work_id, Some("_"), false);
+        assert_eq!(tid, format!("ehentai:{work_id}"));
+        let Ok((src, wid, ch)) = split_download_task_id(&tid) else {
+            panic!("split task id failed");
+        };
+        assert_eq!(src, "ehentai");
+        assert_eq!(wid, work_id);
+        assert_eq!(ch, None);
+
+        let encoded = encode_url_seg(&tid);
+        assert!(!encoded.contains('/'), "encoded task id must escape slashes: {encoded}");
+        let decoded = percent_decode_str(&encoded).decode_utf8_lossy().into_owned();
+        assert_eq!(decoded, tid);
+    }
 }

@@ -8,6 +8,7 @@ export function MediaChoices({
   chapterId,
   initialItems,
   onSelect,
+  onStateChange,
   failed,
   audio = false,
 }: {
@@ -16,6 +17,7 @@ export function MediaChoices({
   chapterId: string;
   initialItems?: MediaChoiceItem[];
   onSelect: (authorization: MediaTokenRequest, format?: string) => void;
+  onStateChange?: (items: MediaChoiceItem[], selectedId: string) => void;
   failed?: string | boolean;
   audio?: boolean;
 }) {
@@ -26,9 +28,15 @@ export function MediaChoices({
   const [attempt, setAttempt] = useState(0);
   const [notice, setNotice] = useState('');
   const select = useRef(onSelect);
+  const stateChange = useRef(onStateChange);
   const position = useRef({ line: 0, mirror: 0 });
   const lastFailure = useRef<string | boolean | undefined>(undefined);
   select.current = onSelect;
+  stateChange.current = onStateChange;
+
+  useEffect(() => {
+    stateChange.current?.(items, selected);
+  }, [items, selected]);
 
   useEffect(() => {
     setError('');

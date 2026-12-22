@@ -1067,13 +1067,221 @@ async fn reverse_search(
     Ok(Json(out))
 }
 
+fn build_offline_work_fallback(
+    st: &AppState,
+    source: &str,
+    work_id: &str,
+    manifest: &Value,
+) -> Option<Value> {
+    let cached = st.get_cached_work(source, work_id);
+    let stored: Option<Value> = st
+        .store
+        .stored_work(source.to_string(), work_id.to_string())
+        .ok()
+        .flatten()
+        .and_then(|s| serde_json::from_str(&s).ok());
+    let lib_meta = st
+        .store
+        .library_works()
+        .ok()
+        .and_then(|list| {
+            list.into_iter()
+                .find(|w| w.source == source && w.work_id == work_id)
+        });
+    let dl_info = st
+        .store
+        .download_row_info(source.to_string(), work_id.to_string())
+        .ok();
+
+    if cached.is_none() && stored.is_none() && lib_meta.is_none() && dl_info.is_none() {
+        return None;
+    }
+
+    let mut raw = stored
+        .or_else(|| cached.clone())
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default();
+    raw.insert("id".into(), json!(work_id));
+    if !raw.get("title").and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty()) {
+        if let Some(t) = lib_meta
+            .as_ref()
+            .map(|w| w.title.as_str())
+            .filter(|s| !s.trim().is_empty())
+        {
+            raw.insert("title".into(), json!(t));
+        }
+    }
+    if let Some(ref lw) = lib_meta {
+        if raw.get("category").and_then(Value::as_str).is_none() {
+            if let Some(ref dom) = lw.content_domain {
+                if !dom.is_empty() {
+                    raw.insert("category".into(), json!(dom));
+                }
+            }
+        }
+        if raw.get("mediaKind").and_then(Value::as_str).is_none() {
+            let mk = if lw.media == "bundle" {
+                if lw.content_domain.as_deref() == Some("asmr") {
+                    "voice"
+                } else {
+                    "article"
+                }
+            } else if !lw.media.is_empty() {
+                lw.media.as_str()
+            } else {
+                lw.item_kind.as_deref().unwrap_or("comic")
+            };
+            raw.insert("mediaKind".into(), json!(mk));
+        }
+        if raw.get("presentation").and_then(Value::as_str).is_none() {
+            if let Some(ref ik) = lw.item_kind {
+                if ik == "post" {
+                    raw.insert("presentation".into(), json!("post"));
+                }
+            }
+        }
+    }
+
+    let raw_val = Value::Object(raw);
+    let mut work = normalize_work(st, source, manifest, &raw_val);
+    if let Some(obj) = work.as_object_mut() {
+        obj.remove("_rawDetail");
+        obj.insert("offline".into(), json!(true));
+        obj.insert("requestId".into(), json!(st.req_id()));
+
+        // Ensure downloaded / stored offline works can always enter reading & viewing offline
+        let effective_kind = obj
+            .get("mediaKind")
+            .and_then(Value::as_str)
+            .unwrap_or("comic")
+            .to_string();
+        if let Some(caps) = obj.get_mut("capabilities").and_then(Value::as_object_mut) {
+            match effective_kind.as_str() {
+                "novel" => {
+                    caps.insert("textChapter".into(), json!(true));
+                }
+                "video" => {
+                    caps.insert("videos".into(), json!(true));
+                }
+                "voice" => {
+                    caps.insert("voiceResource".into(), json!(true));
+                }
+                _ => {
+                    caps.insert("chapter".into(), json!(true));
+                }
+            }
+        }
+
+        // If no remote cover URL was persisted, authorize offline://cover so serve_media
+        // falls back to local downloaded page-0 / first image.
+        if !obj.contains_key("coverAuthorization")
+            && (dl_info.is_some() || lib_meta.as_ref().is_some_and(|w| w.downloaded))
+        {
+            obj.insert(
+                "coverAuthorization".into(),
+                st.authorize_media(
+                    source,
+                    &format!("cover:{source}:{work_id}"),
+                    "offline://cover",
+                    None,
+                ),
+            );
+        }
+    }
+    Some(work)
+}
+
+fn load_offline_chapters_fallback(st: &AppState, source: &str, work_id: &str) -> Option<Vec<Value>> {
+    if let Ok(info) = st
+        .store
+        .download_row_info(source.to_string(), work_id.to_string())
+    {
+        if !info.chapters.is_empty() {
+            return Some(
+                info.chapters
+                    .into_iter()
+                    .map(|c| json!({ "id": c.id, "title": c.title }))
+                    .collect(),
+            );
+        }
+    }
+
+    let stored: Option<Value> = st
+        .store
+        .stored_work(source.to_string(), work_id.to_string())
+        .ok()
+        .flatten()
+        .and_then(|s| serde_json::from_str(&s).ok());
+    if let Some(ref s) = stored {
+        for key in ["chapters", "episodes", "tracks"] {
+            if let Some(arr) = s.get(key).and_then(Value::as_array) {
+                if !arr.is_empty() {
+                    return Some(arr.clone());
+                }
+            }
+        }
+    }
+
+    let lib_meta = st
+        .store
+        .library_works()
+        .ok()
+        .and_then(|list| {
+            list.into_iter()
+                .find(|w| w.source == source && w.work_id == work_id)
+        });
+    if let Some(ref lw) = lib_meta {
+        if !lw.chapters.is_empty() {
+            return Some(
+                lw.chapters
+                    .iter()
+                    .map(|c| json!({ "id": c.id, "title": c.title }))
+                    .collect(),
+            );
+        }
+    }
+
+    // Single-chapter downloaded / stored works (e.g. E-Hentai galleries, standalone articles)
+    if stored.is_some()
+        || lib_meta.is_some()
+        || st
+            .store
+            .download_row_info(source.to_string(), work_id.to_string())
+            .is_ok()
+    {
+        let single_id = stored
+            .as_ref()
+            .and_then(|s| s["singleChapterId"].as_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("_");
+        let title = stored
+            .as_ref()
+            .and_then(|s| s["title"].as_str())
+            .or_else(|| lib_meta.as_ref().map(|w| w.title.as_str()))
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(work_id);
+        return Some(vec![json!({ "id": single_id, "title": title })]);
+    }
+
+    None
+}
+
 async fn get_work(
     State(state): State<Arc<AppState>>,
     Path((source, work_id)): Path<(String, String)>,
 ) -> Result<Json<Value>, ApiError> {
     let st = state.clone();
     let out = tokio::task::spawn_blocking(move || -> Result<Value, ApiError> {
-        let manifest = st.manifest_value(&source)?;
+        let manifest_res = st.manifest_value(&source);
+        let manifest = match manifest_res {
+            Ok(m) => m,
+            Err(e) => {
+                if let Some(fb) = build_offline_work_fallback(&st, &source, &work_id, &json!({})) {
+                    return Ok(fb);
+                }
+                return Err(e);
+            }
+        };
         let method = if manifest["metadataOnly"] == true
             && manifest["capabilities"]["metadataDetail"] == true
         {
@@ -1099,7 +1307,15 @@ async fn get_work(
         } else {
             json!([work_id])
         };
-        let raw = st.browse_value(&source, method, args)?;
+        let raw = match st.browse_value(&source, method, args) {
+            Ok(r) => r,
+            Err(e) => {
+                if let Some(fb) = build_offline_work_fallback(&st, &source, &work_id, &manifest) {
+                    return Ok(fb);
+                }
+                return Err(e);
+            }
+        };
         let mut work = normalize_work(&st, &source, &manifest, &raw);
         if let Some(obj) = work.as_object_mut() {
             // Preserve raw chapters/metadata in work_cache for subsequent /chapters and /content calls
@@ -1133,12 +1349,13 @@ async fn get_work_chapters(
         .filter(|s| !s.is_empty());
     let st = state.clone();
     let out = tokio::task::spawn_blocking(move || -> Result<Value, ApiError> {
-        let manifest = st.manifest_value(&source)?;
+        let manifest = st.manifest_value(&source).unwrap_or_else(|_| json!({}));
 
         let cached_entry = st.get_cached_work(&source, &work_id);
         let detail_opt = cached_entry
             .as_ref()
             .and_then(|w| w.get("_rawDetail").cloned());
+        let mut offline_chapters_override: Option<Vec<Value>> = None;
         let detail = match detail_opt {
             Some(d) => d,
             None if manifest["metadataOnly"] == true => json!({ "chapters": [] }),
@@ -1157,17 +1374,32 @@ async fn get_work_chapters(
                 } else {
                     json!([work_id])
                 };
-                let d = st.browse_value(&source, BrowseMethod::Detail, args)?;
-                let mut w = normalize_work(&st, &source, &manifest, &d);
-                if let Some(obj) = w.as_object_mut() {
-                    obj.insert("_rawDetail".into(), d.clone());
+                match st.browse_value(&source, BrowseMethod::Detail, args) {
+                    Ok(d) => {
+                        let mut w = normalize_work(&st, &source, &manifest, &d);
+                        if let Some(obj) = w.as_object_mut() {
+                            obj.insert("_rawDetail".into(), d.clone());
+                        }
+                        st.cache_work(&w);
+                        d
+                    }
+                    Err(e) => {
+                        if let Some(local_chs) =
+                            load_offline_chapters_fallback(&st, &source, &work_id)
+                        {
+                            offline_chapters_override = Some(local_chs);
+                            json!({})
+                        } else {
+                            return Err(e);
+                        }
+                    }
                 }
-                st.cache_work(&w);
-                d
             }
         };
 
-        let root_voice_dir = if detail["voiceRoot"]["type"].as_str() == Some("directory") {
+        let root_voice_dir = if offline_chapters_override.is_none()
+            && detail["voiceRoot"]["type"].as_str() == Some("directory")
+        {
             detail["voiceRoot"]["id"]
                 .as_str()
                 .filter(|s| !s.is_empty())
@@ -1176,11 +1408,18 @@ async fn get_work_chapters(
         } else {
             None
         };
-        let effective_dir = directory_id.or(root_voice_dir);
+        let effective_dir = if offline_chapters_override.is_some() {
+            None
+        } else {
+            directory_id.or(root_voice_dir)
+        };
 
         let mut next_cursor: Value = Value::Null;
         let resolved_dir_id: Option<String>;
-        let raw_chapters: Vec<Value> = if let Some(dir_id) = effective_dir {
+        let raw_chapters: Vec<Value> = if let Some(chs) = offline_chapters_override {
+            resolved_dir_id = None;
+            chs
+        } else if let Some(dir_id) = effective_dir {
             let (page_num, upstream_cursor): (u32, Option<String>) = match req_cursor.as_deref() {
                 Some(raw) => {
                     if let Some(rest) = raw.strip_prefix("vd:") {
@@ -1203,69 +1442,81 @@ async fn get_work_chapters(
             if let Some(ref uc) = upstream_cursor {
                 opts["cursor"] = json!(uc);
             }
-            let v = st.browse_value(
+            match st.browse_value(
                 &source,
                 BrowseMethod::VoiceDirectory,
                 json!([work_id, dir_id, opts]),
-            )?;
-            let items = extract_items(&v);
-            let has_next = v["hasNext"].as_bool().unwrap_or(false);
-            let up_next = v["cursor"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-                .map(str::to_string);
-            if has_next {
-                let encoded = match up_next {
-                    Some(c) => format!("vd:{}|{}", page_num + 1, c),
-                    None => format!("vd:{}|", page_num + 1),
-                };
-                next_cursor = json!(encoded);
-            }
-            let metas: Vec<VoiceNodeMeta> = items
-                .iter()
-                .enumerate()
-                .map(|(idx, ch)| {
-                    let cid = ch["id"]
-                        .as_str()
-                        .or_else(|| ch["chapterId"].as_str())
-                        .map(str::to_string)
-                        .or_else(|| ch["id"].as_i64().map(|n| n.to_string()))
-                        .unwrap_or_else(|| format!("{}", idx + 1));
-                    let title = ch["name"]
-                        .as_str()
-                        .or_else(|| ch["title"].as_str())
-                        .unwrap_or(&cid)
-                        .to_string();
-                    let node_type = ch["type"]
-                        .as_str()
-                        .or_else(|| ch["nodeType"].as_str())
-                        .unwrap_or("other")
-                        .to_string();
-                    let subtitle_ids = ch["subtitleIds"]
-                        .as_array()
-                        .map(|arr| {
-                            arr.iter()
-                                .filter_map(|x| x.as_str().map(str::to_string))
-                                .collect::<Vec<_>>()
-                        })
-                        .unwrap_or_default();
-                    let subtitle_language = ch["subtitleLanguage"]
+            ) {
+                Ok(v) => {
+                    let items = extract_items(&v);
+                    let has_next = v["hasNext"].as_bool().unwrap_or(false);
+                    let up_next = v["cursor"]
                         .as_str()
                         .filter(|s| !s.is_empty())
                         .map(str::to_string);
-                    VoiceNodeMeta {
-                        chapter_id: cid,
-                        title,
-                        node_type,
-                        directory_id: dir_id.clone(),
-                        subtitle_ids,
-                        subtitle_language,
+                    if has_next {
+                        let encoded = match up_next {
+                            Some(c) => format!("vd:{}|{}", page_num + 1, c),
+                            None => format!("vd:{}|", page_num + 1),
+                        };
+                        next_cursor = json!(encoded);
                     }
-                })
-                .collect();
-            st.cache_voice_directory_nodes(&source, &work_id, &dir_id, &metas, page_num > 1);
-            resolved_dir_id = Some(dir_id);
-            items
+                    let metas: Vec<VoiceNodeMeta> = items
+                        .iter()
+                        .enumerate()
+                        .map(|(idx, ch)| {
+                            let cid = ch["id"]
+                                .as_str()
+                                .or_else(|| ch["chapterId"].as_str())
+                                .map(str::to_string)
+                                .or_else(|| ch["id"].as_i64().map(|n| n.to_string()))
+                                .unwrap_or_else(|| format!("{}", idx + 1));
+                            let title = ch["name"]
+                                .as_str()
+                                .or_else(|| ch["title"].as_str())
+                                .unwrap_or(&cid)
+                                .to_string();
+                            let node_type = ch["type"]
+                                .as_str()
+                                .or_else(|| ch["nodeType"].as_str())
+                                .unwrap_or("other")
+                                .to_string();
+                            let subtitle_ids = ch["subtitleIds"]
+                                .as_array()
+                                .map(|arr| {
+                                    arr.iter()
+                                        .filter_map(|x| x.as_str().map(str::to_string))
+                                        .collect::<Vec<_>>()
+                                })
+                                .unwrap_or_default();
+                            let subtitle_language = ch["subtitleLanguage"]
+                                .as_str()
+                                .filter(|s| !s.is_empty())
+                                .map(str::to_string);
+                            VoiceNodeMeta {
+                                chapter_id: cid,
+                                title,
+                                node_type,
+                                directory_id: dir_id.clone(),
+                                subtitle_ids,
+                                subtitle_language,
+                            }
+                        })
+                        .collect();
+                    st.cache_voice_directory_nodes(&source, &work_id, &dir_id, &metas, page_num > 1);
+                    resolved_dir_id = Some(dir_id);
+                    items
+                }
+                Err(e) => {
+                    if let Some(local_chs) = load_offline_chapters_fallback(&st, &source, &work_id)
+                    {
+                        resolved_dir_id = None;
+                        local_chs
+                    } else {
+                        return Err(e);
+                    }
+                }
+            }
         } else {
             resolved_dir_id = None;
             if let Some(arr) = detail.get("chapters").and_then(Value::as_array) {
@@ -1458,6 +1709,14 @@ async fn get_work_content(
     let detail = state
         .get_cached_work(&source, &work_id)
         .and_then(|w| w.get("_rawDetail").cloned())
+        .or_else(|| {
+            state
+                .store
+                .stored_work(source.clone(), work_id.clone())
+                .ok()
+                .flatten()
+                .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        })
         .unwrap_or_else(|| json!({}));
     let mut shared_thumbs = HashMap::new();
     let thumbnails: Vec<Value> = detail
@@ -1838,6 +2097,11 @@ async fn get_navigation(
                 .collect();
         }
     }
+    if chapters.is_empty() {
+        if let Some(local_chs) = load_offline_chapters_fallback(&state, &source, &work_id) {
+            chapters = local_chs;
+        }
+    }
     let idx = chapters.iter().position(|c| {
         c["id"].as_str() == Some(&chapter_id)
             || c["chapterId"].as_str() == Some(&chapter_id)
@@ -2132,7 +2396,12 @@ async fn get_album(
         )?;
         let items: Vec<Value> = extract_items(&raw)
             .into_iter()
-            .map(|post| present_post(&st, &source, post))
+            .map(|mut post| {
+                if post.get("downloadScope").is_none() || post["downloadScope"].is_null() {
+                    post["downloadScope"] = scope_val.clone();
+                }
+                present_post(&st, &source, post)
+            })
             .collect();
         let raw_cursor = raw
             .get("cursor")
@@ -2267,7 +2536,12 @@ async fn channel_posts(
         )?;
         let items: Vec<Value> = extract_items(&raw)
             .into_iter()
-            .map(|post| present_post(&st, &source, post))
+            .map(|mut post| {
+                if post.get("downloadScope").is_none() || post["downloadScope"].is_null() {
+                    post["downloadScope"] = json!({ "target": target });
+                }
+                present_post(&st, &source, post)
+            })
             .collect();
         let raw_cursor = raw
             .get("cursor")
@@ -2449,13 +2723,16 @@ fn load_or_reload_post_sync(
                 ) else {
                     break;
                 };
-                for item in extract_items(&raw) {
+                for mut item in extract_items(&raw) {
                     let id_match = item["id"]
                         .as_str()
                         .map(|s| s == work_id)
                         .or_else(|| item["id"].as_i64().map(|n| n.to_string() == work_id))
                         .unwrap_or(false);
                     if id_match {
+                        if item.get("downloadScope").is_none() || item["downloadScope"].is_null() {
+                            item["downloadScope"] = json!({ "target": tgt });
+                        }
                         return Ok(item);
                     }
                 }

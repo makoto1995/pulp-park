@@ -85,66 +85,63 @@ export function SubscriptionOnboarding({
   }, [sources]);
 
   return (
-    <section className="sub-onboarding" aria-label={t('订阅上手向导')}>
-      <div className="sub-onboarding-hero">
-        <h2>{t('从你喜欢的站点开始追更')}</h2>
-        <p className="muted">
-          {t('不用手填复杂参数——逛站点时随时点「订阅当前条件」，或直接同步已登录站点的关注列表。')}
-        </p>
-      </div>
+    <section className="sub-onboarding editorial-onboarding" aria-label={t('订阅')}>
+      <header className="editorial-onboarding-lead">
+        <h2>
+          <strong>{t('暂无订阅。')}</strong>{' '}
+          <span>{t('逛站点时随时点「订阅当前条件」，或从下方导入关注与新建规则。')}</span>
+        </h2>
+      </header>
 
-      <div className="sub-onboarding-grid">
-        <article className="sub-onboarding-card is-recommended">
-          <div className="sub-onboarding-card-head">
-            <span className="sub-onboarding-step">1</span>
-            <div>
-              <h3>{t('逛站点顺手一键订阅')}</h3>
-              <p className="muted">{t('进入站点挑好分类、筛选或搜好词，点顶部的「订阅当前条件」即可自动追更。')}</p>
-            </div>
-          </div>
-          {quickBrowseSources.length > 0 ? (
-            <div className="sub-onboarding-chips">
-              {quickBrowseSources.map((src) => {
-                const name = pluginText(src.manifest ?? {}, String(src.manifest?.name ?? src.source));
-                const href = '/source/' + encodeURIComponent(src.source);
-                return (
-                  <a
-                    key={src.source}
-                    className="sub-onboarding-site-chip"
-                    href={href}
-                    onClick={(event) => navigateClick(event, navigate, href)}
-                  >
-                    <SourceAvatar
-                      sourceKey={src.source}
-                      name={name}
-                      category={String(src.manifest?.category ?? '')}
-                      brandColor={typeof src.manifest?.color === 'string' ? src.manifest.color : undefined}
-                      size="sm"
-                    />
-                    <span>{name}</span>
-                  </a>
-                );
-              })}
-            </div>
-          ) : null}
-          <div className="sub-onboarding-card-foot">
+      {quickBrowseSources.length > 0 ? (
+        <div className="editorial-onboarding-row">
+          <div className="editorial-onboarding-row-head">
+            <h3>{t('从常用站点开始')}</h3>
             <a
-              className="primary-link"
+              className="editorial-inline-link"
               href="/discover"
               onClick={(event) => navigateClick(event, navigate, '/discover')}
             >
-              {t('去发现页浏览推荐')}
+              {t('发现')} →
             </a>
           </div>
-        </article>
+          <div className="sub-onboarding-chips">
+            {quickBrowseSources.map((src) => {
+              const name = pluginText(src.manifest ?? {}, String(src.manifest?.name ?? src.source));
+              const href = '/source/' + encodeURIComponent(src.source);
+              return (
+                <a
+                  key={src.source}
+                  className="sub-onboarding-site-chip"
+                  href={href}
+                  onClick={(event) => navigateClick(event, navigate, href)}
+                >
+                  <SourceAvatar
+                    sourceKey={src.source}
+                    name={name}
+                    category={String(src.manifest?.category ?? '')}
+                    brandColor={typeof src.manifest?.color === 'string' ? src.manifest.color : undefined}
+                    size="sm"
+                  />
+                  <span>{name}</span>
+                </a>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
 
-        <article className="sub-onboarding-card">
-          <div className="sub-onboarding-card-head">
-            <span className="sub-onboarding-step">2</span>
-            <div>
-              <h3>{t('导入原站关注与频道')}</h3>
-              <p className="muted">{t('先登录对应站点账号，即可直接从关注列表一键勾选导入画师或频道。')}</p>
-            </div>
+      {communitySources.length > 0 ? (
+        <div className="editorial-onboarding-row">
+          <div className="editorial-onboarding-row-head">
+            <h3>{t('同步原站关注')}</h3>
+            <a
+              className="editorial-inline-link"
+              href="/settings?section=accounts"
+              onClick={(event) => navigateClick(event, navigate, '/settings?section=accounts')}
+            >
+              {t('站点账号')} →
+            </a>
           </div>
           <ul className="sub-onboarding-community-list">
             {communitySources.map((src) => {
@@ -168,7 +165,7 @@ export function SubscriptionOnboarding({
                       href={loginHref}
                       onClick={(event) => navigateClick(event, navigate, loginHref)}
                     >
-                      {t('登录配置')}
+                      {t('登录')}
                     </a>
                     <button
                       type="button"
@@ -182,35 +179,25 @@ export function SubscriptionOnboarding({
               );
             })}
           </ul>
-        </article>
+        </div>
+      ) : null}
 
-        <article className="sub-onboarding-card">
-          <div className="sub-onboarding-card-head">
-            <span className="sub-onboarding-step">3</span>
-            <div>
-              <h3>{t('按条件可视化创建')}</h3>
-              <p className="muted">
-                {t('自由选择任意站点的栏目、关键词、分级、排序或番号，支持先预览匹配内容再保存。')}
-              </p>
-            </div>
-          </div>
-          <div className="sub-onboarding-card-foot">
+      <div className="editorial-onboarding-row">
+        <div className="editorial-onboarding-row-head">
+          <h3>{t('按条件新建规则')}</h3>
+          <div className="action-row" style={{ margin: 0 }}>
             <button
               type="button"
               className="secondary-link"
               onClick={() => onOpenBuilder()}
             >
-              {t('打开条件构建器')}
+              {t('添加订阅')}
             </button>
-            <a
-              className="chip"
-              href="/settings?section=network"
-              onClick={(event) => navigateClick(event, navigate, '/settings?section=network')}
-            >
-              {t('网络与代理设置')}
-            </a>
           </div>
-        </article>
+        </div>
+        <p className="muted" style={{ margin: 0 }}>
+          {t('支持按栏目、关键词、筛选条件或番号建立追更规则，保存前可预览结果。')}
+        </p>
       </div>
     </section>
   );

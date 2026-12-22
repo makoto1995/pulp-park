@@ -569,7 +569,7 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
     applySeedTheme(
       preferences.settings.seedColor as number | string | undefined,
       theme,
-      isConsuming ? '#080b10' : undefined,
+      isConsuming ? '#141413' : undefined,
     );
     let secondFrame = 0;
     const firstFrame = requestAnimationFrame(() => {

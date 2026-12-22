@@ -200,29 +200,29 @@ export function SearchBox({
         <button className="primary-link" type="submit">
           {t('搜索')}
         </button>
-        <SearchTools
-          requestSuggestions={false}
-          keyword={composing ? '' : value}
-          source={effectiveSource}
-          navigate={navigate}
-          search={(keyword, keywords) => {
-            recordHistory(keyword);
-            setFocused(false);
-            navigate(
-              '/search?q=' +
-                encodeURIComponent(keyword) +
-                '&scope=' +
-                encodeURIComponent(scope) +
-                '&source=' +
-                encodeURIComponent(source) +
-                '&filters=' +
-                encodeURIComponent(filters) +
-                (keywords ? '&keywords=' + encodeURIComponent(JSON.stringify(keywords)) : '') +
-                searchSelectionQuery(),
-            );
-          }}
-        />
       </form>
+      <SearchTools
+        requestSuggestions={false}
+        keyword={composing ? '' : value}
+        source={effectiveSource}
+        navigate={navigate}
+        search={(keyword, keywords) => {
+          recordHistory(keyword);
+          setFocused(false);
+          navigate(
+            '/search?q=' +
+              encodeURIComponent(keyword) +
+              '&scope=' +
+              encodeURIComponent(scope) +
+              '&source=' +
+              encodeURIComponent(source) +
+              '&filters=' +
+              encodeURIComponent(filters) +
+              (keywords ? '&keywords=' + encodeURIComponent(JSON.stringify(keywords)) : '') +
+              searchSelectionQuery(),
+          );
+        }}
+      />
       {historyError ? <p role="alert">{t('请求失败，请稍后重试。')}</p> : null}
 
       {showDropdown ? (

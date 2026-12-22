@@ -59,11 +59,11 @@
     }
 
     html .sidebar .brand-mark {
-      width: 32px;
-      height: 32px;
-      border-radius: 8px;
-      background: var(--control-accent);
-      box-shadow: 0 2px 8px var(--control-accent-shadow);
+      width: 30px;
+      height: 30px;
+      border-radius: 6px;
+      background: transparent;
+      box-shadow: none;
       overflow: hidden;
     }
 
@@ -121,28 +121,17 @@
 
     html .sidebar .nav-link.active {
       background: var(--control-soft);
-      color: var(--control-accent);
+      color: var(--color-text-1);
       font-weight: 600;
       box-shadow: none;
     }
 
     html .sidebar .nav-link.active::before {
-      content: '';
-      position: absolute;
-      inset-inline-start: 0;
-      top: 8px;
-      bottom: 8px;
-      width: 3px;
-      border-radius: 999px;
-      background: var(--control-accent);
-    }
-
-    html .app-shell[data-navigation-collapsed='true'] .sidebar .nav-link.active::before {
       display: none;
     }
 
     html .sidebar .nav-link.active svg {
-      color: var(--control-accent);
+      color: var(--color-text-1);
     }
 
     html .sidebar .sidebar-footer {
@@ -519,34 +508,45 @@
   }
 
   /* ============================================================================
-   * 3. Precision Controls, Buttons, Inputs, Switches & Segmented Tabs
+   * 3. Editorial Restraint Controls, Buttons, Inputs, Switches & Segmented Tabs
    * ============================================================================ */
   :is(.app-shell, .session-gate, dialog) :is(.chip, .button, .primary-link, .secondary-link) {
-    border-radius: 10px;
+    border-radius: 8px;
     font-size: 13px;
     font-weight: 500;
-    min-height: 36px;
-    padding: 6px 14px;
+    min-height: 30px;
+    padding: 5px 12px;
     gap: 6px;
     border: 1px solid var(--color-border-1);
     background: var(--color-fill-1);
-    color: var(--color-text-1);
-    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 100ms ease;
+    color: var(--control-text);
+    box-shadow: none;
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  }
+
+  :is(.app-shell, .session-gate, dialog) :is(.primary-link, .secondary-link) {
+    min-height: 34px;
+    padding: 7px 16px;
+    border-radius: 9px;
   }
 
   @media (max-width: 839px) {
-    :is(.app-shell, .session-gate, dialog) :is(.chip, .button, .primary-link, .secondary-link) {
+    :is(.app-shell, .session-gate, dialog) :is(.chip, .button) {
+      min-height: 36px;
+      padding: 6px 13px;
+    }
+    :is(.app-shell, .session-gate, dialog) :is(.primary-link, .secondary-link) {
       min-height: 40px;
-      padding: 8px 14px;
+      padding: 8px 16px;
     }
   }
 
   :is(.app-shell, .session-gate, dialog) .primary-link {
     background: var(--action);
-    border-color: color-mix(in srgb, var(--action) 84%, #000);
+    border-color: var(--action);
     color: var(--on-action);
-    font-weight: 600;
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 16%), 0 1px 2px var(--control-accent-shadow);
+    font-weight: 550;
+    box-shadow: none;
   }
 
   @media (hover: hover) and (pointer: fine) {
@@ -564,18 +564,18 @@
     box-shadow: none;
   }
 
-  /* Neutral Hairline Secondary Button (Vercel / Linear Craft — zero muddy tinted blobs) */
+  /* Oat Strong Secondary Button (Anthropic DESIGN.md button-secondary) */
   :is(.app-shell, .session-gate, dialog) .secondary-link {
     background: var(--btn-secondary-bg);
     border-color: var(--btn-secondary-border);
     color: var(--color-text-1);
-    box-shadow: var(--btn-secondary-shadow);
+    box-shadow: none;
   }
 
   @media (hover: hover) and (pointer: fine) {
     :is(.app-shell, .session-gate, dialog) .secondary-link:not(:disabled):hover {
       background: var(--btn-secondary-hover);
-      border-color: var(--color-border-3);
+      border-color: var(--color-border-2);
       color: var(--color-text-1);
     }
     :is(.app-shell, .session-gate, dialog) :is(.chip, .button):not(:disabled, .active, .danger-action):hover {
@@ -588,7 +588,7 @@
   :is(.app-shell, .session-gate, dialog) .chip.active,
   :is(.app-shell, .session-gate, dialog) :is(.chip, .button)[aria-pressed='true'] {
     background: var(--control-soft);
-    color: var(--control-accent);
+    color: var(--color-text-1);
     border-color: var(--control-soft-border);
     font-weight: 600;
   }
@@ -604,26 +604,26 @@
     :is(.app-shell, .session-gate, dialog) .danger-action:not(:disabled):hover {
       background: var(--danger);
       border-color: var(--danger);
-      color: #ffffff;
+      color: #faf9f5;
     }
   }
 
-  /* Precision Bordered Inputs, Selects & Textareas */
+  /* Precision Bordered Inputs, Selects & Textareas (Anthropic flat oat fields) */
   :is(.app-shell, .session-gate, dialog) :is(input, textarea, select):not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='hidden'], [type='color']) {
-    border-radius: 10px;
+    border-radius: 8px;
     background-color: var(--input-bg);
     border: 1px solid var(--input-border);
-    padding: 8px 12px;
-    min-height: 40px;
-    font-size: 14px;
+    padding: 6px 11px;
+    min-height: 36px;
+    font-size: 13.5px;
     color: var(--color-text-1);
-    box-shadow: 0 1px 1px rgb(15 23 42 / 3%);
-    transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+    box-shadow: none;
+    transition: background-color 140ms ease, border-color 140ms ease;
   }
 
   @media (max-width: 839px) {
     :is(.app-shell, .session-gate, dialog) :is(input, textarea, select):not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='hidden'], [type='color']) {
-      min-height: 44px;
+      min-height: 42px;
       font-size: 15px;
     }
   }
@@ -636,9 +636,9 @@
   }
 
   :is(.app-shell, .session-gate, dialog) :is(input, textarea, select):not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='hidden'], [type='color']):focus {
-    background-color: var(--color-bg-2);
-    border-color: var(--control-accent);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--control-accent) 16%, transparent);
+    background-color: var(--color-bg-1);
+    border-color: var(--color-text-1);
+    box-shadow: none;
     outline: none;
   }
 
@@ -650,39 +650,40 @@
 
   :is(.app-shell, .session-gate, dialog) :is(input, textarea)::placeholder {
     color: var(--color-text-3);
-    opacity: 0.85;
+    opacity: 0.9;
   }
 
-  /* Precision Apple / Linear Toggle Switch */
+  /* Restrained Ink Toggle Switch */
   :is(.app-shell, .session-gate, dialog) input[role='switch'] {
-    width: 44px;
-    height: 26px;
-    min-width: 44px;
-    min-height: 26px;
+    width: 42px;
+    height: 24px;
+    min-width: 42px;
+    min-height: 24px;
     border-radius: 999px;
     border: 1px solid var(--color-border-2);
-    background: var(--color-fill-3);
-    box-shadow: inset 0 1px 2px rgb(15 23 42 / 8%);
-    transition: background-color 180ms ease, border-color 180ms ease;
+    background: var(--color-fill-2);
+    box-shadow: none;
+    transition: background-color 160ms ease, border-color 160ms ease;
   }
 
   :is(.app-shell, .session-gate, dialog) input[role='switch']::after {
     top: 2px;
     left: 2px;
-    width: 20px;
-    height: 20px;
-    background: #ffffff;
-    box-shadow: 0 1px 3px rgb(15 23 42 / 24%);
-    transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+    width: 18px;
+    height: 18px;
+    background: var(--color-bg-1);
+    box-shadow: 0 1px 2px rgb(20 20 19 / 20%);
+    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   :is(.app-shell, .session-gate, dialog) input[role='switch']:checked {
-    border-color: var(--control-accent);
-    background: var(--control-accent);
-    box-shadow: inset 0 1px 2px rgb(0 0 0 / 10%);
+    border-color: var(--action);
+    background: var(--action);
+    box-shadow: none;
   }
 
   :is(.app-shell, .session-gate, dialog) input[role='switch']:checked::after {
+    background: var(--on-action);
     transform: translateX(18px);
   }
 
@@ -698,21 +699,30 @@
   .segmented-tabs {
     padding: 3px;
     gap: 2px;
-    border-radius: 10px;
-    background: var(--color-fill-2);
+    border-radius: 9px;
+    background: var(--color-fill-1);
     border: 1px solid var(--color-border-1);
   }
 
   .segmented-tab {
-    border-radius: 7px;
+    border-radius: 6px;
+    min-height: 28px;
+    padding: 4px 12px;
+    font-size: 13px;
   }
 
   .segmented-tab.active,
   .segmented-tab[aria-current='page'] {
-    background: var(--color-bg-2);
+    background: var(--color-bg-1);
     color: var(--color-text-1);
     border-color: var(--color-border-1);
-    box-shadow: 0 1px 3px rgb(15 23 42 / 8%);
+    box-shadow: none;
+  }
+
+  :root[data-theme='dark'] .segmented-tab.active,
+  :root[data-theme='dark'] .segmented-tab[aria-current='page'] {
+    background: var(--color-fill-3);
+    border-color: var(--color-border-2);
   }
 
   /* ============================================================================
@@ -962,12 +972,12 @@
     box-shadow: none;
   }
 
-  /* Compact Horizontal Continue Reading Cards (intentional task card: cover + progress) */
+  /* Frameless Continue Reading Item (warm oat surface, zero shadow, 8px radius) */
   .continue-mini-card {
-    flex: 0 0 264px;
-    min-height: 76px;
+    flex: 0 0 256px;
+    min-height: 72px;
     padding: 8px 10px;
-    border-radius: 12px;
+    border-radius: 8px;
     background: var(--color-fill-1);
     border: 1px solid var(--color-border-1);
     box-shadow: none;
@@ -1319,11 +1329,11 @@
 
   @media (hover: hover) and (pointer: fine) {
     .browse-cover-card:hover .browse-cover-frame {
-      transform: translateY(-2px);
-      box-shadow: inset 0 0 0 0.5px var(--cover-inner-border), 0 10px 24px rgb(29 33 41 / 14%);
+      transform: translateY(-1px);
+      box-shadow: inset 0 0 0 1px var(--color-border-2);
     }
     :root[data-theme='dark'] .browse-cover-card:hover .browse-cover-frame {
-      box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 16%), 0 10px 26px rgb(0 0 0 / 42%);
+      box-shadow: inset 0 0 0 1px var(--color-border-2);
     }
   }
 
@@ -1383,31 +1393,326 @@
   }
 
   /* ============================================================================
-   * 7. Gallery Work Detail Page
+   * 7. Gallery Work Detail Page (Clear L1 Hero / L2 Core Content / L3 Drawers)
    * ============================================================================ */
+  .work-detail-shell {
+    width: 100%;
+    max-width: 1040px;
+    margin-inline: auto;
+  }
+
+  .work-detail-shell > .back-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 14px;
+    color: var(--color-text-2);
+    font-size: 13px;
+    font-weight: 500;
+    text-decoration: none;
+  }
+
   .detail-layout {
-    gap: 24px 28px;
+    gap: 24px 32px;
+    max-width: none;
+  }
+
+  .detail-body,
+  .chapter-downloads,
+  .voice-files-section,
+  .work-details-section {
+    max-width: none;
+  }
+
+  .detail-voice > .detail-cover {
+    aspect-ratio: 4 / 3;
+  }
+
+  .detail-video > .detail-cover .cover-image img,
+  .detail-voice > .detail-cover .cover-image img {
+    object-fit: cover;
   }
 
   @media (min-width: 840px) {
     .detail-layout {
-      grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+      grid-template-columns: minmax(220px, 260px) minmax(0, 1fr);
+    }
+    .detail-layout.detail-video {
+      grid-template-columns: minmax(320px, 390px) minmax(0, 1fr);
+    }
+    .detail-layout.detail-voice {
+      grid-template-columns: minmax(260px, 320px) minmax(0, 1fr);
     }
     .detail-layout > .detail-cover {
       position: sticky;
       top: 72px;
+      width: 100%;
       border-radius: 12px;
-      box-shadow: inset 0 0 0 0.5px var(--cover-inner-border), 0 10px 28px rgb(29 33 41 / 12%);
+      border: 1px solid var(--color-border-1);
+      box-shadow: none;
     }
     :root[data-theme='dark'] .detail-layout > .detail-cover {
-      box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 12%), 0 12px 32px rgb(0 0 0 / 42%);
+      border-color: var(--color-border-2);
+      box-shadow: none;
     }
     .detail-layout h1 {
-      font-size: 24px;
+      font-size: 26px;
       font-weight: 650;
-      line-height: 1.35;
-      letter-spacing: -0.015em;
+      line-height: 1.32;
+      letter-spacing: -0.025em;
+      max-width: none;
     }
+  }
+
+  /* Mobile: give landscape video & voice covers full-width hero stage instead of tiny 136px float */
+  @media (max-width: 839px) {
+    .detail-layout.detail-video,
+    .detail-layout.detail-voice {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 16px;
+    }
+
+    .detail-layout.detail-video > .detail-cover,
+    .detail-layout.detail-voice > .detail-cover {
+      float: none;
+      width: 100%;
+      max-width: 100%;
+      margin: 0;
+      border-radius: 12px;
+      border: 1px solid var(--color-border-1);
+    }
+  }
+
+  .detail-layout .action-row {
+    margin-block: 16px 14px;
+  }
+
+  .detail-layout .action-row .collection-editor {
+    margin-block: 0;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .work-overview .work-facts,
+  .work-facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px 36px;
+    margin: 14px 0 0;
+    padding-top: 14px;
+    padding-bottom: 4px;
+    border-top: 1px solid var(--color-border-1);
+    border-bottom: 0;
+  }
+
+  .work-facts > div {
+    min-width: 0;
+  }
+
+  .work-facts dt {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--color-text-3);
+    margin-bottom: 3px;
+  }
+
+  .work-facts dd {
+    margin: 0;
+    font-size: 14.5px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-text-1);
+  }
+
+  /* L2a: Overview Body (Serif Synopsis + Authors + Tags) directly on warm ivory paper */
+  .detail-body {
+    margin-top: 36px;
+    padding-top: 28px;
+    border-top: 1px solid var(--color-border-2);
+    display: grid;
+    gap: 20px;
+  }
+
+  .detail-summary-block {
+    display: grid;
+    gap: 10px;
+  }
+
+  .detail-section-eyebrow {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 650;
+    letter-spacing: -0.015em;
+    color: var(--color-text-1);
+  }
+
+  .detail-summary-block .lead {
+    max-width: none;
+    margin: 0;
+    font-family: var(--font-serif);
+    font-size: 15.5px;
+    line-height: 1.85;
+    color: var(--color-text-1);
+  }
+
+  .translate-text-box {
+    margin: 2px 0 0;
+  }
+
+  .work-authors-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
+
+  .work-authors-row .detail-tag-namespace {
+    min-width: 48px;
+  }
+
+  .work-authors-row .tag-row {
+    margin: 0;
+    flex: 1;
+  }
+
+  .detail-flat-tags {
+    margin: 0;
+  }
+
+  /* L2b: Chapters / Episodes primary section (bold 20px heading, generous spacing, zero boxes) */
+  .detail-chapters-section {
+    margin-top: 44px;
+  }
+
+  .chapter-downloads .section-header {
+    padding-bottom: 12px;
+    margin-bottom: 0;
+    border-bottom: 1px solid var(--color-border-2);
+    align-items: center;
+  }
+
+  .chapter-downloads .section-header h2 {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 650;
+    letter-spacing: -0.025em;
+    color: var(--color-text-1);
+  }
+
+  .chapter-downloads .section-header .action-row {
+    margin: 0;
+  }
+
+  .chapter-downloads .chapter-list {
+    border-top: 0 !important;
+  }
+
+  .chapter-list a {
+    padding: 14px 4px;
+    min-height: 52px;
+    border-radius: 6px;
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--color-text-1);
+    transition: background-color 140ms ease;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .chapter-list a:hover {
+      background: var(--color-fill-1);
+    }
+  }
+
+  .chapter-list .chapter-state {
+    white-space: nowrap;
+    flex-shrink: 0;
+    font-size: 12.5px;
+    font-weight: 400;
+    color: var(--color-text-3);
+  }
+
+  /* L3: Appendix & collapsible sections — pure typographic hairline list on paper (ZERO boxes/cards) */
+  .work-details-section {
+    margin-top: 48px;
+    display: grid;
+    gap: 0;
+  }
+
+  .work-details-section > .work-preview-section,
+  .work-details-section > .work-thumbnail-section {
+    margin-bottom: 32px;
+  }
+
+  .work-details-section h2 {
+    margin: 0 0 14px;
+    font-size: 20px;
+    font-weight: 650;
+    letter-spacing: -0.025em;
+    color: var(--color-text-1);
+  }
+
+  html .app-shell .work-detail-shell details.detail-secondary {
+    margin-block: 0;
+    padding: 0;
+    border: 0;
+    border-bottom: 1px solid var(--color-border-1);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  html .app-shell .work-detail-shell .work-details-section > details.detail-secondary:first-of-type {
+    border-top: 1px solid var(--color-border-1);
+  }
+
+  html .app-shell .work-detail-shell details.detail-more-drawer {
+    margin-top: 0;
+  }
+
+  html .app-shell .work-detail-shell .work-details-section:not(:has(details.detail-secondary)) + details.detail-more-drawer {
+    margin-top: 40px;
+    border-top: 1px solid var(--color-border-1);
+  }
+
+  html .app-shell .work-detail-shell details.detail-secondary > summary {
+    padding: 15px 2px;
+    font-size: 14.5px;
+    font-weight: 500;
+    color: var(--color-text-2);
+    transition: color 140ms ease;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    html .app-shell .work-detail-shell details.detail-secondary > summary:hover {
+      color: var(--color-text-1);
+    }
+  }
+
+  html .app-shell .work-detail-shell details.detail-secondary[open] {
+    padding-bottom: 20px;
+  }
+
+  html .app-shell .work-detail-shell details.detail-secondary[open] > summary {
+    margin-bottom: 12px;
+    border-bottom: 0;
+    color: var(--color-text-1);
+  }
+
+  .tag-pack-reminder {
+    margin-bottom: 14px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--color-border-1);
+  }
+
+  .tag-pack-reminder > p {
+    margin: 0 0 10px;
+    font-size: 13px;
+    color: var(--color-text-2);
+  }
+
+  .tag-pack-reminder .action-row {
+    margin: 0;
   }
 
   .work-identity-strip {
@@ -1466,7 +1771,7 @@
   }
 
   .detail-tag-namespace {
-    min-width: 76px;
+    min-width: 72px;
     font-size: 12px;
     font-weight: 600;
     color: var(--color-text-3);
@@ -1478,7 +1783,7 @@
   }
 
   /* ============================================================================
-   * 8. Settings Center (RowGroup Surfaces & Tinted Section Icons)
+   * 8. Settings Center (Editorial Frameless Sidebar & Pure Hairline Panels)
    * ============================================================================ */
   .settings-layout {
     gap: 24px;
@@ -1486,23 +1791,28 @@
 
   @media (min-width: 840px) {
     .settings-layout {
-      grid-template-columns: 268px minmax(0, 1fr);
+      grid-template-columns: 224px minmax(0, 1fr);
       align-items: start;
-      gap: 28px;
+      gap: 36px;
     }
 
     .settings-layout > .settings-index {
       position: sticky;
-      top: 68px;
-      max-height: calc(100dvh - 88px);
+      top: 64px;
+      max-height: calc(100dvh - 80px);
       overflow-y: auto;
       scrollbar-width: thin;
-      padding-inline-end: 4px;
+      padding-inline-end: 6px;
     }
 
     .settings-section-content {
       width: 100%;
+      max-width: 820px;
       min-width: 0;
+    }
+
+    .settings-section-content:has(.settings-panel-sites) {
+      max-width: none;
     }
 
     .work-grid:not(.list-view) {
@@ -1515,7 +1825,7 @@
   }
 
   .settings-index-group h2 {
-    margin: 0 0 6px 8px;
+    margin: 0 0 4px 8px;
     font-size: 11px;
     font-weight: 600;
     letter-spacing: 0.05em;
@@ -1524,7 +1834,7 @@
 
   .settings-index-card {
     display: grid;
-    gap: 2px;
+    gap: 1px;
     background: transparent;
     border: 0;
     border-radius: 0;
@@ -1535,12 +1845,12 @@
   .settings-index-link {
     display: flex;
     align-items: center;
-    gap: 11px;
-    min-height: 46px;
-    padding: 8px 10px;
+    gap: 10px;
+    min-height: 36px;
+    padding: 6px 10px;
     border: 0;
     border-radius: 8px;
-    color: var(--color-text-1);
+    color: var(--color-text-2);
     text-decoration: none;
     transition: background-color 140ms ease, color 140ms ease;
   }
@@ -1552,25 +1862,34 @@
   @media (hover: hover) and (pointer: fine) {
     .settings-index-link:hover {
       background: var(--color-fill-1);
+      color: var(--color-text-1);
     }
   }
 
   .settings-index-link.active {
     background: var(--control-soft);
-    color: var(--control-accent);
+    color: var(--color-text-1);
+    font-weight: 600;
     box-shadow: none;
     border-color: transparent;
   }
 
   .settings-nav-icon {
-    width: 28px;
-    height: 28px;
-    border-radius: 7px;
+    width: 18px;
+    height: 18px;
+    border-radius: 0;
     display: inline-grid;
     place-items: center;
     flex-shrink: 0;
-    background: color-mix(in srgb, var(--control-accent) 10%, var(--color-fill-1));
-    color: var(--control-accent);
+    background: transparent;
+    border: 0;
+    color: var(--color-text-3);
+  }
+
+  .settings-index-link.active .settings-nav-icon {
+    background: transparent;
+    border: 0;
+    color: var(--color-text-1);
   }
 
   .settings-index-copy {
@@ -1582,8 +1901,12 @@
 
   .settings-index-copy strong {
     font-size: 13.5px;
-    font-weight: 550;
+    font-weight: 500;
     line-height: 1.3;
+  }
+
+  .settings-index-link.active .settings-index-copy strong {
+    font-weight: 600;
   }
 
   .settings-index-copy small {
@@ -1600,12 +1923,42 @@
   }
 
   .settings-incognito {
-    padding: 12px 14px;
-    border-radius: 10px;
-    background: var(--color-fill-1);
-    border: 1px solid var(--color-border-1);
+    padding: 10px 4px;
+    border-radius: 0;
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid var(--color-border-1);
     box-shadow: none;
-    margin-bottom: 10px;
+    margin-bottom: 8px;
+  }
+
+  /* Desktop settings rail: clean single-line navigation without scrollbars or chrome clutter */
+  @media (min-width: 840px) {
+    .settings-index > h2 {
+      margin: 0 0 10px 8px;
+      font-size: 18px;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+    }
+
+    .settings-index-group {
+      margin-block: 10px;
+    }
+
+    .settings-index-copy small,
+    .settings-index-chevron {
+      display: none;
+    }
+
+    .settings-incognito {
+      padding: 6px 10px 10px;
+      margin: 0 0 8px;
+      min-height: 36px;
+    }
+
+    .settings-incognito small {
+      display: none;
+    }
   }
 
   .settings-back {
@@ -1639,14 +1992,24 @@
       padding: 10px 4px;
       border-radius: 0;
       border-bottom: 1px solid var(--color-border-1);
+      color: var(--color-text-1);
     }
 
     .settings-index-link + .settings-index-link {
       border-top: 0;
     }
 
+    .settings-nav-icon {
+      width: 24px;
+      height: 24px;
+    }
+
     .settings-incognito {
-      padding: 12px 14px;
+      padding: 12px 4px;
+      background: transparent;
+      border: 0;
+      border-bottom: 1px solid var(--color-border-1);
+      border-radius: 0;
     }
   }
 
@@ -2198,7 +2561,25 @@
     max-width: 68ch;
   }
 
-  /* Strict Left-Aligned Form Rows in Legacy / Global Settings Panels (zero accidental centering) */
+  /* Strict Left-Aligned Form Rows in Settings Panels (zero stray borders on inline/grid labels) */
+  html .app-shell .settings-panel fieldset {
+    border: 0;
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+    background: transparent;
+  }
+
+  html .app-shell .settings-panel fieldset > legend {
+    display: block;
+    width: 100%;
+    padding: 0;
+    margin: 0 0 10px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--color-text-1);
+  }
+
   html .app-shell .settings-panel label:not(.config-field-label):not(.source-enable-switch) {
     display: flex;
     flex-direction: row;
@@ -2218,6 +2599,53 @@
     border-bottom: 0;
   }
 
+  /* Inline checkboxes, stacked inputs, and multi-column/flex rows never draw stray row dividers */
+  html .app-shell .settings-panel :is(
+    .settings-inline-check,
+    .settings-stacked-field,
+    .block-preset-field,
+    .action-row label,
+    .form-row label,
+    .block-preset-controls label,
+    .backup-options label,
+    .backup-field-grid label,
+    .backup-import-row label,
+    .order-pref-row label,
+    .checkbox-grid label
+  ) {
+    border-bottom: 0 !important;
+    min-height: 32px;
+    padding-block: 4px;
+  }
+
+  html .app-shell .settings-panel .settings-inline-check {
+    justify-content: flex-start;
+    gap: 8px;
+    font-size: 13.5px;
+    font-weight: 450;
+    cursor: pointer;
+  }
+
+  html .app-shell .settings-panel .settings-stacked-field,
+  html .app-shell .settings-panel .block-preset-field {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--color-text-2);
+  }
+
+  html .app-shell .settings-panel .settings-stacked-field > input,
+  html .app-shell .settings-panel .settings-stacked-field > select,
+  html .app-shell .settings-panel .block-preset-field > textarea {
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+  }
+
   html .app-shell .settings-panel > :is(button, .primary-link, .secondary-link) {
     justify-self: start;
   }
@@ -2233,14 +2661,15 @@
   html .app-shell .settings-panel label:not(.config-field-label):has(textarea) textarea {
     width: 100%;
     max-width: none;
-    min-height: 108px;
+    min-height: 104px;
     padding: 10px 12px;
     font-family: var(--font-mono);
     font-size: 13px;
-    line-height: 1.5;
+    line-height: 1.6;
+    scrollbar-width: thin;
   }
 
-  html .app-shell .settings-panel label:not(.config-field-label) > :is(select, input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'])) {
+  html .app-shell .settings-panel label:not(.config-field-label):not(.settings-stacked-field) > :is(select, input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'])) {
     width: min(100%, 280px);
     min-width: 160px;
     flex-shrink: 0;
@@ -2258,22 +2687,22 @@
     flex-wrap: nowrap;
   }
 
-  /* Modern Accordion / Details Styling (Modern Web Guidance smooth disclosure + crisp chevron) */
+  /* Modern Accordion / Details Styling (pure paper hairline rows — ZERO card boxes) */
   html .app-shell details > summary {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
     min-height: 44px;
-    padding: 10px 14px;
-    border-radius: 10px;
+    padding: 10px 2px;
+    border-radius: 0;
     background: transparent;
     color: var(--color-text-1);
     font-size: 14px;
     font-weight: 600;
     list-style: none;
     cursor: pointer;
-    transition: background-color 140ms ease;
+    transition: color 140ms ease, background-color 140ms ease;
   }
 
   html .app-shell details > summary::after {
@@ -2314,31 +2743,167 @@
     }
   }
 
+  /* Frameless hairline disclosures inside all settings panels (no card-inside-card boxes) */
   html .app-shell .settings-panel details:not(.config-disclosure) {
-    border: 1px solid var(--color-border-1);
-    border-radius: 12px;
-    background: var(--color-fill-1);
+    border: 0;
+    border-top: 1px solid var(--color-border-1);
+    border-bottom: 1px solid var(--color-border-1);
+    border-radius: 0;
+    background: transparent;
     padding: 0;
-    overflow: hidden;
+    margin-block: 0;
+    overflow: visible;
+  }
+
+  /* Consecutive disclosure lists share single 1px hairlines (no doubled rules) */
+  html .app-shell .settings-panel details:not(.config-disclosure) + details:not(.config-disclosure) {
+    border-top: 0;
+    margin-block-start: 0;
+  }
+
+  html .app-shell .settings-panel .backup-groups {
+    display: grid;
+    gap: 0;
+    margin-block: 20px 8px;
+  }
+
+  html .app-shell .settings-panel .block-preset-list {
+    display: grid;
+    gap: 0;
+    margin-block: 4px 8px;
+  }
+
+  html .app-shell .settings-panel .reading-settings {
+    gap: 0;
   }
 
   html .app-shell .settings-panel details:not(.config-disclosure) > summary {
-    padding: 12px 14px;
+    padding: 13px 2px;
     border-radius: 0;
+    font-size: 14.5px;
+    font-weight: 550;
+    color: var(--color-text-1);
   }
 
   @media (hover: hover) and (pointer: fine) {
     html .app-shell .settings-panel details:not(.config-disclosure) > summary:hover {
-      background: var(--color-fill-2);
+      background: transparent;
+      color: var(--control-accent);
     }
   }
 
   html .app-shell .settings-panel details:not(.config-disclosure) > :not(summary) {
-    padding-inline: 14px;
+    padding-inline: 0;
   }
 
   html .app-shell .settings-panel details:not(.config-disclosure)[open] {
-    padding-bottom: 14px;
+    padding-bottom: 18px;
+  }
+
+  /* Nested disclosures (e.g. preset aliases) stay recessed and frameless */
+  html .app-shell .settings-panel details details {
+    border-top: 1px solid var(--color-border-1);
+    border-bottom: 1px solid var(--color-border-1);
+  }
+
+  html .app-shell .settings-panel details details > summary {
+    padding: 10px 2px;
+    min-height: 40px;
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--color-text-2);
+  }
+
+  .settings-disclosure-body {
+    display: grid;
+    gap: 24px;
+    padding-top: 8px;
+  }
+
+  .order-pref-toolbar {
+    margin-bottom: 8px;
+  }
+
+  .order-pref-list {
+    display: grid;
+    gap: 0;
+    border-top: 1px solid var(--color-border-1);
+  }
+
+  .order-pref-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 2px;
+    border-bottom: 1px solid var(--color-border-1);
+  }
+
+  .order-pref-label {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 8px;
+    font-size: 14px;
+    color: var(--color-text-1);
+    min-width: 0;
+  }
+
+  .order-pref-btns {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .checkbox-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+    gap: 4px 16px;
+  }
+
+  .backup-field-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 14px 18px;
+    max-width: 560px;
+  }
+
+  .backup-import-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px 16px;
+    margin-top: 6px;
+  }
+
+  .backup-import-row > .settings-stacked-field {
+    flex: 1 1 260px;
+    max-width: 380px;
+  }
+
+  .storage-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px 36px;
+    margin: 14px 0 0;
+    padding-top: 14px;
+    padding-bottom: 4px;
+    border-top: 1px solid var(--color-border-1);
+    border-bottom: 0;
+  }
+
+  .storage-stats dt {
+    font-size: 12px;
+    color: var(--color-text-3);
+    margin-bottom: 3px;
+  }
+
+  .storage-stats dd {
+    margin: 0;
+    font-size: 14.5px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-text-1);
   }
 
   html .app-shell .settings-panel .action-row,
@@ -2350,13 +2915,36 @@
   html .app-shell .settings-panel .form-row {
     margin: 4px 0 0;
     gap: 12px;
-    align-items: center;
+    align-items: flex-end;
   }
 
   html .app-shell .settings-panel .form-row > label {
     flex: 1 1 220px;
     border-bottom: 0;
     padding-block: 2px;
+  }
+
+  html .app-shell .settings-panel .block-rule-editor .form-row {
+    display: grid;
+    grid-template-columns: minmax(220px, 272px) minmax(200px, 1fr) auto;
+    align-items: end;
+    gap: 12px;
+  }
+
+  html .app-shell .settings-panel .block-rule-editor .form-row > label {
+    padding-block: 0;
+  }
+
+  html .app-shell .settings-panel .block-rule-editor .form-row > button {
+    height: 40px;
+    align-self: end;
+    white-space: nowrap;
+  }
+
+  @media (max-width: 639px) {
+    html .app-shell .settings-panel .block-rule-editor .form-row {
+      grid-template-columns: 1fr;
+    }
   }
 
   /* Dedicated Precision Site Configuration Cards */
@@ -2921,14 +3509,23 @@
       background: transparent;
     }
 
-    /* Work detail chapter list: clean multi-column hairline grid */
-    html .app-shell :is(.detail-body, .chapter-downloads) .chapter-list {
+    /* Work detail chapter list: single full-width rows when <= 3 or voice dirs; multi-col grid only when >= 4 chapters */
+    html .app-shell :is(.detail-body, .chapter-downloads) .chapter-list.chapter-list-single {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+      grid-template-columns: 1fr;
+      gap: 0;
+      background: transparent;
+      border: 0;
+      border-radius: 0;
+      overflow: visible;
+    }
+
+    html .app-shell :is(.detail-body, .chapter-downloads) .chapter-list.chapter-list-multi {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 0 24px;
       background: transparent;
       border: 0;
-      border-top: 1px solid var(--color-border-1);
       border-radius: 0;
       overflow: visible;
     }
@@ -2938,6 +3535,7 @@
       border-bottom: 1px solid var(--color-border-1);
       border-radius: 0;
       background: transparent;
+      padding: 4px 0;
     }
 
     /* Settings panel multi-column density for large preference groups */
@@ -3341,11 +3939,13 @@
   }
 
   .app-update-panel {
-    margin: 14px 0 16px;
-    padding: 12px 14px;
-    border-radius: 12px;
-    border: 1px solid var(--color-border-1);
-    background: var(--color-fill-1);
+    margin: 10px 0 12px;
+    padding: 14px 2px;
+    border-radius: 0;
+    border: 0;
+    border-top: 1px solid var(--color-border-1);
+    border-bottom: 1px solid var(--color-border-1);
+    background: transparent;
     display: grid;
     gap: 10px;
   }
@@ -3393,5 +3993,233 @@
     font-size: 12.5px;
     color: var(--color-text-3);
     word-break: break-all;
+  }
+
+  /* ==================== Dedicated Site Login Drawer & Account Summary Row ==================== */
+  html .app-shell .settings-panel.source-account-summary-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px 14px;
+    padding: 14px 0;
+    margin: 0 0 8px;
+    border: 0;
+    border-top: 1px solid var(--color-border-1);
+    border-bottom: 1px solid var(--color-border-1);
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .source-account-summary-copy {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px 12px;
+    min-width: 0;
+  }
+
+  .source-account-summary-copy h2 {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--color-text-1);
+  }
+
+  .account-sheet-body {
+    display: grid;
+    gap: 16px;
+    padding-bottom: 6px;
+  }
+
+  .account-sheet-status-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px 12px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--color-border-1);
+  }
+
+  .account-sheet-site {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .account-sheet-site-copy {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .account-sheet-site-copy strong {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--color-text-1);
+    line-height: 1.3;
+  }
+
+  .account-sheet-site-copy small {
+    font-size: 12px;
+    color: var(--color-text-3);
+  }
+
+  .account-sheet-note {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--color-text-2);
+  }
+
+  .account-sheet-disabled {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px 14px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--color-border-1);
+  }
+
+  .account-sheet-disabled p {
+    margin: 0;
+    font-size: 13px;
+    color: var(--color-text-2);
+    flex: 1 1 200px;
+  }
+
+  .account-sheet-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 10px;
+  }
+
+  .account-sheet-actions .source-login-controls {
+    display: contents;
+  }
+
+  .account-sheet-actions .source-login-controls.is-session-active {
+    display: block;
+    flex: 1 0 100%;
+    padding-top: 8px;
+  }
+
+  html .app-shell .account-sheet-body .account-sheet-manual {
+    border: 0;
+    border-top: 1px solid var(--color-border-1);
+    border-bottom: 0;
+    border-radius: 0;
+    background: transparent;
+    padding: 12px 0 0;
+    margin: 0;
+  }
+
+  .account-sheet-manual > summary {
+    list-style: none;
+    cursor: pointer;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--color-text-1);
+    padding: 2px 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .account-sheet-manual[open] > summary {
+    padding-bottom: 8px;
+  }
+
+  .account-sheet-manual > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .account-sheet-manual > summary::after {
+    content: '';
+    width: 7px;
+    height: 7px;
+    border-right: 1.5px solid var(--color-text-3);
+    border-bottom: 1.5px solid var(--color-text-3);
+    transform: rotate(45deg);
+    transition: transform 160ms ease;
+    margin-inline-end: 4px;
+  }
+
+  .account-sheet-manual[open] > summary::after {
+    transform: rotate(-135deg);
+  }
+
+  .account-sheet-form {
+    display: grid;
+    gap: 12px;
+    margin-top: 8px;
+  }
+
+  .account-sheet-form label {
+    display: grid;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--color-text-2);
+  }
+
+  .account-sheet-form input,
+  .account-sheet-form textarea {
+    width: 100%;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--color-border-2);
+    background: var(--color-bg-2);
+    color: var(--color-text-1);
+    font-size: 13.5px;
+    font-family: inherit;
+  }
+
+  .account-sheet-form textarea {
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    resize: vertical;
+  }
+
+  .account-sheet-footer {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+    padding-top: 12px;
+    border-top: 1px solid var(--color-border-1);
+  }
+
+  .account-sheet-footer-link {
+    font-size: 13px;
+    color: var(--color-text-2);
+    text-decoration: none;
+  }
+
+  .account-sheet-footer-link:hover {
+    color: var(--color-text-1);
+    text-decoration: underline;
+  }
+
+  html .app-shell .source-quick-login-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  /* Ensure comic reader toolbar summary stays legible on the dark comic canvas */
+  html .app-shell :is(.comic-reader, .offline-image-reader) .reader-tools > summary {
+    color: #f3f1ea;
+    background: rgb(255 255 255 / 7%);
+    border: 1px solid rgb(255 255 255 / 16%);
+  }
+
+  html .app-shell :is(.comic-reader, .offline-image-reader) .reader-tools > summary:hover {
+    background: rgb(255 255 255 / 12%);
   }
 }

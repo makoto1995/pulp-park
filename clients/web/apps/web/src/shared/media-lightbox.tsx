@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { mediaUrl, type MediaTokenRequest } from '../api.js';
+import { showToast } from '@hentai-park/design-system';
+import { api, directImageUrl, mediaUrl, type MediaTokenRequest } from '../api.js';
 import { CoverImage } from '../cover-image.js';
 import { t } from '../i18n.js';
 import { loadHls } from '../load-hls.js';
 import { useMediaGrant } from '../media-grant.js';
+import { MediaSurface } from '../media-surface.js';
 import { useBackDismissable } from '../native.js';
 
 export type LightboxMediaItem = {
@@ -46,7 +48,7 @@ function LightboxVideo({ authorization, format }: { authorization: MediaTokenReq
   }, [grant.token, format]);
 
   return (
-    <div>
+    <div className="media-lightbox-video-wrap">
       {error || grant.error ? (
         <div className="action-row" role="alert">
           <span>{error || grant.error}</span>
@@ -55,14 +57,17 @@ function LightboxVideo({ authorization, format }: { authorization: MediaTokenReq
           </button>
         </div>
       ) : null}
-      <video ref={videoRef} controls autoPlay playsInline preload="metadata" aria-label={t('视频播放器')} />
+      <MediaSurface globalShortcuts={false}>
+        <video ref={videoRef} autoPlay playsInline preload="metadata" aria-label={t('视频播放器')} />
+      </MediaSurface>
     </div>
   );
 }
 
 /**
  * Fullscreen unified media lightbox supporting mixed images & videos in one continuous stream,
- * with pinch/Ctrl+wheel/double-tap zoom, pan, swipe prev/next, and mobile back-gesture dismissal.
+ * with pinch/Ctrl+wheel/double-tap zoom, pan, swipe prev/next, desktop floating nav arrows,
+ * direct save/download, and mobile back-gesture dismissal.
  */
 export function MediaLightboxModal({
   open,
@@ -82,6 +87,7 @@ export function MediaLightboxModal({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [saving, setSaving] = useState(false);
   const dragRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
   const pinchRef = useRef<{ dist: number; zoom: number } | null>(null);
   const swipeRef = useRef<{ x: number; y: number } | null>(null);
@@ -121,7 +127,59 @@ export function MediaLightboxModal({
   );
 
   if (!open || !items.length) return null;
-  const current = items[Math.max(0, Math.min(items.length - 1, index))]!;
+  const clamped = Math.max(0, Math.min(items.length - 1, index));
+  const current = items[clamped]!;
+
+  const saveCurrent = async () => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      let href = '';
+      if ('url' in current) {
+        href = current.url;
+      } else {
+        const direct = current.type === 'image' ? directImageUrl(current.authorization) : undefined;
+        if (direct) {
+          href = direct;
+        } else {
+          const issued = await api.mediaToken(current.authorization);
+          href = mediaUrl(issued.token);
+        }
+      }
+      const res = await fetch(href, { credentials: 'include' });
+      if (!res.ok) throw new Error(t('保存失败，请重试'));
+      const blob = await res.blob();
+      const mime = blob.type || (current.type === 'video' ? 'video/mp4' : 'image/jpeg');
+      const ext = mime.includes('png')
+        ? 'png'
+        : mime.includes('webp')
+          ? 'webp'
+          : mime.includes('gif')
+            ? 'gif'
+            : mime.includes('mp4')
+              ? 'mp4'
+              : mime.includes('webm')
+                ? 'webm'
+                : current.type === 'video'
+                  ? 'mp4'
+                  : 'jpg';
+      const safeTitle = (title || 'media').replace(/[\\/:*?"<>|]/g, '_').slice(0, 48);
+      const filename = `${safeTitle}_${clamped + 1}.${ext}`;
+      const objectUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objectUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 10000);
+      showToast(t('已保存媒体文件'), 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : t('保存失败，请重试'), 'danger');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <dialog
@@ -136,35 +194,65 @@ export function MediaLightboxModal({
         } else if (e.key === 'ArrowRight') {
           e.preventDefault();
           step(1);
+        } else if (e.key === '0' && current.type === 'image') {
+          e.preventDefault();
+          resetTransform();
         }
       }}
     >
       <header className="media-lightbox-bar">
-        <strong style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          {title ? `${title} · ` : ''}
-          {index + 1} / {items.length}
-        </strong>
-        <div className="action-row" style={{ margin: 0 }}>
+        <div className="media-lightbox-title">
+          <strong>{title || t('图片预览')}</strong>
+          <span className="media-lightbox-counter">
+            {clamped + 1} / {items.length}
+          </span>
+        </div>
+        <div className="media-lightbox-actions">
           {current.type === 'image' ? (
-            <>
+            <div className="media-lightbox-zoom" role="group" aria-label={t('缩放')}>
               <button
                 type="button"
-                className="chip"
-                onClick={() => setZoom((z) => Math.max(1, Number((z - 0.5).toFixed(1))))}
+                aria-label={t('缩小')}
+                disabled={zoom <= 1}
+                onClick={() =>
+                  setZoom((z) => {
+                    const next = Math.max(1, Number((z - 0.5).toFixed(1)));
+                    if (next === 1) setPan({ x: 0, y: 0 });
+                    return next;
+                  })
+                }
               >
                 −
               </button>
-              <span>{Math.round(zoom * 100)}%</span>
               <button
                 type="button"
-                className="chip"
+                className="media-lightbox-zoom-reset"
+                title={t('重置缩放')}
+                onClick={resetTransform}
+              >
+                {Math.round(zoom * 100)}%
+              </button>
+              <button
+                type="button"
+                aria-label={t('放大')}
+                disabled={zoom >= 4}
                 onClick={() => setZoom((z) => Math.min(4, Number((z + 0.5).toFixed(1))))}
               >
                 +
               </button>
-            </>
+            </div>
           ) : null}
-          <button type="button" className="chip" onClick={onClose}>
+          {current.format !== 'hls' ? (
+            <button
+              type="button"
+              className="media-lightbox-btn"
+              disabled={saving}
+              onClick={() => void saveCurrent()}
+            >
+              {saving ? t('正在保存…') : t('保存')}
+            </button>
+          ) : null}
+          <button type="button" className="media-lightbox-btn" aria-label={t('关闭')} onClick={onClose}>
             {t('关闭')}
           </button>
         </div>
@@ -183,6 +271,7 @@ export function MediaLightboxModal({
         }}
         onPointerDown={(e) => {
           if (current.type !== 'image') return;
+          if ((e.target as Element)?.closest?.('.media-lightbox-nav')) return;
           const now = Date.now();
           if (now - lastTapRef.current < 280) {
             setZoom((z) => {
@@ -242,40 +331,89 @@ export function MediaLightboxModal({
           if (e.target === e.currentTarget && zoom <= 1) onClose();
         }}
       >
+        {items.length > 1 && clamped > 0 ? (
+          <button
+            type="button"
+            className="media-lightbox-nav is-prev"
+            aria-label={t('上一张')}
+            onClick={(e) => {
+              e.stopPropagation();
+              step(-1);
+            }}
+          >
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="m15 18-6-6 6-6" />
+            </svg>
+          </button>
+        ) : null}
+
         <div
+          className="media-lightbox-content"
           style={
             current.type === 'image'
               ? {
                   transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
                   transition: dragRef.current || pinchRef.current ? 'none' : 'transform 120ms ease-out',
+                  cursor: zoom > 1 ? 'grab' : 'default',
                 }
               : undefined
           }
         >
-          {'url' in current ? (
-            <img key={current.id} src={current.url} alt={current.caption ?? title ?? t('图片预览')} />
-          ) : current.type === 'image' ? (
+          {current.type === 'video' ? (
+            <LightboxVideo key={current.id} authorization={current.authorization} format={current.format} />
+          ) : 'url' in current ? (
+            <img src={current.url} alt={current.caption || title || t('图片预览')} draggable={false} />
+          ) : (
             <CoverImage
               key={current.id}
               authorization={current.authorization}
-              alt={current.caption ?? title ?? t('图片预览')}
+              alt={current.caption || title || t('图片预览')}
               eager
             />
-          ) : (
-            <LightboxVideo key={current.id} authorization={current.authorization} format={current.format} />
           )}
         </div>
+
+        {items.length > 1 && clamped < items.length - 1 ? (
+          <button
+            type="button"
+            className="media-lightbox-nav is-next"
+            aria-label={t('下一张')}
+            onClick={(e) => {
+              e.stopPropagation();
+              step(1);
+            }}
+          >
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="m9 18 6-6-6-6" />
+            </svg>
+          </button>
+        ) : null}
       </div>
 
-      <footer className="media-lightbox-footer">
-        <button type="button" className="chip" disabled={index <= 0} onClick={() => step(-1)}>
-          {t('上一张')}
-        </button>
-        {current.caption ? <span className="muted">{current.caption}</span> : null}
-        <button type="button" className="chip" disabled={index >= items.length - 1} onClick={() => step(1)}>
-          {t('下一张')}
-        </button>
-      </footer>
+      {current.caption || items.length > 1 ? (
+        <footer className="media-lightbox-footer">
+          {current.caption ? <p className="media-lightbox-caption">{current.caption}</p> : null}
+          {items.length > 1 && items.length <= 14 ? (
+            <div className="media-lightbox-dots" role="tablist" aria-label={t('媒体进度')}>
+              {items.map((item, i) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={i === clamped}
+                  aria-label={`${i + 1} / ${items.length}`}
+                  className={`media-lightbox-dot ${i === clamped ? 'is-active' : ''}`}
+                  onClick={() => onIndexChange(i)}
+                />
+              ))}
+            </div>
+          ) : items.length > 14 ? (
+            <div className="media-lightbox-progress-bar" aria-hidden="true">
+              <span style={{ width: `${((clamped + 1) / items.length) * 100}%` }} />
+            </div>
+          ) : null}
+        </footer>
+      ) : null}
     </dialog>
   );
 }

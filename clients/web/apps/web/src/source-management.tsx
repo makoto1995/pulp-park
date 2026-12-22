@@ -1,5 +1,5 @@
 import { uuid } from './uuid.js';
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { confirmAction, showToast } from '@hentai-park/design-system';
 import { request } from './api.js';
 import { pluginText, t } from './i18n.js';
@@ -38,13 +38,13 @@ export function SourceManagement({
   manifest,
   enabled,
   hideVerification = false,
-  manualLogin,
+  onOpenAccount,
 }: {
   source: string;
   manifest: Row;
   enabled: boolean;
   hideVerification?: boolean;
-  manualLogin?: ReactNode;
+  onOpenAccount?: () => void;
 }) {
   const fieldPrefix = useId();
   const path = '/api/v1/sources/' + encodeURIComponent(source);
@@ -79,10 +79,17 @@ export function SourceManagement({
 
   useEffect(() => {
     const abort = new AbortController();
-    void reload(abort.signal).catch((error) => {
-      if (!abort.signal.aborted) setNotice(failure(error));
-    });
-    return () => abort.abort();
+    const runLoad = () => {
+      void reload(abort.signal).catch((error) => {
+        if (!abort.signal.aborted) setNotice(failure(error));
+      });
+    };
+    runLoad();
+    window.addEventListener('hp:invalidate', runLoad);
+    return () => {
+      abort.abort();
+      window.removeEventListener('hp:invalidate', runLoad);
+    };
   }, [source, enabled]);
 
   const save = async () => {
@@ -101,25 +108,6 @@ export function SourceManagement({
       showToast(t('站点设置已保存。'), 'success');
     } catch (error) {
       setNotice(failure(error) + t(' 当前草稿已保留，可重新读取后再保存。'));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const operation = async (action: string, enableFlag = true) => {
-    setBusy(true);
-    try {
-      await request(path + '/' + action, {
-        method: 'POST',
-        body: JSON.stringify({ ...(action === 'managed' ? { confirmed: enableFlag, enabled: enableFlag } : {}), requestKey: uuid() }),
-      });
-      await reload();
-      window.dispatchEvent(new Event('hp:invalidate'));
-      setNotice(t('账号状态已更新。'));
-      showToast(t('账号状态已更新。'), 'success');
-    } catch (error) {
-      await reload().catch(() => {});
-      setNotice(failure(error));
     } finally {
       setBusy(false);
     }
@@ -150,9 +138,9 @@ export function SourceManagement({
         />
       ) : null}
 
-      {enabled && accountSpec ? (
-        <section className="settings-panel config-card source-account-card" aria-label={t('站点账号状态')}>
-          <header className="config-card-header">
+      {enabled && accountSpec && onOpenAccount ? (
+        <section className="settings-panel source-account-summary-row" aria-label={t('站点账号状态')}>
+          <div className="source-account-summary-copy">
             <h2>{t('账号状态')}</h2>
             <span className={`config-status-pill ${accountTone}`} role="status">
               <span className="config-status-dot" aria-hidden="true" />
@@ -161,89 +149,14 @@ export function SourceManagement({
                 {accountName ? ` · ${accountName}` : ''}
               </span>
             </span>
-          </header>
-
-          {typeof accountSpec.loginUrl === 'string' ? (
-            <div className="source-account-web-login">
-              <SourceLoginControls
-                source={source}
-                quietSuccess
-                triggerClassName={isLoggedIn ? 'secondary-link' : 'primary-link'}
-                onCompleted={() => {
-                  void reload()
-                    .then(() => window.dispatchEvent(new Event('hp:invalidate')))
-                    .catch((error) => setNotice(failure(error)));
-                }}
-              />
-            </div>
-          ) : null}
-
-          <div className="action-row source-account-actions">
-            <button
-              type="button"
-              className="secondary-link"
-              disabled={busy}
-              onClick={() =>
-                void reload()
-                  .then(() => window.dispatchEvent(new Event('hp:invalidate')))
-                  .catch((error) => setNotice(failure(error)))
-              }
-            >
-              {t('刷新账号状态')}
-            </button>
-            {typeof accountSpec.registerUrl === 'string' ? (
-              <a className="secondary-link" href={String(accountSpec.registerUrl)} target="_blank" rel="noreferrer">
-                {t('前往原站注册自己的账号')}
-              </a>
-            ) : null}
-            {accountSpec.managedAccount === true ? (
-              <button
-                type="button"
-                className="secondary-link"
-                disabled={busy}
-                onClick={async () => {
-                  if (
-                    await confirmAction(
-                      t('确认向原站注册专用账号？凭据保存在本实例并用于自动重新登录；失败重试复用同一账号，已有手动账号不会被替换。'),
-                    )
-                  ) {
-                    void operation('managed');
-                  }
-                }}
-              >
-                {t(settings.managedAccount === true ? '重试专用账号' : '启用专用自动维护账号')}
-              </button>
-            ) : null}
-            {settings.managedAccount === true ? (
-              <button type="button" className="secondary-link" disabled={busy} onClick={() => void operation('managed', false)}>
-                {t('关闭专用自动维护账号')}
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className="chip danger-action"
-              disabled={busy}
-              onClick={async () => {
-                if (await confirmAction({ title: t('退出站点账号并清理会话') + '？', danger: true })) {
-                  void operation('logout');
-                }
-              }}
-            >
-              {t('退出站点账号并清理会话')}
-            </button>
           </div>
-
-          {accountSpec.managedAccount === true ? (
-            <p className="config-card-note">
-              {t(
-                settings.managedAccount === true
-                  ? '专用账号已启用；未就绪时请重试，已保存的凭据会被复用。'
-                  : '专用账号已关闭。关闭或退出不会删除已保存的专用凭据。',
-              )}
-            </p>
-          ) : null}
-
-          {manualLogin ? <div className="source-account-manual">{manualLogin}</div> : null}
+          <button
+            type="button"
+            className={isLoggedIn ? 'secondary-link' : 'primary-link'}
+            onClick={onOpenAccount}
+          >
+            {isLoggedIn ? t('管理账号') : t('站点登录')}
+          </button>
         </section>
       ) : null}
 

@@ -26,6 +26,7 @@ export const WorkCard = memo(function WorkCard({
   work,
   navigate,
   manageCollections = false,
+  hideFavoriteBadge = false,
   cacheScope = 'transient',
   selection,
   openHref,
@@ -39,6 +40,7 @@ export const WorkCard = memo(function WorkCard({
   work: ApiWork;
   navigate: (to: string) => void;
   manageCollections?: boolean;
+  hideFavoriteBadge?: boolean;
   cacheScope?: 'cards' | 'transient';
   selection?: { selected: boolean; toggle: () => void };
   openHref?: string;
@@ -84,7 +86,7 @@ export const WorkCard = memo(function WorkCard({
     .join(' · ');
   const cornerBadge = progressLabel ?? formatCornerMetric(work) ?? (work.capabilities.metadataOnly ? t('资料') : '');
 
-  const isFavorite = collection?.favorite === true && prefs.showFavoriteBadge !== false && !isLive;
+  const isFavorite = !hideFavoriteBadge && collection?.favorite === true && prefs.showFavoriteBadge !== false && !isLive;
   const hasUnread = !isLive && prefs.badgeUnread !== false && Number(work.unreadCount) > 0;
   const hasDownloaded = !isLive && prefs.badgeDownloaded !== false && work.downloaded === true;
   const hasTopBadges = isLive || isFavorite || hasUnread || hasDownloaded;
@@ -107,6 +109,7 @@ export const WorkCard = memo(function WorkCard({
   return (
     <article
       data-site-card={JSON.stringify([work.source, work.workId])}
+      data-selected={selection?.selected ? 'true' : undefined}
       className={
         'work-card browse-cover-card media-' +
         work.mediaKind +
@@ -293,6 +296,7 @@ export function WorkGrid({
   view,
   navigate,
   manageCollections = false,
+  hideFavoriteBadge = false,
   cacheScope = 'transient',
   selection,
   editorial = false,
@@ -302,6 +306,7 @@ export function WorkGrid({
   view: 'grid' | 'list';
   navigate: (to: string) => void;
   manageCollections?: boolean;
+  hideFavoriteBadge?: boolean;
   cacheScope?: 'cards' | 'transient';
   selection?: { keys: string[]; toggle: (key: string) => void };
   editorial?: boolean;
@@ -328,6 +333,7 @@ export function WorkGrid({
           (isLandscape ? ' grid-landscape' : '') +
           (view === 'list' && editorial ? ' editorial-list' : '')
         }
+        data-selecting={selection && selection.keys.length > 0 ? 'true' : undefined}
         data-user-cols={userCols > 0 ? 'true' : undefined}
         style={
           userCols > 0
@@ -347,6 +353,7 @@ export function WorkGrid({
               work={work}
               navigate={navigate}
               manageCollections={manageCollections}
+              hideFavoriteBadge={hideFavoriteBadge}
               cacheScope={cacheScope}
               coverAspect={batchAspect}
               layout={view}

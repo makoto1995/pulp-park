@@ -1,12 +1,13 @@
 import { ownMediaControls } from '../media-session.js';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { StatusMessage } from '@hentai-park/design-system';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { StatusMessage, showToast } from '@hentai-park/design-system';
 import { chapterIdentityKey } from '@hentai-park/domain-model';
-import { ApiError, api, directImageUrl, mediaUrl, type MediaTokenRequest, type ReaderPayload } from '../api.js';
-import { navigateClick } from '../app/app-context.js';
+import { ApiError, api, directImageUrl, mediaUrl, request, type MediaChoiceItem, type MediaTokenRequest, type ReaderPayload } from '../api.js';
+import { SourceCatalog, SourceNames, navigateClick } from '../app/app-context.js';
 import { MediaChoices, ReaderNavigation } from '../content-controls.js';
 import { LocalImage, OfflineMedia, OfflineReader } from '../data-controls.js';
 import { CoverImage } from '../cover-image.js';
+import { SourceAvatar } from '../home-source.js';
 import { t } from '../i18n.js';
 import { ImageReaderLayout } from '../image-reader-layout.js';
 import { cropComicMargins, restoreImage } from '../image-transform.js';
@@ -21,6 +22,8 @@ import { StateView, errorMessage, useAsync } from '../page-ui.js';
 import { usePreferences } from '../preferences.js';
 import { ReadingChrome } from '../reading-chrome.js';
 import { RecordingControls } from '../recording-controls.js';
+import { FavoriteButton } from '../shared/favorite-button.js';
+import { MediaDownloadButton } from '../shared/media-download-button.js';
 import { MediaLightboxModal, type LightboxMediaItem } from '../shared/media-lightbox.js';
 import { ControlledWebPlayer } from '../web-player.js';
 
@@ -326,6 +329,7 @@ export function InlineMedia({
             mediaError={error}
             initialPage={0}
             retryGeneration={attempt}
+            embedded
             setMedia={setMedia}
             setMediaError={setError}
             onPageChange={() => {}}
@@ -375,11 +379,27 @@ function ArticleContent({
   onPageChange: (page: number) => void;
   navigate: (to: string) => void;
 }) {
+  const sourceNames = useContext(SourceNames);
   const [active, setActive] = useState<string>();
   const [lightboxIndex, setLightboxIndex] = useState<number>();
+  const [readProgress, setReadProgress] = useState(0);
   const elements = useRef<Array<HTMLDivElement | null>>([]);
   const save = useRef(onPageChange);
   save.current = onPageChange;
+
+  useEffect(() => {
+    const updateProgress = () => {
+      const scrollable = document.documentElement.scrollHeight - window.innerHeight;
+      setReadProgress(scrollable > 40 ? Math.max(0, Math.min(100, (window.scrollY / scrollable) * 100)) : 0);
+    };
+    updateProgress();
+    window.addEventListener('scroll', updateProgress, { passive: true });
+    window.addEventListener('resize', updateProgress);
+    return () => {
+      window.removeEventListener('scroll', updateProgress);
+      window.removeEventListener('resize', updateProgress);
+    };
+  }, [reader]);
 
   useEffect(() => {
     const target = elements.current[initialPage];
@@ -433,82 +453,175 @@ function ArticleContent({
             : { id: String(idx), type: 'image', authorization: block.mediaAuthorization }]
         : [],
   );
+  const videoCount = blocks.filter((b) => b.type === 'video').length;
+
+  // Group consecutive image blocks (2+) into clean magazine galleries while keeping single inline images full-width
+  type Segment =
+    | { kind: 'single'; index: number; block: (typeof blocks)[number] }
+    | { kind: 'gallery'; items: Array<{ index: number; block: Extract<(typeof blocks)[number], { type: 'image' }> }> };
+
+  const segments: Segment[] = [];
+  for (let i = 0; i < blocks.length; i++) {
+    const block = blocks[i]!;
+    if (block.type === 'image') {
+      const run: Array<{ index: number; block: Extract<(typeof blocks)[number], { type: 'image' }> }> = [{ index: i, block }];
+      while (i + 1 < blocks.length && blocks[i + 1]!.type === 'image') {
+        i++;
+        run.push({ index: i, block: blocks[i]! as Extract<(typeof blocks)[number], { type: 'image' }> });
+      }
+      if (run.length >= 2) segments.push({ kind: 'gallery', items: run });
+      else segments.push({ kind: 'single', index: run[0]!.index, block: run[0]!.block });
+    } else {
+      segments.push({ kind: 'single', index: i, block });
+    }
+  }
 
   return (
-    <article className="article-reader" aria-label={t('文章正文')}>
-      <h1>{reader.workTitle}</h1>
-      {blocks.map((block, index) => (
-        <div
-          key={index}
-          data-block={index}
-          data-block-type={block.type}
-          ref={(element) => {
-            elements.current[index] = element;
-          }}
-        >
-          {block.type === 'text' ? (
-            <p className="article-text">{block.text}</p>
-          ) : block.type === 'image' ? (
-            <button
-              className="article-media-open"
-              aria-label={t('查看正文图片 ') + (index + 1)}
-              onClick={() => {
-                const pos = imageBlocks.findIndex((b) => b.id === String(index));
-                if (pos >= 0) setLightboxIndex(pos);
+    <article className="article-reader editorial-article" aria-label={t('文章正文')}>
+      {readProgress > 1 ? (
+        <div className="article-reading-progress" aria-hidden="true">
+          <span style={{ width: `${readProgress}%` }} />
+        </div>
+      ) : null}
+
+      <header className="article-hero">
+        <div className="article-hero-meta">
+          <span className="article-source-label">{sourceNames[reader.source] ?? reader.source}</span>
+          {imageBlocks.length > 0 ? <span>{t('{count} 张图片', { count: imageBlocks.length })}</span> : null}
+          {videoCount > 0 ? <span>{t('{count} 段视频', { count: videoCount })}</span> : null}
+          {imageBlocks.length > 1 ? (
+            <button type="button" className="article-gallery-jump" onClick={() => setLightboxIndex(0)}>
+              {t('通览全部图片')}
+            </button>
+          ) : null}
+        </div>
+        <h1>{reader.workTitle}</h1>
+      </header>
+
+      <div className="article-body">
+        {segments.map((seg) => {
+          if (seg.kind === 'gallery') {
+            const cols = seg.items.length === 2 ? 'cols-2' : seg.items.length === 3 ? 'cols-3' : 'cols-grid';
+            return (
+              <div
+                key={'gal-' + seg.items[0]!.index}
+                className={`article-image-gallery ${cols}`}
+                data-block={seg.items[0]!.index}
+                data-block-type="image"
+                ref={(element) => {
+                  elements.current[seg.items[0]!.index] = element;
+                }}
+              >
+                {seg.items.map(({ index, block }) => {
+                  const pos = imageBlocks.findIndex((b) => b.id === String(index));
+                  return (
+                    <button
+                      key={index}
+                      type="button"
+                      className="article-gallery-tile"
+                      aria-label={t('查看正文图片 ') + (index + 1)}
+                      onClick={() => {
+                        if (pos >= 0) setLightboxIndex(pos);
+                      }}
+                    >
+                      {'url' in block ? (
+                        <LocalImage page={{ index, url: block.url }} onFailure={onFailure} />
+                      ) : (
+                        <AuthorizedImage authorization={block.mediaAuthorization} alt={t('正文图片 ') + (index + 1)} />
+                      )}
+                      {pos >= 0 ? <span className="article-tile-index">{pos + 1}</span> : null}
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          }
+
+          const { index, block } = seg;
+          return (
+            <div
+              key={index}
+              data-block={index}
+              data-block-type={block.type}
+              ref={(element) => {
+                elements.current[index] = element;
               }}
             >
-              {'url' in block ? (
-                <LocalImage page={{ index, url: block.url }} onFailure={onFailure} />
-              ) : <AuthorizedImage authorization={block.mediaAuthorization} alt={t('正文图片 ') + (index + 1)} />}
-            </button>
-          ) : 'url' in block ? (
-            <section className="article-video" aria-label={t('帖内视频 ') + (index + 1)}>
-              <OfflineMedia url={block.url} audio={false} active={visible} onFailure={onFailure} />
-            </section>
-          ) : (
-            <section className="article-video" aria-label={t('帖内视频 ') + (index + 1)}>
-              {active === block.id ? (
-                <>
-                  <ArticleVideo key={block.id} source={reader.source} workId={reader.workId} id={block.id} showBlocked={showBlocked} />
-                  <button className="chip" onClick={() => setActive(undefined)}>
-                    {t('关闭视频')}
-                  </button>
-                </>
+              {block.type === 'text' ? (
+                <p className="article-text">{block.text}</p>
+              ) : block.type === 'image' ? (
+                <button
+                  type="button"
+                  className="article-media-open"
+                  aria-label={t('查看正文图片 ') + (index + 1)}
+                  onClick={() => {
+                    const pos = imageBlocks.findIndex((b) => b.id === String(index));
+                    if (pos >= 0) setLightboxIndex(pos);
+                  }}
+                >
+                  {'url' in block ? (
+                    <LocalImage page={{ index, url: block.url }} onFailure={onFailure} />
+                  ) : (
+                    <AuthorizedImage authorization={block.mediaAuthorization} alt={t('正文图片 ') + (index + 1)} />
+                  )}
+                </button>
+              ) : 'url' in block ? (
+                <section className="article-video" aria-label={t('帖内视频 ') + (index + 1)}>
+                  <OfflineMedia url={block.url} audio={false} active={visible} />
+                </section>
               ) : (
-                <div className="article-video-poster">
-                  {block.previewAuthorization ? (
-                    <AuthorizedImage authorization={block.previewAuthorization} alt={t('视频预览')} />
-                  ) : null}
-                  <button
-                    className="article-video-play"
-                    aria-label={t('播放视频 ') + (index + 1)}
-                    onClick={() => {
-                      save.current(index);
-                      setActive(block.id);
-                    }}
-                  >
-                    <svg viewBox="0 0 48 48" width="56" height="56" aria-hidden="true">
-                      <circle cx="24" cy="24" r="22" fill="rgba(0,0,0,.6)" />
-                      <path d="m19 13 17 11-17 11Z" fill="white" />
-                    </svg>
-                    <span>{t('播放视频')}</span>
-                  </button>
-                </div>
+                <section className="article-video" aria-label={t('帖内视频 ') + (index + 1)}>
+                  {active === block.id ? (
+                    <div className="article-video-active">
+                      <ArticleVideo key={block.id} source={reader.source} workId={reader.workId} id={block.id} showBlocked={showBlocked} />
+                      <div className="article-video-bar">
+                        <button type="button" className="chip" onClick={() => setActive(undefined)}>
+                          {t('关闭视频')}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="article-video-poster">
+                      {block.previewAuthorization ? (
+                        <AuthorizedImage authorization={block.previewAuthorization} alt={t('视频预览')} />
+                      ) : null}
+                      <button
+                        type="button"
+                        className="article-video-play"
+                        aria-label={t('播放视频 ') + (index + 1)}
+                        onClick={() => {
+                          save.current(index);
+                          setActive(block.id);
+                        }}
+                      >
+                        <span className="poster-play-disc" aria-hidden="true">
+                          <svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor">
+                            <path d="M7.5 4.5v15l12-7.5-12-7.5Z" />
+                          </svg>
+                        </span>
+                        <span className="poster-play-label">{t('播放视频')}</span>
+                      </button>
+                    </div>
+                  )}
+                </section>
               )}
-            </section>
-          )}
-        </div>
-      ))}
-      <nav className="tag-row" aria-label={t('文章标签')}>
-        {reader.tagLinks?.map((tag) => {
-          const href = '/source/' + encodeURIComponent(reader.source) + '?link=' + encodeURIComponent(tag.url);
-          return (
-            <a className="chip" key={tag.url} href={href} onClick={(event) => navigateClick(event, navigate, href)}>
-              {tag.name}
-            </a>
+            </div>
           );
         })}
-      </nav>
+      </div>
+
+      {reader.tagLinks?.length ? (
+        <nav className="tag-row article-tags" aria-label={t('文章标签')}>
+          {reader.tagLinks.map((tag) => {
+            const href = '/source/' + encodeURIComponent(reader.source) + '?link=' + encodeURIComponent(tag.url);
+            return (
+              <a className="chip" key={tag.url} href={href} onClick={(event) => navigateClick(event, navigate, href)}>
+                #{tag.name}
+              </a>
+            );
+          })}
+        </nav>
+      ) : null}
       <SelectedTextTranslation />
       <MediaLightboxModal
         open={lightboxIndex !== undefined}
@@ -520,6 +633,36 @@ function ArticleContent({
       />
     </article>
   );
+}
+
+type ChapterNavRow = { chapterId: string; title: string };
+type ChapterNavPayload = {
+  previous: ChapterNavRow | null;
+  next: ChapterNavRow | null;
+  items?: ChapterNavRow[];
+  page?: { nextCursor?: string | null };
+};
+type VoicePlayMode = 'sequence' | 'loop' | 'stop';
+
+function readStoredFlag(key: string, fallback: string): string {
+  try {
+    return window.localStorage.getItem(key) || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeStoredFlag(key: string, value: string) {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch { /* ignore storage restrictions */ }
+}
+
+function formatCountdown(seconds: number): string {
+  const s = Math.max(0, Math.ceil(seconds));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m}:${String(r).padStart(2, '0')}`;
 }
 
 export function ReaderContent({
@@ -536,6 +679,13 @@ export function ReaderContent({
   onPageChange,
   onRetry,
   chapterFooter,
+  navigate,
+  chapterId,
+  embedded = false,
+  offlineTaskId,
+  mediaChoices,
+  activeChoiceId,
+  onSelectChoice,
 }: {
   reader: ReaderPayload;
   mediaKind: string;
@@ -550,11 +700,21 @@ export function ReaderContent({
   onPageChange: (page: number) => void;
   onRetry: () => void;
   chapterFooter?: ReactNode;
+  navigate?: (to: string) => void;
+  chapterId?: string;
+  embedded?: boolean;
+  offlineTaskId?: string;
+  mediaChoices?: MediaChoiceItem[];
+  activeChoiceId?: string;
+  onSelectChoice?: (choice: MediaChoiceItem) => void;
 }) {
   const prefs = usePreferences();
+  const sourceNames = useContext(SourceNames);
   const pages = reader.pages ?? [];
   const [rate, setRate] = useState(1);
   const mediaRef = useRef<HTMLMediaElement | null>(null);
+  const effectiveChapterId = chapterId ?? reader.chapterId ?? '_';
+  const navFn = navigate ?? ((to: string) => window.location.assign(to));
 
   useEffect(() => {
     setRate(Number(prefs.settings.playbackRate));
@@ -571,15 +731,169 @@ export function ReaderContent({
     return () => document.removeEventListener('visibilitychange', hidden);
   }, [mediaKind, prefs.settings.voiceBackgroundPlayback]);
 
-  const audioWork = useAsync(
-    (signal) =>
-      mediaKind === 'voice' && reader.source && reader.workId
-        ? api.work(reader.source, reader.workId, signal)
-        : Promise.resolve(undefined),
-    [mediaKind, reader.source, reader.workId],
-  );
   const audio = mediaKind === 'voice';
   const playback = audio || mediaKind === 'video';
+
+  const workState = useAsync(
+    (signal) =>
+      playback && !embedded && reader.source && reader.workId
+        ? api.work(reader.source, reader.workId, signal)
+        : Promise.resolve(undefined),
+    [playback, embedded, reader.source, reader.workId],
+  );
+
+  // Chapter / track navigation for in-place episode sidebar (video) & track queue (voice)
+  const navBase =
+    playback && !embedded && reader.source && reader.workId
+      ? '/api/v1/works/' + [reader.source, reader.workId].map(encodeURIComponent).join('/') + '/navigation/' + encodeURIComponent(effectiveChapterId)
+      : undefined;
+  const navState = useAsync(
+    (signal) => (navBase ? request<ChapterNavPayload>(navBase, { signal }) : Promise.resolve(undefined)),
+    [navBase],
+  );
+  const [extraChapters, setExtraChapters] = useState<ChapterNavRow[]>([]);
+  const [extraCursor, setExtraCursor] = useState<string | null | undefined>(undefined);
+  const [loadingMoreNav, setLoadingMoreNav] = useState(false);
+
+  useEffect(() => {
+    setExtraChapters([]);
+    setExtraCursor(undefined);
+  }, [navBase]);
+
+  const navItems = useMemo(() => {
+    const base = navState.data?.items ?? [];
+    if (!extraChapters.length) return base;
+    const map = new Map<string, ChapterNavRow>();
+    for (const row of [...base, ...extraChapters]) map.set(row.chapterId, row);
+    return [...map.values()];
+  }, [navState.data?.items, extraChapters]);
+
+  const nextNavCursor = extraCursor === undefined ? (navState.data?.page?.nextCursor ?? null) : extraCursor;
+  const loadMoreNav = async () => {
+    if (!navBase || !nextNavCursor || loadingMoreNav) return;
+    setLoadingMoreNav(true);
+    try {
+      const next = await request<ChapterNavPayload>(navBase + '?cursor=' + encodeURIComponent(nextNavCursor));
+      setExtraChapters((prior) => [...prior, ...(next.items ?? [])]);
+      setExtraCursor(next.page?.nextCursor ?? null);
+    } catch { /* non-blocking */ }
+    finally {
+      setLoadingMoreNav(false);
+    }
+  };
+
+  const watchHref = useCallback(
+    (cid: string) => '/watch/' + [reader.source, reader.workId, cid].map(encodeURIComponent).join('/'),
+    [reader.source, reader.workId],
+  );
+
+  const goChapter = useCallback(
+    (cid: string) => {
+      navFn(watchHref(cid));
+    },
+    [navFn, watchHref],
+  );
+
+  // Video auto-next & Voice play mode / sleep timer state
+  const [videoAutoNext, setVideoAutoNext] = useState(() => readStoredFlag('hp-video-autoplay-next', '1') === '1');
+  const [autoNextCountdown, setAutoNextCountdown] = useState<number | null>(null);
+  const [voiceMode, setVoiceMode] = useState<VoicePlayMode>(() => {
+    const saved = readStoredFlag('hp-voice-play-mode', 'sequence');
+    return saved === 'loop' || saved === 'stop' ? saved : 'sequence';
+  });
+  const [sleepOption, setSleepOption] = useState<number>(0); // 0=off, -1=end of track, >0=minutes
+  const [sleepRemaining, setSleepRemaining] = useState<number>(0);
+  const [sleepMenuOpen, setSleepMenuOpen] = useState(false);
+  const sleepWrapRef = useRef<HTMLDivElement>(null);
+
+  const hasSubtitles = Boolean(audio && reader.subtitles?.length);
+  const [voiceTab, setVoiceTab] = useState<'lyrics' | 'tracks'>(() => (hasSubtitles ? 'lyrics' : 'tracks'));
+  useEffect(() => {
+    setVoiceTab(reader.subtitles?.length ? 'lyrics' : 'tracks');
+  }, [reader.source, reader.workId, effectiveChapterId, reader.subtitles?.length]);
+
+  useEffect(() => {
+    if (!sleepMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (sleepWrapRef.current && !sleepWrapRef.current.contains(e.target as Node)) setSleepMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [sleepMenuOpen]);
+
+  // Sleep countdown tick (minute-based timer)
+  useEffect(() => {
+    if (!audio || sleepOption <= 0) {
+      setSleepRemaining(0);
+      return;
+    }
+    const deadline = Date.now() + sleepOption * 60_000;
+    setSleepRemaining(sleepOption * 60);
+    const id = window.setInterval(() => {
+      const left = Math.ceil((deadline - Date.now()) / 1000);
+      if (left <= 0) {
+        window.clearInterval(id);
+        setSleepOption(0);
+        setSleepRemaining(0);
+        mediaRef.current?.pause();
+        showToast(t('睡眠定时已到，已暂停播放'), 'info');
+      } else {
+        setSleepRemaining(left);
+      }
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [audio, sleepOption]);
+
+  // Apply loop property for voice single-track loop mode
+  useEffect(() => {
+    if (!audio || !mediaRef.current) return;
+    mediaRef.current.loop = voiceMode === 'loop' && sleepOption !== -1;
+  }, [audio, voiceMode, sleepOption, token]);
+
+  // Cancel auto-next countdown on chapter change
+  useEffect(() => {
+    setAutoNextCountdown(null);
+  }, [reader.source, reader.workId, effectiveChapterId]);
+
+  // Countdown tick for video auto-next
+  useEffect(() => {
+    if (autoNextCountdown === null) return;
+    const nextChapter = navState.data?.next;
+    if (!nextChapter) {
+      setAutoNextCountdown(null);
+      return;
+    }
+    if (autoNextCountdown <= 0) {
+      setAutoNextCountdown(null);
+      goChapter(nextChapter.chapterId);
+      return;
+    }
+    const timer = window.setTimeout(() => setAutoNextCountdown((n) => (n === null ? null : n - 1)), 1000);
+    return () => window.clearTimeout(timer);
+  }, [autoNextCountdown, navState.data?.next, goChapter]);
+
+  // Handle media ended: voice sequential / sleep-at-end, or video auto-next
+  useEffect(() => {
+    const el = mediaRef.current;
+    if (!el || !playback || embedded) return;
+    const onEnded = () => {
+      if (audio) {
+        if (sleepOption === -1) {
+          setSleepOption(0);
+          showToast(t('本轨已播放完毕，睡眠定时已暂停'), 'info');
+          return;
+        }
+        if (voiceMode === 'sequence' && navState.data?.next) {
+          goChapter(navState.data.next.chapterId);
+        }
+      } else if (videoAutoNext && navState.data?.next) {
+        setAutoNextCountdown(3);
+      }
+    };
+    el.addEventListener('ended', onEnded);
+    return () => el.removeEventListener('ended', onEnded);
+  }, [playback, embedded, audio, sleepOption, voiceMode, videoAutoNext, navState.data?.next, goChapter, token]);
+
   const [controlError, setControlError] = useState('');
   const canFullscreen = document.fullscreenEnabled !== false && typeof document.documentElement.requestFullscreen === 'function';
   const displayControl = (name: string, action: () => Promise<unknown>) => {
@@ -614,6 +928,10 @@ export function ReaderContent({
   const [cueText, setCueText] = useState('');
   const [cueList, setCueList] = useState<Array<{ startTime: number; endTime: number; text: string }>>([]);
   const [activeCueIdx, setActiveCueIdx] = useState(-1);
+  const lyricsScrollRef = useRef<HTMLDivElement>(null);
+  const cueRowRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const manualLyricsScrollUntil = useRef(0);
+  const [lyricsDetached, setLyricsDetached] = useState(false);
 
   const subtitleFailure = useCallback((message: string) => setSubtitleErrors((value) => [...new Set([...value, message])]), []);
 
@@ -650,14 +968,31 @@ export function ReaderContent({
     media.textTracks.addEventListener('addtrack', configure);
     media.addEventListener('loadedmetadata', configure);
     media.addEventListener('loadeddata', configure);
+    media.addEventListener('timeupdate', syncCues);
     configure();
     return () => {
       media.textTracks.removeEventListener('addtrack', configure);
       media.removeEventListener('loadedmetadata', configure);
       media.removeEventListener('loadeddata', configure);
+      media.removeEventListener('timeupdate', syncCues);
       observed.forEach((track) => track.removeEventListener('cuechange', syncCues));
     };
   }, [audio, token, subtitleIndex, subtitleAttempt]);
+
+  // Auto-scroll active lyric line into center unless user recently scrolled manually
+  const scrollToActiveCue = useCallback((smooth = true) => {
+    const container = lyricsScrollRef.current;
+    const row = activeCueIdx >= 0 ? cueRowRefs.current[activeCueIdx] : null;
+    if (!container || !row) return;
+    const targetTop = row.offsetTop - container.clientHeight / 2 + row.clientHeight / 2;
+    container.scrollTo({ top: Math.max(0, targetTop), behavior: smooth ? 'smooth' : 'auto' });
+  }, [activeCueIdx]);
+
+  useEffect(() => {
+    if (!audio || activeCueIdx < 0 || voiceTab !== 'lyrics') return;
+    if (Date.now() < manualLyricsScrollUntil.current) return;
+    scrollToActiveCue(true);
+  }, [audio, activeCueIdx, voiceTab, scrollToActiveCue]);
 
   const subtitleTracks = (reader.subtitles ?? []).map((track, index) => (
     <AuthorizedTrack
@@ -695,9 +1030,9 @@ export function ReaderContent({
       });
     };
     if (!media.paused) attach();
-    media.addEventListener('play',attach);
+    media.addEventListener('play', attach);
     return () => {
-      media.removeEventListener('play',attach);
+      media.removeEventListener('play', attach);
       release?.();
     };
   }, [playback, token, mediaKind]);
@@ -756,151 +1091,574 @@ export function ReaderContent({
   };
 
   if (playback) {
-    return (
-      <div className="media-stage">
-        {prefs.error ? <p role="status">{prefs.error}</p> : null}
-        {controlNotice}
-        <MediaSurface
-          audio={audio}
-          title={reader.workTitle || reader.title}
-          subtitle={reader.title}
-          artwork={
-            audioWork.data?.coverAuthorization ? (
-              <CoverImage authorization={audioWork.data.coverAuthorization} alt={audioWork.data.title} />
-            ) : undefined
-          }
-          settings={
-            <>
-              <div className="reader-controls">
-                <label>
-                  {t('播放速度')}
-                  <select
-                    aria-label={t('播放速度')}
-                    value={rate}
-                    onChange={(event) => {
-                      const value = Number(event.target.value);
-                      setRate(value);
-                      void prefs.save({ playbackRate: value });
-                      if (mediaRef.current) mediaRef.current.playbackRate = value;
-                    }}
+    const workData = workState.data;
+    const favWork = workData ?? {
+      source: reader.source,
+      workId: reader.workId,
+      title: reader.workTitle || reader.title || reader.workId,
+      mediaKind: reader.mediaKind,
+      category: reader.category ?? 'other',
+      capabilities: {},
+    };
+    const canDownloadMedia = !embedded && reader.category !== 'live' && !reader.webPlayer;
+    const activeChoice = mediaChoices?.find((c) => c.id === activeChoiceId) ?? mediaChoices?.find((c) => c.preferred) ?? mediaChoices?.[0];
+    const hasEpisodes = !embedded && navItems.length > 1;
+    const voiceSubtitleIds = workData?.voiceSubtitles?.[effectiveChapterId];
+
+    const handleRateChange = (value: number) => {
+      setRate(value);
+      void prefs.save({ playbackRate: value });
+      if (mediaRef.current) mediaRef.current.playbackRate = value;
+    };
+
+    const settingsNode = (
+      <>
+        <div className="reader-controls">
+          <label>
+            {t('播放速度')}
+            <select
+              aria-label={t('播放速度')}
+              value={rate}
+              onChange={(event) => handleRateChange(Number(event.target.value))}
+            >
+              {[0.5, 0.75, 1, 1.25, 1.5, 2].map((value) => (
+                <option key={value} value={value}>
+                  {value}×
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        {playbackOptions}
+      </>
+    );
+
+    const mediaChild = mediaError ? (
+      <StatusMessage tone="danger" title={t('媒体加载失败')}>
+        {mediaError}
+        <button className="chip" onClick={mediaError === playerModuleError() ? () => window.location.reload() : onRetry}>
+          {mediaError === playerModuleError() ? t('刷新页面') : t('重试播放')}
+        </button>
+      </StatusMessage>
+    ) : token ? (
+      audio ? (
+        <audio ref={attachMedia} controls preload="metadata" aria-label={t('作品音频播放器')} onError={onMediaError}>
+          {subtitleTracks}
+        </audio>
+      ) : (
+        <video ref={attachMedia} controls preload="metadata" playsInline aria-label={t('作品视频播放器')} onError={onMediaError}>
+          {subtitleTracks}
+        </video>
+      )
+    ) : (
+      <StatusMessage title={t('正在加载播放内容')}>{t('正在准备播放，请稍候。')}</StatusMessage>
+    );
+
+    // ==================== VOICE ALBUM STUDIO ====================
+    if (audio && !embedded) {
+      const cycleVoiceMode = () => {
+        const next: VoicePlayMode = voiceMode === 'sequence' ? 'loop' : voiceMode === 'loop' ? 'stop' : 'sequence';
+        setVoiceMode(next);
+        writeStoredFlag('hp-voice-play-mode', next);
+      };
+      const voiceModeLabel =
+        voiceMode === 'loop' ? t('单轨循环') : voiceMode === 'stop' ? t('播完停止') : t('顺序连播');
+      const sleepLabel =
+        sleepOption === -1
+          ? t('本轨结束')
+          : sleepRemaining > 0
+            ? formatCountdown(sleepRemaining)
+            : t('睡眠定时');
+
+      const showDrawer = hasSubtitles || navItems.length > 0;
+      const effectiveVoiceTab = !hasSubtitles ? 'tracks' : voiceTab;
+
+      return (
+        <div className={`media-stage voice-studio-layout${showDrawer ? ' has-drawer' : ''}`}>
+          {prefs.error ? <p role="status">{prefs.error}</p> : null}
+          {controlNotice}
+
+          <section className="voice-studio-stage" aria-label={t('音声播放器')}>
+            {workData?.coverAuthorization ? (
+              <div className="voice-ambient-backdrop" aria-hidden="true">
+                <CoverImage authorization={workData.coverAuthorization} alt="" />
+              </div>
+            ) : null}
+
+            <div className="voice-studio-stage-inner">
+              <MediaSurface
+                audio
+                title={reader.workTitle || reader.title}
+                subtitle={reader.title && reader.title.trim() !== reader.workTitle?.trim() ? reader.title : undefined}
+                artwork={
+                  workData?.coverAuthorization ? (
+                    <CoverImage authorization={workData.coverAuthorization} alt={workData.title} />
+                  ) : undefined
+                }
+                hasPrev={Boolean(navState.data?.previous)}
+                hasNext={Boolean(navState.data?.next)}
+                onPrev={navState.data?.previous ? () => goChapter(navState.data!.previous!.chapterId) : undefined}
+                onNext={navState.data?.next ? () => goChapter(navState.data!.next!.chapterId) : undefined}
+                onPlaybackRateChange={handleRateChange}
+                footerExtras={
+                  <>
+                    <button
+                      type="button"
+                      className={`voice-tool-pill${voiceMode !== 'stop' ? ' is-active' : ''}`}
+                      title={voiceModeLabel}
+                      aria-label={voiceModeLabel}
+                      onClick={cycleVoiceMode}
+                    >
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        {voiceMode === 'loop' ? (
+                          <>
+                            <path d="m17 2 4 4-4 4" />
+                            <path d="M3 11v-1a4 4 0 0 1 4-4h14" />
+                            <path d="m7 22-4-4 4-4" />
+                            <path d="M21 13v1a4 4 0 0 1-4 4H3" />
+                            <path d="M12 10v4" />
+                          </>
+                        ) : (
+                          <>
+                            <path d="m17 2 4 4-4 4" />
+                            <path d="M3 11v-1a4 4 0 0 1 4-4h14" />
+                            <path d="m7 22-4-4 4-4" />
+                            <path d="M21 13v1a4 4 0 0 1-4 4H3" />
+                          </>
+                        )}
+                      </svg>
+                      <span>{voiceModeLabel}</span>
+                    </button>
+
+                    <div ref={sleepWrapRef} className="voice-sleep-wrap">
+                      <button
+                        type="button"
+                        className={`voice-tool-pill${sleepOption !== 0 ? ' is-active' : ''}`}
+                        aria-expanded={sleepMenuOpen}
+                        onClick={() => setSleepMenuOpen((v) => !v)}
+                      >
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+                        </svg>
+                        <span>{sleepLabel}</span>
+                      </button>
+                      {sleepMenuOpen ? (
+                        <div className="media-dl-popover voice-sleep-popover" role="menu">
+                          <div className="media-dl-popover-head">{t('睡眠定时关闭')}</div>
+                          {[
+                            { value: 0, label: t('关闭定时') },
+                            { value: -1, label: t('播完本轨停止') },
+                            { value: 15, label: t('15 分钟后') },
+                            { value: 30, label: t('30 分钟后') },
+                            { value: 45, label: t('45 分钟后') },
+                            { value: 60, label: t('60 分钟后') },
+                          ].map((opt) => (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              role="menuitem"
+                              className={`media-dl-option${sleepOption === opt.value ? ' is-current' : ''}`}
+                              onClick={() => {
+                                setSleepOption(opt.value);
+                                setSleepMenuOpen(false);
+                              }}
+                            >
+                              <span>{opt.label}</span>
+                            </button>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
+                  </>
+                }
+                settings={settingsNode}
+              >
+                {mediaChild}
+              </MediaSurface>
+
+              <div className="voice-studio-actions">
+                <FavoriteButton work={favWork} navigate={navFn} className="chip media-fav-btn" />
+                {canDownloadMedia ? (
+                  <MediaDownloadButton
+                    source={reader.source}
+                    workId={reader.workId}
+                    chapterId={effectiveChapterId}
+                    chapterTitle={reader.title || reader.workTitle}
+                    mediaKind="voice"
+                    navigate={navFn}
+                    voiceSubtitleIds={voiceSubtitleIds}
+                    voiceNodeType={reader.nodeType}
+                    offlineTaskId={offlineTaskId}
+                  />
+                ) : null}
+                {workData?.authors?.length ? (
+                  <span className="voice-studio-credit">
+                    {workData.authors
+                      .map((a) => (typeof a === 'string' ? a : String(a.name ?? a.label ?? '')))
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
+                ) : null}
+              </div>
+            </div>
+          </section>
+
+          {showDrawer ? (
+            <aside className="voice-studio-drawer" aria-label={t('音声台本与音轨')}>
+              <header className="voice-drawer-header">
+                <div className="voice-drawer-tabs" role="tablist">
+                  {hasSubtitles ? (
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={effectiveVoiceTab === 'lyrics'}
+                      className={`voice-drawer-tab${effectiveVoiceTab === 'lyrics' ? ' is-active' : ''}`}
+                      onClick={() => setVoiceTab('lyrics')}
+                    >
+                      {t('台本字幕')}
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={effectiveVoiceTab === 'tracks'}
+                    className={`voice-drawer-tab${effectiveVoiceTab === 'tracks' ? ' is-active' : ''}`}
+                    onClick={() => setVoiceTab('tracks')}
                   >
-                    {[0.5, 1, 1.25, 1.5, 2].map((value) => (
-                      <option key={value} value={value}>
-                        {value}×
+                    {t('音轨列表')}
+                    {navItems.length > 0 ? <small>{navItems.length}</small> : null}
+                  </button>
+                </div>
+
+                {effectiveVoiceTab === 'lyrics' && (reader.subtitles?.length ?? 0) > 1 ? (
+                  <select
+                    className="voice-subtitle-select"
+                    aria-label={t('音声字幕轨道')}
+                    value={subtitleIndex}
+                    onChange={(event) => setSubtitleIndex(Number(event.target.value))}
+                  >
+                    {reader.subtitles!.map((track, index) => (
+                      <option key={index} value={index}>
+                        {track.label}
                       </option>
                     ))}
                   </select>
-                </label>
-                {!audio &&
-                token &&
-                !mediaError &&
-                document.pictureInPictureEnabled &&
-                typeof HTMLVideoElement.prototype.requestPictureInPicture === 'function' ? (
+                ) : null}
+              </header>
+
+              {subtitleErrors.length ? (
+                <StatusMessage tone="warning" title={t('部分字幕不可用')}>
+                  {subtitleErrors.join('；')}
                   <button
                     className="chip"
                     onClick={() => {
-                      const video = mediaRef.current as HTMLVideoElement | null;
-                      if (video) displayControl(t('画中画'), () => video.requestPictureInPicture());
+                      setSubtitleErrors([]);
+                      setSubtitleAttempt((value) => value + 1);
                     }}
                   >
-                    {t('画中画')}
+                    {t('重新加载字幕')}
                   </button>
-                ) : null}
-              </div>
-              {playbackOptions}
-            </>
-          }
-        >
-          {mediaError ? (
-            <StatusMessage tone="danger" title={t('媒体加载失败')}>
-              {mediaError}
-              <button className="chip" onClick={mediaError === playerModuleError() ? () => window.location.reload() : onRetry}>
-                {mediaError === playerModuleError() ? t('刷新页面') : t('重试播放')}
-              </button>
-            </StatusMessage>
-          ) : token ? (
-            audio ? (
-              <audio ref={attachMedia} controls preload="metadata" aria-label={t('作品音频播放器')} onError={onMediaError}>
-                {subtitleTracks}
-              </audio>
-            ) : (
-              <video ref={attachMedia} controls preload="metadata" playsInline aria-label={t('作品视频播放器')} onError={onMediaError}>
-                {subtitleTracks}
-              </video>
-            )
-          ) : (
-            <StatusMessage title={t('正在加载播放内容')}>{t('正在准备播放，请稍候。')}</StatusMessage>
-          )}
-        </MediaSurface>
+                </StatusMessage>
+              ) : null}
 
-        <div className="media-caption" hidden={audio}>
-          <h1>{reader.workTitle || (audio ? t('音声播放器') : t('视频播放器'))}</h1>
-          {reader.title && reader.title.trim() !== reader.workTitle?.trim() ? <p>{reader.title}</p> : null}
+              {effectiveVoiceTab === 'lyrics' && hasSubtitles ? (
+                <div className="voice-lyrics-panel">
+                  {cueList.length > 0 ? (
+                    <>
+                      <div
+                        ref={lyricsScrollRef}
+                        className="voice-lyrics-scroll"
+                        onWheel={() => {
+                          manualLyricsScrollUntil.current = Date.now() + 4500;
+                          setLyricsDetached(true);
+                        }}
+                        onTouchStart={() => {
+                          manualLyricsScrollUntil.current = Date.now() + 4500;
+                          setLyricsDetached(true);
+                        }}
+                      >
+                        {cueList.map((cue, i) => {
+                          const isCurrent = i === activeCueIdx;
+                          return (
+                            <button
+                              key={i}
+                              ref={(el) => {
+                                cueRowRefs.current[i] = el;
+                              }}
+                              type="button"
+                              className={`voice-lyric-line${isCurrent ? ' is-current' : i < activeCueIdx ? ' is-past' : ''}`}
+                              onClick={() => {
+                                manualLyricsScrollUntil.current = 0;
+                                setLyricsDetached(false);
+                                if (mediaRef.current) {
+                                  mediaRef.current.currentTime = cue.startTime;
+                                  void mediaRef.current.play().catch(() => {});
+                                }
+                              }}
+                            >
+                              <span className="voice-lyric-ts">{formatCountdown(cue.startTime)}</span>
+                              <span className="voice-lyric-body">
+                                <span>{cue.text}</span>
+                                {isCurrent && cue.text && prefs.settings.contentTranslationEnabled ? (
+                                  <span className="voice-lyric-translation">
+                                    <TranslateText text={cue.text} />
+                                  </span>
+                                ) : null}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {lyricsDetached && activeCueIdx >= 0 ? (
+                        <button
+                          type="button"
+                          className="chip voice-lyrics-sync-btn"
+                          onClick={() => {
+                            manualLyricsScrollUntil.current = 0;
+                            setLyricsDetached(false);
+                            scrollToActiveCue(true);
+                          }}
+                        >
+                          {t('回到当前句')}
+                        </button>
+                      ) : null}
+                    </>
+                  ) : (
+                    <div className="voice-lyrics-fallback">
+                      <p className="voice-lyric-live">{cueText || t('当前时间没有字幕')}</p>
+                      {cueText && prefs.settings.contentTranslationEnabled ? <TranslateText text={cueText} /> : null}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="voice-tracklist-panel">
+                  {navItems.length > 0 ? (
+                    <ol className="media-playlist">
+                      {navItems.map((row, idx) => {
+                        const isCurrent = row.chapterId === effectiveChapterId;
+                        const href = watchHref(row.chapterId);
+                        return (
+                          <li key={row.chapterId}>
+                            <a
+                              href={href}
+                              aria-current={isCurrent ? 'page' : undefined}
+                              className={`media-playlist-row${isCurrent ? ' is-current' : ''}`}
+                              onClick={(e) => navigateClick(e, navFn, href)}
+                            >
+                              <span className="media-playlist-index">
+                                {isCurrent ? (
+                                  <span className="media-eq-bars" aria-hidden="true">
+                                    <i />
+                                    <i />
+                                    <i />
+                                  </span>
+                                ) : (
+                                  String(idx + 1).padStart(2, '0')
+                                )}
+                              </span>
+                              <span className="media-playlist-title">{row.title}</span>
+                            </a>
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  ) : (
+                    <p className="voice-tracklist-empty">{t('当前仅此一条音轨')}</p>
+                  )}
+                  {nextNavCursor ? (
+                    <button type="button" className="chip" disabled={loadingMoreNav} onClick={() => void loadMoreNav()}>
+                      {loadingMoreNav ? t('正在加载') : t('加载更多音轨')}
+                    </button>
+                  ) : null}
+                </div>
+              )}
+            </aside>
+          ) : null}
         </div>
+      );
+    }
 
-        {subtitleErrors.length ? (
-          <StatusMessage tone="warning" title={t('部分字幕不可用')}>
-            {subtitleErrors.join('；')}
-            <button
-              className="chip"
-              onClick={() => {
-                setSubtitleErrors([]);
-                setSubtitleAttempt((value) => value + 1);
-              }}
+    // ==================== VIDEO EDITORIAL CINEMA (and embedded video/audio) ====================
+    return (
+      <div className={`media-stage${!embedded && !audio ? ' video-cinema-layout' : ''}${hasEpisodes ? ' has-episodes' : ''}`}>
+        <div className="video-cinema-main">
+          {prefs.error ? <p role="status">{prefs.error}</p> : null}
+          {controlNotice}
+
+          <div className="video-cinema-stage-wrap">
+            <MediaSurface
+              audio={audio}
+              globalShortcuts={!embedded}
+              title={reader.workTitle || reader.title}
+              subtitle={reader.title}
+              qualityLabel={!audio ? activeChoice?.label : undefined}
+              onPlaybackRateChange={handleRateChange}
+              artwork={
+                workData?.coverAuthorization ? (
+                  <CoverImage authorization={workData.coverAuthorization} alt={workData.title} />
+                ) : undefined
+              }
+              settings={settingsNode}
             >
-              {t('重新加载字幕')}
-            </button>
-          </StatusMessage>
-        ) : null}
+              {mediaChild}
+            </MediaSurface>
 
-        {audio && reader.subtitles?.length ? (
-          <section className="audio-subtitles" aria-label={t('音声字幕')}>
-            <div className="action-row" style={{ marginBottom: 8 }}>
-              <label>
-                {t('字幕轨道')}
-                <select
-                  aria-label={t('音声字幕轨道')}
-                  value={subtitleIndex}
-                  onChange={(event) => setSubtitleIndex(Number(event.target.value))}
-                >
-                  {reader.subtitles.map((track, index) => (
-                    <option key={index} value={index}>
-                      {track.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <p>{cueText || t('当前时间没有字幕')}</p>
-            {cueText && prefs.settings.contentTranslationEnabled ? <TranslateText text={cueText} /> : null}
-            {cueList.length > 0 ? (
-              <details>
-                <summary>
-                  {t('字幕时间轴')} ({cueList.length})
-                </summary>
-                <div className="voice-cue-list">
-                  {cueList.map((cue, i) => (
+            {autoNextCountdown !== null && navState.data?.next ? (
+              <div className="video-autonext-banner" role="status">
+                <span>
+                  {t('{seconds} 秒后播放下一集：', { seconds: autoNextCountdown })}
+                  <strong>{navState.data.next.title}</strong>
+                </span>
+                <div className="video-autonext-actions">
+                  <button
+                    type="button"
+                    className="primary-link"
+                    onClick={() => {
+                      const nextId = navState.data?.next?.chapterId;
+                      setAutoNextCountdown(null);
+                      if (nextId) goChapter(nextId);
+                    }}
+                  >
+                    {t('立即播放')}
+                  </button>
+                  <button type="button" className="chip" onClick={() => setAutoNextCountdown(null)}>
+                    {t('取消')}
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </div>
+
+          {!embedded ? (
+            <div className="video-editorial-meta">
+              <div className="video-editorial-heading">
+                <h1>{reader.workTitle || t('视频播放器')}</h1>
+                <div className="video-editorial-subline">
+                  <span className="video-source-tag">{sourceNames[reader.source] ?? reader.source}</span>
+                  {reader.title && reader.title.trim() !== reader.workTitle?.trim() ? (
+                    <span>{reader.title}</span>
+                  ) : null}
+                  {workData?.authors?.length ? (
+                    <span>
+                      {workData.authors
+                        .map((a) => (typeof a === 'string' ? a : String(a.name ?? a.label ?? '')))
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="video-editorial-toolbar">
+                <div className="video-toolbar-primary">
+                  <FavoriteButton work={favWork} navigate={navFn} className="chip media-fav-btn" />
+                  {canDownloadMedia ? (
+                    <MediaDownloadButton
+                      source={reader.source}
+                      workId={reader.workId}
+                      chapterId={effectiveChapterId}
+                      chapterTitle={reader.title || reader.workTitle}
+                      mediaKind="video"
+                      navigate={navFn}
+                      mediaChoices={mediaChoices}
+                      activeChoiceId={activeChoice?.id}
+                      offlineTaskId={offlineTaskId}
+                    />
+                  ) : null}
+                  {hasEpisodes ? (
                     <button
-                      key={i}
                       type="button"
-                      className={`voice-cue-row ${i === activeCueIdx ? 'active' : ''}`}
+                      className={`chip video-autonext-toggle${videoAutoNext ? ' active' : ''}`}
+                      aria-pressed={videoAutoNext}
                       onClick={() => {
-                        if (mediaRef.current) {
-                          mediaRef.current.currentTime = cue.startTime;
-                          void mediaRef.current.play().catch(() => {});
-                        }
+                        const next = !videoAutoNext;
+                        setVideoAutoNext(next);
+                        writeStoredFlag('hp-video-autoplay-next', next ? '1' : '0');
                       }}
                     >
-                      <small style={{ fontVariantNumeric: 'tabular-nums', opacity: 0.7 }}>
-                        {Math.floor(cue.startTime / 60)}:{String(Math.floor(cue.startTime % 60)).padStart(2, '0')}
-                      </small>
-                      <span>{cue.text}</span>
+                      {videoAutoNext ? t('自动连播：开') : t('自动连播：关')}
                     </button>
-                  ))}
+                  ) : null}
                 </div>
-              </details>
+
+                {(mediaChoices?.length ?? 0) > 1 && onSelectChoice ? (
+                  <div className="video-quality-strip" role="group" aria-label={t('清晰度切换')}>
+                    {mediaChoices!.map((choice) => (
+                      <button
+                        key={choice.id}
+                        type="button"
+                        className={`chip video-quality-pill${choice.id === activeChoice?.id ? ' active' : ''}`}
+                        aria-pressed={choice.id === activeChoice?.id}
+                        onClick={() => onSelectChoice(choice)}
+                      >
+                        {choice.label}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+
+              {subtitleErrors.length ? (
+                <StatusMessage tone="warning" title={t('部分字幕不可用')}>
+                  {subtitleErrors.join('；')}
+                  <button
+                    className="chip"
+                    onClick={() => {
+                      setSubtitleErrors([]);
+                      setSubtitleAttempt((value) => value + 1);
+                    }}
+                  >
+                    {t('重新加载字幕')}
+                  </button>
+                </StatusMessage>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+
+        {hasEpisodes ? (
+          <aside className="video-episodes-rail" aria-label={t('选集列表')}>
+            <header className="video-episodes-header">
+              <h2>{t('选集')}</h2>
+              <span>
+                {navItems.findIndex((row) => row.chapterId === effectiveChapterId) + 1 || 1} / {navItems.length}
+              </span>
+            </header>
+            <ol className="media-playlist">
+              {navItems.map((row, idx) => {
+                const isCurrent = row.chapterId === effectiveChapterId;
+                const href = watchHref(row.chapterId);
+                return (
+                  <li key={row.chapterId}>
+                    <a
+                      href={href}
+                      aria-current={isCurrent ? 'page' : undefined}
+                      className={`media-playlist-row${isCurrent ? ' is-current' : ''}`}
+                      onClick={(e) => navigateClick(e, navFn, href)}
+                    >
+                      <span className="media-playlist-index">
+                        {isCurrent ? (
+                          <span className="media-eq-bars" aria-hidden="true">
+                            <i />
+                            <i />
+                            <i />
+                          </span>
+                        ) : (
+                          String(idx + 1).padStart(2, '0')
+                        )}
+                      </span>
+                      <span className="media-playlist-title">{row.title}</span>
+                    </a>
+                  </li>
+                );
+              })}
+            </ol>
+            {nextNavCursor ? (
+              <button type="button" className="chip" disabled={loadingMoreNav} onClick={() => void loadMoreNav()}>
+                {loadingMoreNav ? t('正在加载') : t('加载更多选集')}
+              </button>
             ) : null}
-          </section>
+          </aside>
         ) : null}
       </div>
     );
@@ -1007,7 +1765,9 @@ export function ReaderPage({
   const [mediaError, setMediaError] = useState<string>();
   const [saveError, setSaveError] = useState<string>();
   const [localPage, setLocalPage] = useState<{ key: string; page: number }>();
-  const [selectedMedia, setSelectedMedia] = useState<{ auth: MediaTokenRequest; format?: string }>();
+  const [selectedMedia, setSelectedMedia] = useState<{ auth: MediaTokenRequest; format?: string; choiceId?: string }>();
+  const [availableChoices, setAvailableChoices] = useState<MediaChoiceItem[]>([]);
+  const [activeChoiceId, setActiveChoiceId] = useState('');
 
   const shared = useSharedState();
   const pageCount = state.data?.offlineContent?.blocks?.length ?? state.data?.blocks?.length ?? state.data?.pages?.length ?? 0;
@@ -1197,17 +1957,66 @@ export function ReaderPage({
     }
   }, [reader?.webPlayer?.playerId, shared.incognito, reader?.category, progressKey, recordVisit, active]);
 
+  const sourceNames = useContext(SourceNames);
+  const sourceCatalog = useContext(SourceCatalog);
+  const sourceRecord = sourceCatalog.data?.find((item) => item.source === source);
   const workHref = '/work/' + [source, workId].map(encodeURIComponent).join('/');
+  const sourceHref = '/source/' + encodeURIComponent(source);
   const offlineTask = reader?.offlineTaskId ?? reader?.partialOfflineTaskId;
   const offlineHref = offlineTask
     ? '/offline/' + encodeURIComponent(offlineTask) + (reader?.offlineTaskId ? '' : '?incomplete=1')
     : undefined;
+  const isArticleView = Boolean(reader && (reader.mediaKind === 'article' || reader.blocks || reader.offlineContent?.blocks));
 
   return (
     <ReadingChrome active={!embedded && Boolean(reader && ['comic', 'novel'].includes(reader.mediaKind))}>
-      {!embedded ? (
+      {!embedded && isArticleView && reader ? (
+        <div className="article-work-topbar reader-article-topbar">
+          <div className="reader-article-topbar-left">
+            <a
+              className="work-source-pill"
+              href={sourceHref}
+              onClick={(event) => navigateClick(event, navigate, sourceHref)}
+            >
+              <SourceAvatar
+                sourceKey={source}
+                name={sourceNames[source] ?? source}
+                category={String(sourceRecord?.manifest?.category ?? reader.category ?? '')}
+                brandColor={sourceRecord?.manifest?.color}
+                size="sm"
+              />
+              <span>{sourceNames[source] ?? source}</span>
+            </a>
+            <a
+              className="editorial-inline-link reader-work-link"
+              href={workHref}
+              onClick={(event) => navigateClick(event, navigate, workHref)}
+            >
+              {t('作品详情')}
+            </a>
+          </div>
+          <div className="article-work-topbar-actions">
+            {reader.offlineContent ? <span className="chip">{t('本地离线')}</span> : null}
+            {shared.incognito ? <span className="muted">{t('无痕浏览，不保存进度')}</span> : null}
+            <FavoriteButton
+              work={{ source, workId, title: reader.workTitle || reader.title || workId }}
+              className="chip media-fav-btn"
+              navigate={navigate}
+            />
+            <MediaDownloadButton
+              source={source}
+              workId={workId}
+              chapterId={chapterId}
+              chapterTitle={reader.workTitle || reader.title}
+              mediaKind="article"
+              offlineTaskId={reader.offlineTaskId}
+              navigate={navigate}
+            />
+          </div>
+        </div>
+      ) : !embedded ? (
         <div className="reader-top">
-          <a className="navigation-link" href={workHref} onClick={(event) => navigateClick(event, navigate, workHref)}>
+          <a className="editorial-inline-link reader-work-link" href={workHref} onClick={(event) => navigateClick(event, navigate, workHref)}>
             {t('作品详情')}
           </a>
           <div className="action-row" style={{ margin: 0 }}>
@@ -1222,7 +2031,7 @@ export function ReaderPage({
                 {reader?.offlineTaskId ? t('使用离线文件打开') : t('边下边读（离线缓存）')}
               </a>
             ) : null}
-            <span>{shared.incognito ? t('无痕浏览，不保存进度') : ''}</span>
+            {shared.incognito ? <span>{t('无痕浏览，不保存进度')}</span> : null}
           </div>
         </div>
       ) : null}
@@ -1266,7 +2075,7 @@ export function ReaderPage({
       ) : null}
 
       <StateView loading={state.loading} error={state.error} empty={false}>
-        {reader && !reader.webPlayer && !['video', 'voice'].includes(reader.mediaKind) && !embedded ? (
+        {reader && !reader.webPlayer && !['video', 'voice', 'article'].includes(reader.mediaKind) && !isArticleView && !embedded ? (
           <ReaderNavigation source={source} workId={workId} chapterId={chapterId} />
         ) : null}
         <section className={'reader-canvas reader-kind-' + (reader?.mediaKind ?? 'loading')}>
@@ -1293,6 +2102,19 @@ export function ReaderPage({
               reader={reader}
               mediaKind={reader.mediaKind}
               formatHint={selectedMedia?.format ?? reader.format}
+              navigate={navigate}
+              chapterId={chapterId}
+              embedded={embedded}
+              offlineTaskId={reader.offlineTaskId}
+              mediaChoices={availableChoices.length ? availableChoices : reader.mediaChoices}
+              activeChoiceId={selectedMedia?.choiceId ?? activeChoiceId}
+              onSelectChoice={(choice) => {
+                preservePosition();
+                setMediaError(undefined);
+                setSelectedMedia({ auth: choice.mediaAuthorization, format: choice.format, choiceId: choice.id });
+                setActiveChoiceId(choice.id);
+                setTokenAttempt(0);
+              }}
               playbackOptions={
                 reader.mediaAuthorization &&
                 ['video', 'voice'].includes(reader.mediaKind) &&
@@ -1304,6 +2126,10 @@ export function ReaderPage({
                     chapterId={chapterId}
                     initialItems={reader.mediaChoices}
                     failed={mediaError}
+                    onStateChange={(items, selected) => {
+                      setAvailableChoices(items);
+                      if (selected) setActiveChoiceId(selected);
+                    }}
                     onSelect={(auth, fmt) => {
                       preservePosition();
                       setMediaError(undefined);
@@ -1336,7 +2162,7 @@ export function ReaderPage({
             />
           ) : null}
         </section>
-        {reader && !reader.webPlayer && (['video', 'voice'].includes(reader.mediaKind) || (reader.offlineContent && reader.mediaKind === 'comic')) && !embedded ? (
+        {reader && !reader.webPlayer && reader.offlineContent && reader.mediaKind === 'comic' && !embedded ? (
           <ReaderNavigation source={source} workId={workId} chapterId={chapterId} />
         ) : null}
         {reader?.category === 'live' ? (

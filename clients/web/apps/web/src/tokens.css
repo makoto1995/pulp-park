@@ -1,8 +1,9 @@
 @layer reset, tokens, base, components, utilities;
 
 /*
- * HentaiPark Unified Lightweight Arco Token System
- * Single source of truth for Light & Dark cool-neutral palettes, typography, spacing, radii & elevation.
+ * PulpPark Editorial Paper & Ink Token System (Anthropic DESIGN.md inspired)
+ * Warm ivory paper (#faf9f5), oat controls (#f5f4ed / #e8e6dc), ink fills (#141413),
+ * hairline rules (#dedcd1), and zero decorative drop-shadows so artwork carries all color.
  * Breakpoints adjust layout density only — never color language.
  */
 @layer tokens {
@@ -14,40 +15,41 @@
 
     /* Typography */
     --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI Variable', 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei UI', sans-serif;
-    --font-mono: 'Cascadia Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
+    --font-serif: 'Source Serif 4', 'Noto Serif SC', 'Songti SC', 'STSong', 'Times New Roman', Georgia, serif;
+    --font-mono: 'JetBrains Mono', 'Cascadia Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
     font-family: var(--font-sans);
 
-    /* Editorial Canvas & Hairline Surface Ladder (Light — Apple / Linear / Notion Craft) */
-    --color-bg-1: #ffffff;
-    --sidebar-bg: #f7f8fa;
-    --color-bg-2: #ffffff;
-    --color-bg-3: #f6f7f9;
-    --color-bg-4: #eceef2;
-    --color-bg-5: #ffffff;
+    /* Warm Ivory Canvas & Oat Surface Ladder (Light) */
+    --color-bg-1: #faf9f5;
+    --sidebar-bg: #f5f4ed;
+    --color-bg-2: #faf9f5;
+    --color-bg-3: #f5f4ed;
+    --color-bg-4: #e8e6dc;
+    --color-bg-5: #faf9f5;
 
-    --color-fill-1: #f5f6f8;
-    --color-fill-2: #eceef2;
-    --color-fill-3: #e3e6ed;
-    --color-fill-4: #c9cdd4;
+    --color-fill-1: #f5f4ed;
+    --color-fill-2: #e8e6dc;
+    --color-fill-3: #dedcd1;
+    --color-fill-4: #c2c0b6;
 
-    --color-text-1: #14171f;
-    --color-text-2: #4b5563;
-    --color-text-3: #788292;
-    --color-text-4: #b8c0cc;
+    --color-text-1: #141413;
+    --color-text-2: #5e5d59;
+    --color-text-3: #87867f;
+    --color-text-4: #b0aea5;
 
-    --color-border-1: rgb(15 23 42 / 8%);
-    --color-border-2: rgb(15 23 42 / 14%);
-    --color-border-3: rgb(15 23 42 / 24%);
+    --color-border-1: #dedcd1;
+    --color-border-2: #c2c0b6;
+    --color-border-3: #9e9c92;
 
-    /* Restraint Elevation: zero heavy card drop-shadows on flat canvas */
+    /* Zero decorative shadows: depth comes from tone steps & 1px hairlines */
     --surface-card-shadow: none;
-    --input-bg: #f8f9fb;
-    --input-bg-hover: #f3f5f8;
-    --input-border: rgb(15 23 42 / 15%);
-    --input-border-hover: rgb(15 23 42 / 28%);
-    --btn-secondary-bg: #ffffff;
-    --btn-secondary-hover: #f4f5f7;
-    --btn-secondary-border: rgb(15 23 42 / 14%);
+    --input-bg: #f5f4ed;
+    --input-bg-hover: #efede4;
+    --input-border: #dedcd1;
+    --input-border-hover: #c2c0b6;
+    --btn-secondary-bg: #e8e6dc;
+    --btn-secondary-hover: #dedcd1;
+    --btn-secondary-border: #dedcd1;
     --btn-secondary-shadow: none;
 
     /* Semantic Application Tokens */
@@ -55,158 +57,159 @@
     background: var(--color-bg-1);
 
     --desktop-bg: var(--color-bg-1);
-    --desktop-solid: var(--color-bg-2);
-    --desktop-fill: rgb(255 255 255 / 88%);
-    --desktop-panel: var(--color-bg-2);
-    --desktop-rim: var(--color-border-2);
-    --desktop-highlight: rgb(255 255 255 / 90%);
-    --desktop-reflection: rgb(255 255 255 / 72%);
+    --desktop-solid: #f5f4ed;
+    --desktop-fill: rgb(250 249 245 / 92%);
+    --desktop-panel: #f5f4ed;
+    --desktop-rim: var(--color-border-1);
+    --desktop-highlight: rgb(255 255 255 / 72%);
+    --desktop-reflection: rgb(255 255 255 / 50%);
     --desktop-selected: var(--control-soft);
-    --desktop-cool: rgb(22 93 255 / 4%);
-    --desktop-warm: rgb(64 128 255 / 3%);
+    --desktop-cool: transparent;
+    --desktop-warm: transparent;
     --desktop-lilac: transparent;
-    --desktop-shadow: 0 1px 2px rgb(29 33 41 / 4%), 0 6px 20px rgb(29 33 41 / 5%);
-    --desktop-glass-shadow: 0 4px 16px rgb(29 33 41 / 6%), 0 1px 2px rgb(29 33 41 / 4%);
-    --floating-glass: rgb(255 255 255 / 90%);
+    --desktop-shadow: 0 2px 10px rgb(20 20 19 / 6%), 0 1px 2px rgb(20 20 19 / 4%);
+    --desktop-glass-shadow: 0 6px 20px rgb(20 20 19 / 8%), 0 1px 2px rgb(20 20 19 / 5%);
+    --floating-glass: rgb(250 249 245 / 94%);
 
     --browse-text: var(--color-text-1);
-    --browse-surface: var(--color-bg-2);
+    --browse-surface: var(--color-bg-1);
     --browse-muted: var(--color-text-2);
-    --browse-border: var(--color-border-2);
-    --cover-surface: #eceff4;
-    --cover-inner-border: rgb(29 33 41 / 8%);
+    --browse-border: var(--color-border-1);
+    --cover-surface: #eceae0;
+    --cover-inner-border: rgb(20 20 19 / 7%);
     --browse-active: var(--control-soft);
     --browse-accent: var(--control-accent);
 
-    --control-surface: var(--color-fill-2);
-    --control-text: var(--color-text-1);
-    --control-border: transparent;
-    --control-input-border: var(--color-border-2);
-    --control-hover: var(--color-fill-3);
-    --control-disabled: #ebedf2;
+    --control-surface: var(--color-fill-1);
+    --control-text: #30302e;
+    --control-border: var(--color-border-1);
+    --control-input-border: var(--color-border-1);
+    --control-hover: var(--color-fill-2);
+    --control-disabled: #efede4;
 
-    /* Dynamic Seed-Driven Accent Tokens (updated by applySeedTheme) */
-    --control-accent: #165dff;
-    --control-accent-hover: #4080ff;
-    --control-soft: #e8f3ff;
-    --control-soft-border: #bedaff;
-    --control-accent-shadow: rgb(22 93 255 / 20%);
+    /* Default Ink-on-Paper Accent (updated by applySeedTheme when user chooses a custom tint) */
+    --control-accent: #141413;
+    --control-accent-hover: #30302e;
+    --control-soft: #e8e6dc;
+    --control-soft-border: #c2c0b6;
+    --control-accent-shadow: rgb(20 20 19 / 12%);
 
-    /* Radii & Spacing Scale */
+    /* Radii Scale (Anthropic restrained geometry) */
     --control-radius: 8px;
-    --cover-radius: 10px;
+    --cover-radius: 6px;
     --card-radius: 12px;
     --sheet-radius: 16px;
-    --pill-radius: 999px;
+    --pill-radius: 9999px;
 
     --action: var(--control-accent);
-    --on-action: var(--user-on-accent, #ffffff);
+    --on-action: var(--user-on-accent, #faf9f5);
     --focus: var(--control-accent);
     --navigation-selected: var(--control-soft);
 
-    /* Semantic Status Colors */
-    --success: #00b42a;
-    --success-soft: rgb(0 180 42 / 10%);
-    --success-border: rgb(0 180 42 / 26%);
-    --warning: #ff7d00;
-    --warning-soft: rgb(255 125 0 / 10%);
-    --warning-border: rgb(255 125 0 / 26%);
-    --danger: #f53f3f;
-    --danger-soft: rgb(245 63 63 / 10%);
-    --danger-border: rgb(245 63 63 / 26%);
+    /* Semantic Status Colors (warm-editorial, high legibility) */
+    --success: #2f7d4b;
+    --success-soft: rgb(47 125 75 / 10%);
+    --success-border: rgb(47 125 75 / 26%);
+    --warning: #a86414;
+    --warning-soft: rgb(168 100 20 / 10%);
+    --warning-border: rgb(168 100 20 / 26%);
+    --danger: #c43b31;
+    --danger-soft: rgb(196 59 49 / 9%);
+    --danger-border: rgb(196 59 49 / 26%);
   }
 
   :root[data-theme='dark'] {
     color-scheme: dark;
 
-    /* Editorial Canvas & Hairline Surface Ladder (Dark — Linear / Raycast Craft) */
-    --color-bg-1: #0e1014;
-    --sidebar-bg: #13161c;
-    --color-bg-2: #171a22;
-    --color-bg-3: #1e222b;
-    --color-bg-4: #272b36;
-    --color-bg-5: #303542;
+    /* Warm Ink Canvas & Charcoal Surface Ladder (Dark) */
+    --color-bg-1: #141413;
+    --sidebar-bg: #191917;
+    --color-bg-2: #141413;
+    --color-bg-3: #1e1e1c;
+    --color-bg-4: #262624;
+    --color-bg-5: #1e1e1c;
 
-    --color-fill-1: rgb(255 255 255 / 4.5%);
-    --color-fill-2: rgb(255 255 255 / 8%);
-    --color-fill-3: rgb(255 255 255 / 13%);
-    --color-fill-4: rgb(255 255 255 / 18%);
+    --color-fill-1: #1e1e1c;
+    --color-fill-2: #262624;
+    --color-fill-3: #30302e;
+    --color-fill-4: #3d3d3a;
 
-    --color-text-1: rgb(255 255 255 / 93%);
-    --color-text-2: rgb(255 255 255 / 68%);
-    --color-text-3: rgb(255 255 255 / 48%);
-    --color-text-4: rgb(255 255 255 / 26%);
+    --color-text-1: #faf9f5;
+    --color-text-2: #b0aea5;
+    --color-text-3: #87867f;
+    --color-text-4: #5e5d59;
 
-    --color-border-1: rgb(255 255 255 / 8%);
-    --color-border-2: rgb(255 255 255 / 13%);
-    --color-border-3: rgb(255 255 255 / 22%);
+    --color-border-1: #2b2b28;
+    --color-border-2: #3d3d3a;
+    --color-border-3: #545450;
 
-    /* Restraint Elevation (Dark) */
     --surface-card-shadow: none;
-    --input-bg: rgb(255 255 255 / 4.5%);
-    --input-bg-hover: rgb(255 255 255 / 7%);
-    --input-border: rgb(255 255 255 / 14%);
-    --input-border-hover: rgb(255 255 255 / 24%);
-    --btn-secondary-bg: rgb(255 255 255 / 5.5%);
-    --btn-secondary-hover: rgb(255 255 255 / 10%);
-    --btn-secondary-border: rgb(255 255 255 / 12%);
+    --input-bg: #1e1e1c;
+    --input-bg-hover: #262624;
+    --input-border: #3d3d3a;
+    --input-border-hover: #545450;
+    --btn-secondary-bg: #262624;
+    --btn-secondary-hover: #30302e;
+    --btn-secondary-border: #3d3d3a;
     --btn-secondary-shadow: none;
 
     color: var(--color-text-1);
     background: var(--color-bg-1);
 
     --desktop-bg: var(--color-bg-1);
-    --desktop-solid: var(--color-bg-2);
-    --desktop-fill: rgb(29 31 35 / 88%);
-    --desktop-panel: var(--color-bg-2);
+    --desktop-solid: #1e1e1c;
+    --desktop-fill: rgb(20 20 19 / 92%);
+    --desktop-panel: #1e1e1c;
     --desktop-rim: var(--color-border-2);
-    --desktop-highlight: rgb(255 255 255 / 6%);
-    --desktop-reflection: rgb(255 255 255 / 4%);
+    --desktop-highlight: rgb(255 255 255 / 5%);
+    --desktop-reflection: rgb(255 255 255 / 3%);
     --desktop-selected: var(--control-soft);
-    --desktop-cool: rgb(60 126 255 / 6%);
-    --desktop-warm: rgb(60 126 255 / 4%);
+    --desktop-cool: transparent;
+    --desktop-warm: transparent;
     --desktop-lilac: transparent;
-    --desktop-shadow: 0 2px 8px rgb(0 0 0 / 24%), 0 12px 32px rgb(0 0 0 / 32%);
-    --desktop-glass-shadow: inset 0 1px 0 rgb(255 255 255 / 6%), 0 8px 28px rgb(0 0 0 / 34%);
-    --floating-glass: rgb(29 31 35 / 90%);
+    --desktop-shadow: 0 4px 16px rgb(0 0 0 / 32%);
+    --desktop-glass-shadow: inset 0 1px 0 rgb(255 255 255 / 5%), 0 8px 28px rgb(0 0 0 / 40%);
+    --floating-glass: rgb(26 26 24 / 94%);
 
     --browse-text: var(--color-text-1);
-    --browse-surface: var(--color-bg-2);
+    --browse-surface: var(--color-bg-1);
     --browse-muted: var(--color-text-2);
-    --browse-border: var(--color-border-2);
-    --cover-surface: #1b1d22;
-    --cover-inner-border: rgb(255 255 255 / 9%);
+    --browse-border: var(--color-border-1);
+    --cover-surface: #1e1e1c;
+    --cover-inner-border: rgb(250 249 245 / 8%);
     --browse-active: var(--control-soft);
 
     --control-surface: var(--color-fill-2);
-    --control-text: var(--color-text-1);
-    --control-border: transparent;
+    --control-text: #faf9f5;
+    --control-border: var(--color-border-2);
     --control-input-border: var(--color-border-2);
     --control-hover: var(--color-fill-3);
-    --control-disabled: rgb(255 255 255 / 6%);
+    --control-disabled: #1e1e1c;
 
-    --control-accent: #3c7eff;
-    --control-accent-hover: #6aa1ff;
-    --control-soft: rgb(60 126 255 / 16%);
-    --control-soft-border: rgb(60 126 255 / 32%);
-    --control-accent-shadow: rgb(60 126 255 / 26%);
+    --control-accent: #faf9f5;
+    --control-accent-hover: #e8e6dc;
+    --control-soft: #262624;
+    --control-soft-border: #3d3d3a;
+    --control-accent-shadow: rgb(0 0 0 / 28%);
 
-    --success: #23c343;
-    --success-soft: rgb(35 195 67 / 14%);
-    --success-border: rgb(35 195 67 / 30%);
-    --warning: #ff9a2e;
-    --warning-soft: rgb(255 154 46 / 14%);
-    --warning-border: rgb(255 154 46 / 30%);
-    --danger: #f76560;
-    --danger-soft: rgb(247 101 96 / 14%);
-    --danger-border: rgb(247 101 96 / 30%);
+    --on-action: var(--user-on-accent, #141413);
+
+    --success: #5cc480;
+    --success-soft: rgb(92 196 128 / 12%);
+    --success-border: rgb(92 196 128 / 28%);
+    --warning: #e09f4c;
+    --warning-soft: rgb(224 159 76 / 12%);
+    --warning-border: rgb(224 159 76 / 28%);
+    --danger: #e56b63;
+    --danger-soft: rgb(229 107 99 / 12%);
+    --danger-border: rgb(229 107 99 / 28%);
   }
 }
 
 @layer base {
   ::selection {
     background: var(--control-soft);
-    color: var(--control-text);
+    color: var(--color-text-1);
   }
   :focus-visible {
     outline: 2px solid var(--focus);

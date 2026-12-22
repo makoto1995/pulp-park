@@ -4,7 +4,7 @@ import {api,allPages,type Source} from './api.js';
 import {domainOrder,categoryLabels} from './browse-ui.js';
 import {t} from './i18n.js';
 import {languages} from '@hentai-park/domain-model';
-export function CollectionPreferences({settings,onChange,kind,disabled=false}:{settings:Record<string,unknown>;onChange:(patch:Record<string,string[]>)=>void;kind:'home'|'sources'|'languages';disabled?:boolean}){
+export function CollectionPreferences({settings,onChange,kind,disabled=false,hideLegend=false}:{settings:Record<string,unknown>;onChange:(patch:Record<string,string[]>)=>void;kind:'home'|'sources'|'languages';disabled?:boolean;hideLegend?:boolean}){
  const [sources,setSources]=useState<Source[]>([]),[error,setError]=useState('');
  useEffect(()=>{if(kind==='sources')void allPages(api.sources).then(setSources).catch(error=>setError(String(error.message)));},[kind]);
  const key=kind==='home'?'homeCategories':kind==='sources'?'aggregateExcluded':'translateTargets';
@@ -28,16 +28,24 @@ export function CollectionPreferences({settings,onChange,kind,disabled=false}:{s
    const confirmed=await confirmAction({title:t('恢复默认顺序'),description:t('将替换当前手动排列的分类顺序，是否继续？'),confirmLabel:t('恢复')});
    if(confirmed)onChange({domainOrder:[...domainOrder]});
  };
- return <fieldset disabled={disabled}>
-   <legend>{t(kind==='home'?'首页内容与顺序':kind==='sources'?'排除聚合搜索站点':'搜索翻译目标语言')}</legend>
+ return <fieldset className={'collection-pref-group is-' + kind} disabled={disabled}>
+   {!hideLegend ? <legend>{t(kind==='home'?'首页内容与顺序':kind==='sources'?'排除聚合搜索站点':'搜索翻译目标语言')}</legend> : null}
    {error?<p role="status">{error}</p>:null}
-   {kind==='home'&&<button type="button" className="chip" disabled={domains.every((d,i)=>d===domainOrder[i])} onClick={()=>void resetOrder()}>{t('恢复默认顺序')}</button>}
-   {choices.map(([id,label],index)=><div className="action-row" key={id}>
-     <label><input type="checkbox" checked={chosen.includes(String(id))} disabled={kind==='home'&&chosen.length===1&&chosen[0]===id} onChange={event=>toggle(String(id),event.target.checked)}/>{label}</label>
-     {kind==='home'&&<>
-       <button type="button" className="chip" disabled={index===0} aria-label={label+' '+t('上移')} onClick={()=>move(index,-1)}>{t('上移')}</button>
-       <button type="button" className="chip" disabled={index===domains.length-1} aria-label={label+' '+t('下移')} onClick={()=>move(index,1)}>{t('下移')}</button>
-     </>}
-   </div>)}
+   {kind==='home'&&<div className="order-pref-toolbar"><button type="button" className="chip" disabled={domains.every((d,i)=>d===domainOrder[i])} onClick={()=>void resetOrder()}>{t('恢复默认顺序')}</button></div>}
+   {kind==='home' ? (
+     <div className="order-pref-list">
+       {choices.map(([id,label],index)=><div className="order-pref-row" key={id}>
+         <label className="settings-inline-check"><input type="checkbox" checked={chosen.includes(String(id))} disabled={chosen.length===1&&chosen[0]===id} onChange={event=>toggle(String(id),event.target.checked)}/>{label}</label>
+         <div className="order-pref-btns">
+           <button type="button" className="chip" disabled={index===0} aria-label={label+' '+t('上移')} onClick={()=>move(index,-1)}>{t('上移')}</button>
+           <button type="button" className="chip" disabled={index===domains.length-1} aria-label={label+' '+t('下移')} onClick={()=>move(index,1)}>{t('下移')}</button>
+         </div>
+       </div>)}
+     </div>
+   ) : (
+     <div className="checkbox-grid">
+       {choices.map(([id,label])=><label className="settings-inline-check" key={id}><input type="checkbox" checked={chosen.includes(String(id))} onChange={event=>toggle(String(id),event.target.checked)}/>{label}</label>)}
+     </div>
+   )}
  </fieldset>;
 }

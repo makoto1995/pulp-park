@@ -23,6 +23,7 @@ import { SourceManagement } from '../source-management.js';
 import { ReadVerification, SourceLoginControls } from '../source-login-controls.js';
 import { SourcePackageControls } from '../source-packages-controls.js';
 import { SourceAvatar, summarizeSourceCapabilities } from '../home-source.js';
+import { SourceAccountSheet, parsePastedCredentials } from '../shared/source-account-sheet.js';
 import { WorkCard, WorkGrid } from '../shared/work-card.js';
 import {
   QuickSubscribeButton,
@@ -31,51 +32,7 @@ import {
   splitFilterPayload,
 } from '../subscription-condition.js';
 
-/** Parses pasted Cookie strings (`k=v; k2=v2`), `Cookie:` HTTP headers, Netscape cookies, or JSON into a clean Record. */
-export function parsePastedCredentials(raw: string): Record<string, string> | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  try {
-    const parsed = JSON.parse(trimmed);
-    if (Array.isArray(parsed)) {
-      const out: Record<string, string> = {};
-      for (const item of parsed) {
-        if (item && typeof item === 'object' && typeof item.name === 'string' && typeof item.value === 'string') {
-          out[item.name] = item.value;
-        }
-      }
-      if (Object.keys(out).length) return out;
-    } else if (parsed && typeof parsed === 'object') {
-      const out: Record<string, string> = {};
-      for (const [k, v] of Object.entries(parsed)) {
-        if (typeof v === 'string' || typeof v === 'number') out[k] = String(v);
-      }
-      if (Object.keys(out).length) return out;
-    }
-  } catch {
-    /* Not JSON — try Netscape or header format */
-  }
-  const lines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  if (lines.some((l) => l.split('\t').length >= 7)) {
-    const out: Record<string, string> = {};
-    for (const line of lines) {
-      if (line.startsWith('#')) continue;
-      const cols = line.split('\t');
-      if (cols.length >= 7 && cols[5]) out[cols[5]] = cols[6] ?? '';
-    }
-    if (Object.keys(out).length) return out;
-  }
-  const cleaned = trimmed.replace(/^cookie\s*:\s*/i, '');
-  const out: Record<string, string> = {};
-  for (const part of cleaned.split(';')) {
-    const eq = part.indexOf('=');
-    if (eq <= 0) continue;
-    const k = part.slice(0, eq).trim();
-    const v = part.slice(eq + 1).trim();
-    if (k) out[k] = v;
-  }
-  return Object.keys(out).length ? out : null;
-}
+export { parsePastedCredentials };
 
 export type ReviewSource = Source & {
   version?: string;
@@ -87,7 +44,15 @@ export type ReviewSource = Source & {
   };
 };
 
-export function SourceStatus({ source, manifest }: { source: Source; manifest: Record<string, unknown> }) {
+export function SourceStatus({
+  source,
+  manifest,
+  onOpenLogin,
+}: {
+  source: Source;
+  manifest: Record<string, unknown>;
+  onOpenLogin?: () => void;
+}) {
   if (!Object.keys(manifest).length) {
     return (
       <StatusMessage tone="danger" title={t('站点能力缺失')}>
@@ -114,6 +79,11 @@ export function SourceStatus({ source, manifest }: { source: Source; manifest: R
     return (
       <StatusMessage tone="warning" title={t('需要登录')}>
         {t('请先完成站点登录。')}
+        {onOpenLogin ? (
+          <button type="button" className="chip" onClick={onOpenLogin}>
+            {t('站点登录')}
+          </button>
+        ) : null}
       </StatusMessage>
     );
   }
@@ -811,7 +781,7 @@ function SourceFilterFields({
   );
 }
 
-export function SourcesPage({ navigate }: { navigate: (to: string) => void }) {
+export function SourcesPage({ navigate, embedded = false }: { navigate: (to: string) => void; embedded?: boolean }) {
   const version = useServerVersion();
   const state = useAsync(() => allPages(api.sources), [version], undefined, { cacheKey: 'source-catalog' });
   const [source, setSource] = useState('');
@@ -892,31 +862,35 @@ export function SourcesPage({ navigate }: { navigate: (to: string) => void }) {
   });
 
   return (
-    <div className="sources-manage-page">
-      <PageHeader title={t('来源')} description={t('安装包、权限与版本由服务端索引校验。')} />
-      <div className="action-row" style={{ marginBottom: 14 }}>
-        <a
-          className="chip"
-          href="/settings?section=accounts"
-          onClick={(event) => navigateClick(event, navigate, '/settings?section=accounts')}
-        >
-          {t('站点账号')}
-        </a>
-        <a
-          className="chip"
-          href="/sites"
-          onClick={(event) => navigateClick(event, navigate, '/sites')}
-        >
-          {t('站点目录')}
-        </a>
-        <a
-          className="chip"
-          href="/settings"
-          onClick={(event) => navigateClick(event, navigate, '/settings')}
-        >
-          {t('设置')}
-        </a>
-      </div>
+    <div className={'sources-manage-page' + (embedded ? ' is-embedded' : '')}>
+      {!embedded ? (
+        <>
+          <PageHeader title={t('站点管理')} />
+          <div className="action-row" style={{ marginBottom: 14 }}>
+            <a
+              className="chip"
+              href="/settings?section=accounts"
+              onClick={(event) => navigateClick(event, navigate, '/settings?section=accounts')}
+            >
+              {t('站点账号')}
+            </a>
+            <a
+              className="chip"
+              href="/sites"
+              onClick={(event) => navigateClick(event, navigate, '/sites')}
+            >
+              {t('站点目录')}
+            </a>
+            <a
+              className="chip"
+              href="/settings"
+              onClick={(event) => navigateClick(event, navigate, '/settings')}
+            >
+              {t('设置')}
+            </a>
+          </div>
+        </>
+      ) : null}
 
       <div className="sources-manage-toolbar">
         <input
@@ -930,6 +904,16 @@ export function SourcesPage({ navigate }: { navigate: (to: string) => void }) {
         <span className="muted">
           {filteredSources.length} / {state.data?.length ?? 0}
         </span>
+        {embedded ? (
+          <a
+            className="chip"
+            style={{ marginInlineStart: 'auto' }}
+            href="/sites"
+            onClick={(event) => navigateClick(event, navigate, '/sites')}
+          >
+            {t('站点目录')}
+          </a>
+        ) : null}
       </div>
 
       <details className="browse-tools">
@@ -1073,6 +1057,7 @@ export function SourcePage({
     initialBrowseView === 'list' ? 'list' : initialBrowseView === 'grid' ? 'grid' : undefined,
   );
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   useBackDismissable(filterDrawerOpen, () => setFilterDrawerOpen(false));
 
   const isShortVideoList = state.data?.manifest?.category === 'shortvideo' && (initialBrowseView === 'list' || layoutOverride === 'list');
@@ -1104,13 +1089,13 @@ export function SourcePage({
 
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
-  const [credentials, setCredentials] = useState<Record<string, string>>({});
-  const [cookieDraft, setCookieDraft] = useState('');
+  const [accountSheetOpen, setAccountSheetOpen] = useState(false);
   const [review, setReview] = useState<ReviewSource>();
 
   useEffect(() => {
     setMessage('');
     setReview(undefined);
+    setAccountSheetOpen(false);
   }, [source, manageMode]);
 
   const sourceSnapshot = useRef<Source | undefined>(undefined);
@@ -1128,19 +1113,13 @@ export function SourcePage({
     | undefined;
   const network = manifest.network as { confirmation?: { selector?: string } } | undefined;
 
-  const run = async (operation: 'enable' | 'update' | 'login' | 'verify', body: Record<string, unknown>) => {
+  const run = async (operation: 'enable' | 'update' | 'verify', body: Record<string, unknown>) => {
     setBusy(true);
     setMessage(t('正在提交…'));
     try {
       const value = await api.sourceAction(source, operation, body);
       if (value.status !== 'completed') throw new Error(t('服务端未确认操作完成'));
       setMessage(t('服务端状态：') + String(value.status));
-      if (operation === 'login') {
-        setCredentials({});
-        setCookieDraft('');
-        showToast(t('登录凭据已保存'), 'success');
-        window.dispatchEvent(new Event('hp:invalidate'));
-      }
     } catch (error) {
       setMessage(errorMessage(error));
     } finally {
@@ -1185,46 +1164,6 @@ export function SourcePage({
       setMessage(errorMessage(error));
     } finally {
       setBusy(false);
-    }
-  };
-
-  const login = () => {
-    if (account?.type !== 'cookies') {
-      void run('login', { credentials });
-      return;
-    }
-    try {
-      const parsed = parsePastedCredentials(cookieDraft);
-      if (
-        !parsed ||
-        Object.keys(parsed).length < 1 ||
-        Object.keys(parsed).length > 100 ||
-        Object.values(parsed).some((value) => typeof value !== 'string')
-      ) {
-        throw new Error(t('未识别到有效 Cookie，支持粘贴 JSON、Cookie 请求头或 Netscape 格式。'));
-      }
-      void run('login', { credentials: parsed });
-    } catch (error) {
-      setMessage(errorMessage(error));
-    }
-  };
-
-  const pasteFromClipboard = async () => {
-    try {
-      const clip = await navigator.clipboard.readText();
-      const parsed = parsePastedCredentials(clip);
-      if (!parsed) {
-        setMessage(t('剪贴板中未识别到 Cookie 或键值凭据。'));
-        return;
-      }
-      if (account?.type === 'cookies') {
-        setCookieDraft(JSON.stringify(parsed, null, 2));
-      } else {
-        setCredentials((prev) => ({ ...prev, ...parsed }));
-      }
-      showToast(t('已从剪贴板解析凭据'), 'success');
-    } catch {
-      setMessage(t('浏览器拒绝读取剪贴板，请直接在输入框内粘贴。'));
     }
   };
 
@@ -1282,7 +1221,11 @@ export function SourcePage({
           />
         }
         title={pluginText(manifest, String(manifest.name ?? source))}
-        description={t(categoryLabels[String(manifest.category ?? '')] ?? '内容站点') + ' · ' + t(manifest.metadataOnly ? '资料站点' : '站点主页')}
+        description={
+          manifest.metadataOnly
+            ? t(categoryLabels[String(manifest.category ?? '')] ?? '内容站点') + ' · ' + t('资料站点')
+            : t(categoryLabels[String(manifest.category ?? '')] ?? '内容站点')
+        }
       >
         {manifest.category === 'shortvideo' && isShortVideoList ? (
           <button type="button" className="chip" onClick={() => setLayoutOverride(undefined)}>
@@ -1291,18 +1234,83 @@ export function SourcePage({
         ) : null}
       </PageHeader>
 
-      <SegmentedTabs
-        ariaLabel={t('站点')}
-        value={manageMode ? 'manage' : 'browse'}
-        onChange={(next) => {
-          const base = '/source/' + encodeURIComponent(source);
-          navigate(next === 'manage' ? base + '?tab=manage' : base);
-        }}
-        items={[
-          { value: 'browse', label: t('站点主页') },
-          { value: 'manage', label: t('账号与站点设置') },
-        ]}
-      />
+      <div className="source-nav-bar">
+        <SegmentedTabs
+          ariaLabel={t('站点')}
+          value={manageMode ? 'manage' : 'browse'}
+          onChange={(next) => {
+            const base = '/source/' + encodeURIComponent(source);
+            navigate(next === 'manage' ? base + '?tab=manage' : base);
+          }}
+          items={[
+            { value: 'browse', label: t('站点主页') },
+            { value: 'manage', label: t('站点设置') },
+          ]}
+        />
+        {!manageMode ? (
+          <div className="source-quick-actions" role="toolbar" aria-label={t('站点工具')}>
+            {account && details?.enabled === true ? (
+              <button type="button" className="chip" onClick={() => setAccountSheetOpen(true)}>
+                {details.account?.loggedIn ? t('已登录') : t('站点登录')}
+              </button>
+            ) : null}
+            {currentFeedSub ? (
+              <QuickSubscribeButton
+                source={source}
+                dimension={currentFeedSub.dimension}
+                target={currentFeedSub.target}
+                label={currentFeedSub.label}
+                buttonLabel={t('订阅当前条件')}
+                subscribedLabel={t('已订阅此条件')}
+              />
+            ) : null}
+            {hasBrowseFilters ? (
+              <button type="button" className="chip" onClick={() => setFilterDrawerOpen(true)}>
+                {t('筛选')}
+              </button>
+            ) : null}
+            {capabilities.search === true || capabilities.metadataSearch === true ? (
+              <button
+                type="button"
+                className={`chip ${searchOpen ? 'active' : ''}`}
+                aria-expanded={searchOpen}
+                onClick={() => setSearchOpen((v) => !v)}
+              >
+                {t('站内搜索')}
+              </button>
+            ) : null}
+            <div className="view-toggle-group" role="group" aria-label={t('视图')}>
+              <button
+                type="button"
+                className={`view-toggle-btn ${effectiveLayout === 'grid' ? 'active' : ''}`}
+                aria-pressed={effectiveLayout === 'grid'}
+                aria-label={t('网格')}
+                title={t('网格')}
+                onClick={() => changeView('grid')}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+                  <rect x="3" y="3" width="7" height="7" rx="1" />
+                  <rect x="14" y="3" width="7" height="7" rx="1" />
+                  <rect x="3" y="14" width="7" height="7" rx="1" />
+                  <rect x="14" y="14" width="7" height="7" rx="1" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                className={`view-toggle-btn ${effectiveLayout === 'list' ? 'active' : ''}`}
+                aria-pressed={effectiveLayout === 'list'}
+                aria-label={t('列表')}
+                title={t('列表')}
+                onClick={() => changeView('list')}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+                  <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" strokeLinecap="round" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </div>
 
       {!manageMode && suppressFeed ? (
         <p>
@@ -1310,51 +1318,6 @@ export function SourcePage({
             {t('加载站点作品')}
           </button>
         </p>
-      ) : null}
-
-      {!manageMode ? (
-        <div className="source-quick-actions" role="toolbar" aria-label={t('站点工具')}>
-          {currentFeedSub ? (
-            <QuickSubscribeButton
-              source={source}
-              dimension={currentFeedSub.dimension}
-              target={currentFeedSub.target}
-              label={currentFeedSub.label}
-              buttonLabel={t('订阅当前条件')}
-              subscribedLabel={t('已订阅此条件')}
-            />
-          ) : null}
-          {hasBrowseFilters ? (
-            <button type="button" className="chip" onClick={() => setFilterDrawerOpen(true)}>
-              {t('目录筛选与排序')}
-            </button>
-          ) : null}
-          {capabilities.search === true || capabilities.metadataSearch === true ? (
-            <a
-              className="chip"
-              href={'/search?source=' + encodeURIComponent(source)}
-              onClick={(event) => navigateClick(event, navigate, event.currentTarget.getAttribute('href')!)}
-            >
-              {t('站内搜索')}
-            </a>
-          ) : null}
-          <button
-            type="button"
-            className={`chip ${effectiveLayout === 'grid' ? 'active' : ''}`}
-            aria-pressed={effectiveLayout === 'grid'}
-            onClick={() => changeView('grid')}
-          >
-            {t('卡片视图')}
-          </button>
-          <button
-            type="button"
-            className={`chip ${effectiveLayout === 'list' ? 'active' : ''}`}
-            aria-pressed={effectiveLayout === 'list'}
-            onClick={() => changeView('list')}
-          >
-            {t('列表视图')}
-          </button>
-        </div>
       ) : null}
 
       {!manageMode && sourceInfo?.enabled && browseLink && browseParams.get('authorQueue')==='1' && browseParams.get('author') ? <CollectAuthorQueue source={source} url={browseLink} author={browseParams.get('author')!}/> : null}
@@ -1378,11 +1341,10 @@ export function SourcePage({
               })}
             </nav>
           ) : null}
-          {capabilities.search === true || capabilities.metadataSearch === true ? (
-            <details id="source-search" className="browse-tools">
-              <summary>{t('站内搜索与筛选')}</summary>
+          {searchOpen && (capabilities.search === true || capabilities.metadataSearch === true) ? (
+            <section id="source-search" className="source-inline-search" aria-label={t('站内搜索与筛选')}>
               <SourceSearchForm key={source} source={source} manifest={manifest} navigate={navigate} />
-            </details>
+            </section>
           ) : null}
         </>
       ) : null}
@@ -1500,7 +1462,9 @@ export function SourcePage({
                 })}
                 {ungrouped.length ? (
                   <>
-                    <h2>{pluginText(manifest, feeds.find((item) => item.key === activeFeed)?.label ?? t('内容列表'))}</h2>
+                    {feeds.length <= 1 ? (
+                      <h2>{pluginText(manifest, feeds.find((item) => item.key === activeFeed)?.label ?? t('内容列表'))}</h2>
+                    ) : null}
                     <WorkGrid firstAspect={feed.data?.aspect} items={ungrouped} view={effectiveLayout} navigate={navigate} cacheScope="cards" />
                   </>
                 ) : null}
@@ -1556,77 +1520,10 @@ export function SourcePage({
               : site.enabled
                 ? t('已启用')
                 : t('已停用');
-            const manualLoginPanel = details?.enabled === true && account ? (
-              <details className="config-disclosure" open={!account.loginUrl}>
-                <summary className="config-disclosure-summary">
-                  <span>{t('站点登录')} · {t('从剪贴板解析')}</span>
-                </summary>
-                <form
-                  className="config-disclosure-body"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    login();
-                  }}
-                >
-                  <div className="config-manual-head">
-                    <p className="config-field-hint">{t('登录信息会经本实例发送给原站，登录会话会保存在本实例。')}</p>
-                    <button type="button" className="secondary-link" onClick={() => void pasteFromClipboard()}>
-                      {t('从剪贴板解析')}
-                    </button>
-                  </div>
-                  {account.type === 'cookies' ? (
-                    <div className="config-field-stack">
-                      <label htmlFor={`cookie-draft-${source}`} className="config-field-label">
-                        {t('Cookie 凭据')}
-                      </label>
-                      <textarea
-                        id={`cookie-draft-${source}`}
-                        className="is-mono"
-                        aria-label={t('站点Cookie JSON')}
-                        value={cookieDraft}
-                        onChange={(event) => setCookieDraft(event.target.value)}
-                        autoComplete="off"
-                        spellCheck={false}
-                        rows={4}
-                        required
-                        placeholder={'session_id=...; cf_clearance=...'}
-                      />
-                      <p className="config-field-hint">
-                        {t('支持直接粘贴浏览器 Cookie 字符串、JSON 或 Netscape 格式。登录成功后自动清空输入。')}
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="config-field-list">
-                      {account.fields?.map((field) => (
-                        <div key={field.key} className="config-field-stack">
-                          <label htmlFor={`cred-${source}-${field.key}`} className="config-field-label">
-                            {pluginText(manifest, field.label)}
-                          </label>
-                          <input
-                            id={`cred-${source}-${field.key}`}
-                            type={field.secret ? 'password' : 'text'}
-                            value={credentials[field.key] ?? ''}
-                            onChange={(event) => setCredentials({ ...credentials, [field.key]: event.target.value })}
-                            autoComplete="off"
-                            required={!field.optional}
-                            placeholder={field.hint ? pluginText(manifest, field.hint) : undefined}
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  <div className="config-form-footer">
-                    <button className="primary-link" disabled={busy} type="submit">
-                      {t('登录站点')}
-                    </button>
-                  </div>
-                </form>
-              </details>
-            ) : null;
 
             return (
               <section id="source-management" className="source-management-tools">
-                <section className="settings-panel config-card source-config-hero" aria-label={t('账号与站点设置')}>
+                <section className="settings-panel config-card source-config-hero" aria-label={t('站点设置')}>
                   <div className="source-config-hero-top">
                     <div className="source-config-identity">
                       <span className={`config-status-pill ${statusTone}`}>
@@ -1707,7 +1604,11 @@ export function SourcePage({
                   {message ? <p className="config-inline-notice" role="status">{message}</p> : null}
                 </section>
 
-                <SourceStatus source={site} manifest={manifest} />
+                <SourceStatus
+                  source={site}
+                  manifest={manifest}
+                  onOpenLogin={account && details?.enabled === true ? () => setAccountSheetOpen(true) : undefined}
+                />
 
                 {review ? (
                   <SourcePackageReview
@@ -1729,7 +1630,7 @@ export function SourcePage({
                     manifest={manifest}
                     enabled={details?.enabled === true}
                     hideVerification
-                    manualLogin={manualLoginPanel}
+                    onOpenAccount={account ? () => setAccountSheetOpen(true) : undefined}
                   />
                 ) : null}
               </section>
@@ -1737,6 +1638,17 @@ export function SourcePage({
           })() : null}
         </StateView>
       ) : null}
+
+      <SourceAccountSheet
+        source={accountSheetOpen ? source : null}
+        initialRecord={details}
+        hideSettingsLink={manageMode}
+        onClose={() => setAccountSheetOpen(false)}
+        navigate={navigate}
+        onUpdated={() => {
+          if (!manageMode) feed.retry();
+        }}
+      />
     </div>
   );
 }
