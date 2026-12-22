@@ -57,6 +57,12 @@ struct TranslationEndpoint {
 const TRANSLATION_ENDPOINTS: &[TranslationEndpoint] = &[
     TranslationEndpoint {
         host: "translate.googleapis.com",
+        path: "/translate_a/t",
+        client: "gtx",
+        include_dt: true,
+    },
+    TranslationEndpoint {
+        host: "translate.googleapis.com",
         path: "/translate_a/single",
         client: "dict-chrome-ex",
         include_dt: true,
@@ -127,15 +133,15 @@ fn translation_text(bytes: &[u8]) -> Result<String> {
     let body: Value = serde_json::from_slice(bytes).map_err(|_| SourceFailure::Unavailable)?;
     let mut text = String::new();
     if let Some(rows) = body[0].as_array() {
-        // Handle both translate_a/single ([[["trans","orig",...]]]) and translate_a/t ([["trans","en"]])
-        if rows.iter().all(|row| row.is_array()) {
+        // Handle both translate_a/t ([["trans","en"]]) and translate_a/single ([[["trans","orig",...]]])
+        if let Some(part) = rows.first().and_then(Value::as_str) {
+            text.push_str(part);
+        } else {
             for row in rows {
                 if let Some(part) = row[0].as_str() {
                     text.push_str(part);
                 }
             }
-        } else if let Some(part) = rows.first().and_then(Value::as_str) {
-            text.push_str(part);
         }
     } else if let Some(arr) = body.as_array() {
         for item in arr {
@@ -155,6 +161,14 @@ fn translation_text(bytes: &[u8]) -> Result<String> {
         return Err(SourceFailure::Unavailable);
     }
     Ok(text.to_owned())
+}
+
+fn finalize_translation(target: &str, translated: String) -> String {
+    if target.eq_ignore_ascii_case("zh-CN") || target.eq_ignore_ascii_case("zh-Hans") {
+        park_domain::traditional_to_simplified(&translated)
+    } else {
+        translated
+    }
 }
 
 #[uniffi::export]
@@ -267,7 +281,7 @@ impl SourceService {
         if !response.status.is_success() {
             return Err(SourceFailure::Unavailable);
         }
-        let translated = translation_text(&response.body)?;
+        let translated = finalize_translation(target, translation_text(&response.body)?);
         if translated.len() <= 16_384 {
             let mut cache = state()?;
             cache.ready.push_back((key, translated.clone()));
@@ -298,6 +312,12 @@ mod tests {
         assert_eq!(translation_text(array).unwrap(), "Good morning");
         let clients5 = br#"[["\u5d29\u574f:\u661f\u8f68","en"]]"#;
         assert_eq!(translation_text(clients5).unwrap(), "崩坏:星轨");
+        let flat = "[[\"你好\",\"en\"]]".as_bytes();
+        assert_eq!(translation_text(flat).unwrap(), "你好");
+        assert_eq!(
+            finalize_translation("zh-CN", "繁體中文小說閱讀".into()),
+            "繁体中文小说阅读"
+        );
         let object = b"\xef\xbb\xbf)]}'\n{\"sentences\":[{\"trans\":\"Hi\"},{\"trans\":\"!\"}]}";
         assert_eq!(translation_text(object).unwrap(), "Hi!");
         for invalid in ["", "[]", "{}", "<html>error</html>", "[[[null]]]"] {

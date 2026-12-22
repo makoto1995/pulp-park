@@ -160,7 +160,7 @@
     {
       "key": "pixibb",
       "name": "PixiBB",
-      "version": "0.0.9",
+      "version": "0.0.10",
       "type": "comic",
       "category": "gallery",
       "file": "pixibb.js",
@@ -170,7 +170,7 @@
     {
       "key": "xiuren",
       "name": "秀人网",
-      "version": "0.0.9",
+      "version": "0.0.10",
       "type": "comic",
       "category": "gallery",
       "file": "xiuren.js",
@@ -210,7 +210,7 @@
     {
       "key": "danbooru",
       "name": "Danbooru",
-      "version": "0.0.10",
+      "version": "0.0.11",
       "type": "comic",
       "category": "illustration",
       "file": "danbooru.js",
@@ -220,7 +220,7 @@
     {
       "key": "yandere",
       "name": "yande.re",
-      "version": "0.0.12",
+      "version": "0.0.13",
       "type": "comic",
       "category": "illustration",
       "file": "yandere.js",
@@ -230,7 +230,7 @@
     {
       "key": "gelbooru",
       "name": "Gelbooru",
-      "version": "0.0.13",
+      "version": "0.0.14",
       "type": "comic",
       "category": "illustration",
       "file": "gelbooru.js",
@@ -250,7 +250,7 @@
     {
       "key": "ehentai",
       "name": "E-Hentai",
-      "version": "0.0.25",
+      "version": "0.0.28",
       "type": "comic",
       "category": "doujin",
       "file": "ehentai.js",
@@ -260,7 +260,7 @@
     {
       "key": "jm",
       "name": "禁漫天堂",
-      "version": "0.0.20",
+      "version": "0.0.23",
       "type": "comic",
       "category": "doujin",
       "file": "jm.js",
@@ -290,7 +290,7 @@
     {
       "key": "pica",
       "name": "哔咔漫画",
-      "version": "0.0.16",
+      "version": "0.0.17",
       "type": "comic",
       "category": "doujin",
       "file": "pica.js",
@@ -370,7 +370,7 @@
     {
       "key": "av123",
       "name": "123AV",
-      "version": "0.0.16",
+      "version": "0.0.17",
       "type": "video",
       "category": "jav",
       "file": "av123.js",
@@ -420,7 +420,7 @@
     {
       "key": "porn91",
       "name": "91视频",
-      "version": "0.0.17",
+      "version": "0.0.18",
       "type": "video",
       "category": "adult",
       "file": "porn91.js",
@@ -620,7 +620,7 @@
     {
       "key": "koreanbj_recording",
       "name": "KoreanBJ.club 录播",
-      "version": "0.0.11",
+      "version": "0.0.12",
       "type": "video",
       "category": "recording",
       "file": "koreanbj_recording.js",
@@ -770,7 +770,7 @@
     {
       "key": "google_lens",
       "name": "谷歌智能镜头",
-      "version": "0.0.10",
+      "version": "0.0.14",
       "type": "comic",
       "category": "other",
       "reverseSearchCategory": "general",
@@ -792,7 +792,7 @@
     {
       "key": "baidu",
       "name": "百度",
-      "version": "0.0.8",
+      "version": "0.0.9",
       "type": "comic",
       "category": "other",
       "reverseSearchCategory": "general",

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import type {FastifyInstance,FastifyRequest} from 'fastify';
 import type {DatabaseSync} from 'node:sqlite';
 import {fetchBrowserResource} from '@hentai-park/browser-worker';
@@ -7,6 +9,36 @@ import {languages} from '@hentai-park/domain-model';
 type Row=Record<string,unknown>;
 const locales=tagLocales;
 const targetCode=(locale:string)=>languages[locale as keyof typeof languages]?.translationId??locale;
+let tsMapCache:Map<string,string>|undefined;
+function traditionalToSimplified(text:string):string{
+  if(!tsMapCache){
+    const map=new Map<string,string>();
+    const candidates=[
+      new URL('../../../../assets/search/TSCharacters.txt',import.meta.url),
+      new URL('../../../../../assets/search/TSCharacters.txt',import.meta.url),
+      new URL('../../../assets/search/TSCharacters.txt',import.meta.url),
+    ];
+    for(const candidate of candidates){
+      try{
+        const raw=readFileSync(fileURLToPath(candidate),'utf8');
+        for(const line of raw.split(/\r?\n/)){
+          if(!line||line.startsWith('#'))continue;
+          const tab=line.indexOf('\t');
+          if(tab<=0)continue;
+          const key=line.slice(0,tab);
+          const value=line.slice(tab+1).trim().split(/\s+/)[0];
+          if(key&&value)map.set(key,value);
+        }
+        break;
+      }catch{}
+    }
+    tsMapCache=map;
+  }
+  if(!tsMapCache.size)return text;
+  let out='';
+  for(const ch of text)out+=tsMapCache.get(ch)??ch;
+  return out;
+}
 const fail=(code:string,statusCode=400)=>Object.assign(new Error(code),{code,statusCode,publicError:true,causeCategory:['NETWORK','RATE_LIMITED'].includes(code)?'network':'validation',retryable:['NETWORK','RATE_LIMITED'].includes(code)});
 type TranslationWaiter={resolve:(text:string)=>void;reject:(error:unknown)=>void;cleanup:()=>void};
 type TranslationJob={key:string;text:string;locale:string;controller:AbortController;waiters:Set<TranslationWaiter>};
@@ -34,6 +66,7 @@ export class ContentTranslator {
   private async load(text:string,locale:string,signal?:AbortSignal){
     const tl=targetCode(locale);
     const attempts:[string,string[],Record<string,string>][]=[
+      ['https://translate.googleapis.com/translate_a/t',['translate.googleapis.com'],{client:'gtx',sl:'auto',tl,dt:'t',q:text}],
       ['https://translate.googleapis.com/translate_a/single',['translate.googleapis.com'],{client:'dict-chrome-ex',sl:'auto',tl,dt:'t',q:text}],
       ['https://clients5.google.com/translate_a/t',['clients5.google.com'],{client:'dict-chrome-ex',sl:'auto',tl,q:text}],
       ['https://translate.googleapis.com/translate_a/single',['translate.googleapis.com'],{client:'gtx',sl:'auto',tl,dt:'t',q:text}],
@@ -46,8 +79,10 @@ export class ContentTranslator {
       const reader=response.body?.getReader(),chunks:Uint8Array[]=[];let size=0;try{if(reader)for(;;){const result=await reader.read();if(result.done)break;size+=result.value.length;if(size>512000)throw fail('PARSE',502);chunks.push(result.value);}}finally{await reader?.cancel().catch(()=>{});}
       let data:unknown;try{data=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw fail('PARSE',502);}if(!Array.isArray(data)||!Array.isArray(data[0]))throw fail('PARSE',502);
       const first=data[0] as unknown[];
-      const translated=(first.every(part=>Array.isArray(part))?first.map(part=>Array.isArray(part)&&typeof part[0]==='string'?part[0]:'').join(''):(typeof first[0]==='string'?first[0]:'')).trim();
-      if(!translated)throw fail('PARSE',502);return translated;
+      let translated=(typeof first[0]==='string'?first[0]:first.map(part=>Array.isArray(part)&&typeof part[0]==='string'?part[0]:'').join('')).trim();
+      if(!translated)throw fail('PARSE',502);
+      if(tl==='zh-CN'||locale==='zh-Hans')translated=traditionalToSimplified(translated);
+      return translated;
     }
     throw Object.assign(fail(lastStatus===429?'RATE_LIMITED':'NETWORK',lastStatus===429?429:502),{details:{upstreamStatus:lastStatus,reason:lastStatus===429?'UPSTREAM_RATE_LIMITED':'UPSTREAM_HTTP'}});
   }
