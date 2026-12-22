@@ -490,7 +490,7 @@ function searchFailures(statuses: SearchStatus[]) {
     const code = diagnosticCode(status.code, 'UNKNOWN');
     const details = toPluginError({ code, details: status.details }).details;
     const reason = details?.reason;
-    const message = code === 'UNKNOWN' ? t('未知错误') : requestErrorMessage(code);
+    const message = code === 'UNKNOWN' ? t('未知错误') : requestErrorMessage(code, details);
     const label = [code, reason !== code && reason, details?.status].filter(Boolean).join(' · ');
     const errors = failures.get(status.source) ?? new Set<string>();
     errors.add(message + ' (' + label + ')');

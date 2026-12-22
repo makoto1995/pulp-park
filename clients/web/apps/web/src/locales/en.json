@@ -1400,6 +1400,7 @@
   "请登录后重试。": "Please sign in and try again.",
   "请完成站点验证后重试。": "Complete the site verification and try again.",
   "当前没有访问此内容的权限。": "You do not have permission to access this content.",
+  "当前网络或 IP 已被站点拦截，请更换代理节点或稍后重试。": "Your current network or IP is blocked by this site. Please switch proxy nodes or try again later.",
   "内容不存在或已被移除。": "This content does not exist or has been removed.",
   "请求过于频繁，请稍后重试。": "Too many requests. Please try again later.",
   "内容已发生变化，请刷新后重试。": "The content has changed. Refresh and try again.",

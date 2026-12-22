@@ -1108,6 +1108,11 @@ export function SourcePage({
   const [cookieDraft, setCookieDraft] = useState('');
   const [review, setReview] = useState<ReviewSource>();
 
+  useEffect(() => {
+    setMessage('');
+    setReview(undefined);
+  }, [source, manageMode]);
+
   const sourceSnapshot = useRef<Source | undefined>(undefined);
   if (state.data) sourceSnapshot.current = state.data;
   const details = state.data ?? sourceSnapshot.current;
@@ -1148,7 +1153,10 @@ export function SourcePage({
     setMessage('');
     try {
       const value = (await api.source(source)) as ReviewSource;
-      if (!value.candidate) throw new Error(t('服务端未提供可信候选包'));
+      if (!value.candidate) {
+        setMessage(value.installed !== false ? t('当前已是最新版本') : t('服务端未提供可信候选包'));
+        return;
+      }
       setReview(value);
     } catch (error) {
       setMessage(errorMessage(error));
@@ -1397,8 +1405,6 @@ export function SourcePage({
           />
         </AdaptiveSheet>
       ) : null}
-
-      {message ? <p role="status">{message}</p> : null}
 
       {!manageMode ? (
         <StateView loading={state.loading && !details} error={state.error} empty={false}>

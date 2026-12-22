@@ -2399,6 +2399,7 @@ fn load_or_reload_post_sync(
                 if err.code == "LOGIN_REQUIRED"
                     || err.code == "VERIFICATION_REQUIRED"
                     || err.code == "BLOCKED"
+                    || err.code == "FIREWALL_BLOCKED"
                     || err.code == "RATE_LIMITED" =>
             {
                 return Err(err);

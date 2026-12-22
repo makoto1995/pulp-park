@@ -478,7 +478,11 @@ export function getCsrfToken(): string {
   return csrfToken;
 }
 
-export function requestErrorMessage(code?: string) {
+export function requestErrorMessage(code?: string, details?: unknown) {
+  const reason = details && typeof details === 'object' ? (details as { reason?: unknown }).reason : undefined;
+  if (code === 'FIREWALL_BLOCKED' || (code === 'BLOCKED' && reason === 'FIREWALL_BLOCKED')) {
+    return t('当前网络或 IP 已被站点拦截，请更换代理节点或稍后重试。');
+  }
   switch (code) {
     case 'NETWORK':
       return t('连接失败，请稍后重试。');
@@ -574,7 +578,7 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
     }
     // 反向代理可能只返回 HTML。保留 HTTP 状态，站点自己提供的错误码优先。
     const code = shape?.code ?? (search ? ([408, 504].includes(response.status) ? 'TIMEOUT' : 'HTTP') : undefined);
-    throw new ApiError(requestErrorMessage(code), response.status, {
+    throw new ApiError(requestErrorMessage(code, shape?.details), response.status, {
       ...shape,
       code,
       ...(search && !shape?.code ? { details: { status: response.status } } : {}),
