@@ -11,7 +11,7 @@ Park.register({
   },
   key: 'missav',
   name: 'MissAV',
-  version: '0.0.16', minAppVersion: '0.13.6',
+  version: '0.0.17', minAppVersion: '0.13.6',
   type: 'video',
   category: 'jav',
   color: '#EF4444',
@@ -101,15 +101,57 @@ Park.register({
       await this.cookies.set(this.BASE, values);
       const status = await this.account.status.call(this);
       if (!status.loggedIn) throw Park.error('LOGIN_REQUIRED', '请先登录');
+      this.store.set('account', { name: status.name || '' });
       return {name: status.name};
     },
-    async logout() { await this.cookies.clear(this.BASE); },
+    async logout() {
+      await this.cookies.clear(this.BASE);
+      this.store.set('account', null);
+    },
     async status() {
-      const {doc} = await this.getPage('/cn/new');
-      const item = this.cards(doc)[0];
-      if (!item) throw Park.error('PARSE', '原站互动数据无效');
-      const state = await this.interactionState(item.id);
-      return {loggedIn: !!state.user, name: String(state.user?.username || state.user?.name || '')};
+      const cookies = await this.cookies.get(this.BASE);
+      const cookieNames = Object.keys(cookies || {});
+      const hasRemember = cookieNames.some(k => /^remember_web_/i.test(k) && cookies[k]);
+      const hasSession = cookieNames.some(k =>
+        (/^(?:xsrf-token|missav_session|laravel_session)$/i.test(k) || /session/i.test(k)) && cookies[k]);
+      if (!hasRemember && !hasSession) {
+        this.store.set('account', null);
+        return {loggedIn: false, name: ''};
+      }
+      let pageHtml = '';
+      try {
+        const {html, doc} = await this.getPage('/cn/new');
+        pageHtml = html;
+        const item = this.cards(doc)[0];
+        if (item) {
+          const state = await this.interactionState(item.id);
+          if (state.user) {
+            const name = String(state.user.username || state.user.name || '');
+            this.store.set('account', { name });
+            return {loggedIn: true, name};
+          }
+          if (!hasRemember) {
+            this.store.set('account', null);
+            return {loggedIn: false, name: ''};
+          }
+        }
+      } catch (err) {
+        const isChallenge = err && (
+          err.code === 'CLOUDFLARE' ||
+          err.code === 'CONFIRM_REQUIRED' ||
+          err.code === 'BLOCKED' ||
+          (err.code === 'HTTP' && (err.status === 403 || err.status === 503))
+        );
+        if (!isChallenge && !hasRemember) throw err;
+      }
+      const hasLogoutMarker = /\/logout\b|登出|Sign out|Log out/i.test(pageHtml);
+      if (hasLogoutMarker || hasRemember) {
+        const cached = this.store.get('account');
+        const name = String(cached?.name || '');
+        this.store.set('account', { name });
+        return {loggedIn: true, configured: true, name};
+      }
+      return {loggedIn: false, name: ''};
     },
   },
 
