@@ -26,6 +26,7 @@ import { t, useLanguage } from './i18n.js';
 import { ImageReaderLayout } from './image-reader-layout.js';
 import { cropComicMargins, restoreImage } from './image-transform.js';
 import { MediaSurface } from './media-surface.js';
+import { NovelReader } from './novel-reader.js';
 import { usePreferences } from './preferences.js';
 import { openSubscription } from './subscription-navigation.js';
 import { downloadAndroidFile, isAndroidTauri } from './tauri-bridge.js';
@@ -318,6 +319,7 @@ export function OfflinePage({ taskId }: { taskId: string }) {
 export function OfflineReader({content, onFailure, active = true, requestedPage = 0}: {
   content: OfflineContent; onFailure?: () => void; active?: boolean; requestedPage?: number;
 }) {
+  const navigate = useContext(AppNavigate);
   const prefs = usePreferences();
   const privateMode = prefs.ready ? prefs.settings.incognito === true : undefined;
   const privacy = useRef(privateMode);
@@ -467,7 +469,23 @@ export function OfflineReader({content, onFailure, active = true, requestedPage 
             </article>
           ) : null}
           {content.mediaUrl ? <OfflinePlayback active={active} onFailure={onFailure} content={content} position={initial.videoPosition} onProgress={mediaProgress} /> : null}
-          {content.paragraphs ? (
+          {content.mediaKind === 'novel' && (content.paragraphs?.length || content.content) ? (
+            <NovelReader
+              reader={{
+                source: content.source,
+                workId: content.workId,
+                chapterId: content.chapterId,
+                workTitle: content.workTitle,
+                title: content.title,
+                paragraphs: content.paragraphs,
+                content: content.content,
+              }}
+              initialOffset={initial.pageProgress ?? 0}
+              onOffsetChange={(offset) => save({ page: offset, pageCount: content.content?.length ?? 0 })}
+              navigate={navigate}
+              workHref={'/work/' + [content.source, content.workId].map(encodeURIComponent).join('/')}
+            />
+          ) : content.paragraphs ? (
             <article className="chapter-text" style={{ maxWidth: '70ch', marginInline: 'auto' }}>
               {content.paragraphs.map((paragraph, index) => (
                 <p key={index}>{paragraph}</p>

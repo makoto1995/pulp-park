@@ -262,12 +262,86 @@ function RelatedPanel({source,workId,navigate}:{source:string;workId:string;navi
  return <section><h2>{t("相关作品")}</h2>{result.loading?<p role="status">{t("正在读取相关作品")}</p>:result.error?<p role="status">{result.error}<button className="chip" onClick={result.retry}>{t("重试相关作品")}</button></p>:<ul>{rows.map(work=>{const href='/work/'+[String(work.source??source),String(work.workId??work.id)].map(enc).join('/');return <li key={href}><a href={href} onClick={e=>{if(navigate&&e.button===0&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey){e.preventDefault();navigate(href);}}}>{String(work.title)}</a></li>;})}</ul>}{(last??result.data)?.hasNext?<button className="chip" disabled={busy} onClick={()=>void more()}>{t("继续读取相关作品")}</button>:null}{error?<p role="status">{error}</p>:null}</section>;
 }
 function InteractionPanel({source,workId}:{source:string;workId:string}){const path='/api/v1/works/'+[source,workId].map(enc).join('/')+'/interaction';const state=useContent<{result:unknown}>(path);const [error,setError]=useState(''),[busy,setBusy]=useState(false);const states=Array.isArray(state.data?.result)?state.data.result:[];const act=async(type:string,value:unknown)=>{if(!await confirmAction(t("将向原站提交")+(type==='favorite'?t("收藏变更"):t("评分变更"))+t("，继续？")))return;setBusy(true);try{await request(path,{method:'POST',body:JSON.stringify({confirmed:true,request:{type,value}})});state.retry();setError('');}catch(error){setError(errorText(error));}finally{setBusy(false);}};return <section><h2>{t("原站互动")}</h2><p>{t("此操作提交到原站，与应用书架独立。")}</p>{state.loading?<p role="status">{t("正在读取原站状态")}</p>:state.error?<p role="status">{state.error}<button className="chip" onClick={state.retry}>{t("重试原站状态")}</button></p>:states.map((raw,index)=>{const item=raw as Row;return item.type==='favorite'?<button className="chip" key={index} disabled={busy} onClick={()=>void act('favorite',!item.value)}>{item.value?t("取消原站收藏"):t("在原站收藏")}</button>:item.type==='like'?<button className="chip" key={index} disabled={busy} onClick={()=>void act('like',!item.value)}>{item.value?t("取消点赞"):t("点赞")}</button>:item.type==='rating'?<label key={index}>{t("原站评分 ")}<select disabled={busy} value={item.value===null?'':String(item.value??'')} onChange={e=>{if(e.target.value)void act('rating',Number(e.target.value));}}><option value="">{t("尚未评分")}</option>{[.5,1,1.5,2,2.5,3,3.5,4,4.5,5].map(n=><option key={n} value={n}>{n}</option>)}</select></label>:<PublicFacts key={index} value={item}/>;})}{error?<p role="alert">{error}</p>:null}</section>;}
+export interface ChapterNavItem {
+  chapterId: string;
+  title: string;
+}
+
+export interface ChapterNavigationState {
+  previous: ChapterNavItem | null;
+  next: ChapterNavItem | null;
+  previousHref?: string;
+  nextHref?: string;
+  rows: ChapterNavItem[];
+  nextCursor: string | null;
+  loading: boolean;
+  busy: boolean;
+  error: string;
+  retry: () => void;
+  loadMore: () => Promise<void>;
+  chapterHref: (id: string) => string;
+}
+
+export function useChapterNavigation(source: string, workId: string, chapterId: string): ChapterNavigationState {
+  type Navigation = { previous: ChapterNavItem | null; next: ChapterNavItem | null; items?: ChapterNavItem[]; page?: { nextCursor?: string | null } };
+  const base = '/api/v1/works/' + [source, workId].map(enc).join('/') + '/navigation/' + enc(chapterId);
+  const chapters = useContent<Navigation>(base);
+  const [extra, setExtra] = useState<ChapterNavItem[]>([]);
+  const [cursor, setCursor] = useState<string | null>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const active = useRef<AbortController | undefined>(undefined);
+  useEffect(() => {
+    setExtra([]);
+    setCursor(undefined);
+    setError('');
+    return () => active.current?.abort();
+  }, [base]);
+  const nextCursor = cursor === undefined ? (chapters.data?.page?.nextCursor ?? null) : cursor;
+  const loadMore = useCallback(async () => {
+    if (!nextCursor) return;
+    const c = new AbortController();
+    active.current?.abort();
+    active.current = c;
+    setBusy(true);
+    try {
+      const result = await request<Navigation>(base + '?cursor=' + enc(nextCursor), { signal: c.signal });
+      if (!c.signal.aborted) {
+        setExtra((prior) => [...prior, ...(result.items ?? [])]);
+        setCursor(result.page?.nextCursor ?? null);
+        setError('');
+      }
+    } catch (reason) {
+      if (!c.signal.aborted) setError(errorText(reason));
+    } finally {
+      if (!c.signal.aborted) setBusy(false);
+    }
+  }, [base, nextCursor]);
+  const chapterHref = useCallback(
+    (id: string) => (window.location.pathname.startsWith('/watch/') ? '/watch/' : '/read/') + [source, workId, id].map(enc).join('/'),
+    [source, workId],
+  );
+  const rows = [...(chapters.data?.items ?? []), ...extra];
+  const previous = chapters.data?.previous ?? null;
+  const next = chapters.data?.next ?? null;
+  return {
+    previous,
+    next,
+    previousHref: previous ? chapterHref(previous.chapterId) : undefined,
+    nextHref: next ? chapterHref(next.chapterId) : undefined,
+    rows,
+    nextCursor,
+    loading: chapters.loading,
+    busy,
+    error: error || chapters.error,
+    retry: chapters.retry,
+    loadMore,
+    chapterHref,
+  };
+}
+
 export function ReaderNavigation({source,workId,chapterId,children}:{source:string;workId:string;chapterId:string;children?:ReactNode}){
  const directory=useRef<HTMLDialogElement>(null),directoryTrigger=useRef<HTMLButtonElement>(null),directoryTitle=useId();
- type Chapter={chapterId:string;title:string};type Navigation={previous:Chapter|null;next:Chapter|null;items?:Chapter[];page?:{nextCursor?:string|null}};
- const base='/api/v1/works/'+[source,workId].map(enc).join('/')+'/navigation/'+enc(chapterId),chapters=useContent<Navigation>(base),[extra,setExtra]=useState<Chapter[]>([]),[cursor,setCursor]=useState<string|null>(),[busy,setBusy]=useState(false),[error,setError]=useState(''),active=useRef<AbortController|undefined>(undefined);
- useEffect(()=>{setExtra([]);setCursor(undefined);setError('');return()=>active.current?.abort();},[base]);
- const nextCursor=cursor===undefined?(chapters.data?.page?.nextCursor??null):cursor,more=async()=>{if(!nextCursor)return;const c=new AbortController();active.current?.abort();active.current=c;setBusy(true);try{const result=await request<Navigation>(base+'?cursor='+enc(nextCursor),{signal:c.signal});if(!c.signal.aborted){setExtra(prior=>[...prior,...(result.items??[])]);setCursor(result.page?.nextCursor??null);setError('');}}catch(error){if(!c.signal.aborted)setError(errorText(error));}finally{if(!c.signal.aborted)setBusy(false);}};
- const rows=[...(chapters.data?.items??[]),...extra],href=(id:string)=>(window.location.pathname.startsWith('/watch/')?'/watch/':'/read/')+[source,workId,id].map(enc).join('/');
- return <nav aria-label={t("阅读目录与章节")} className="reader-controls" style={{color:'inherit'}}>{chapters.data?.previous?<a className="chip navigation-link" href={href(chapters.data.previous.chapterId)}>{t("上一章")}</a>:<button className="chip" disabled>{t("上一章")}</button>}<button ref={directoryTrigger} type="button" className="chip" onClick={()=>directory.current?.showModal()}>{t("章节目录")}</button><dialog ref={directory} className="reader-directory-dialog" aria-labelledby={directoryTitle} onClose={()=>directoryTrigger.current?.focus()}><header><h2 id={directoryTitle}>{t("章节目录")}</h2><button className="chip" type="button" onClick={()=>directory.current?.close()}>{t("关闭")}</button></header>{chapters.error?<p role="status">{chapters.error}<button className="chip" onClick={chapters.retry}>{t("重试目录")}</button></p>:<ol>{rows.map(c=><li key={c.chapterId}><a href={href(c.chapterId)} aria-current={c.chapterId===chapterId?'page':undefined}>{c.title}</a></li>)}</ol>}{nextCursor?<button className="chip" disabled={busy} onClick={()=>void more()}>{t("继续读取目录")}</button>:null}{error?<p role="status">{error}</p>:null}</dialog>{chapters.data?.next?<a className="chip navigation-link" href={href(chapters.data.next.chapterId)}>{t("下一章")}</a>:<button className="chip" disabled>{t("下一章")}</button>}{children}</nav>;
+ const nav=useChapterNavigation(source,workId,chapterId);
+ return <nav aria-label={t("阅读目录与章节")} className="reader-controls" style={{color:'inherit'}}>{nav.previousHref?<a className="chip navigation-link" href={nav.previousHref}>{t("上一章")}</a>:<button className="chip" disabled>{t("上一章")}</button>}<button ref={directoryTrigger} type="button" className="chip" onClick={()=>directory.current?.showModal()}>{t("章节目录")}</button><dialog ref={directory} className="reader-directory-dialog" aria-labelledby={directoryTitle} onClose={()=>directoryTrigger.current?.focus()}><header><h2 id={directoryTitle}>{t("章节目录")}</h2><button className="chip" type="button" onClick={()=>directory.current?.close()}>{t("关闭")}</button></header>{nav.error&&!nav.rows.length?<p role="status">{nav.error}<button className="chip" onClick={nav.retry}>{t("重试目录")}</button></p>:<ol>{nav.rows.map(c=><li key={c.chapterId}><a href={nav.chapterHref(c.chapterId)} aria-current={c.chapterId===chapterId?'page':undefined}>{c.title}</a></li>)}</ol>}{nav.nextCursor?<button className="chip" disabled={nav.busy} onClick={()=>void nav.loadMore()}>{t("继续读取目录")}</button>:null}{nav.error&&nav.rows.length?<p role="status">{nav.error}</p>:null}</dialog>{nav.nextHref?<a className="chip navigation-link" href={nav.nextHref}>{t("下一章")}</a>:<button className="chip" disabled>{t("下一章")}</button>}{children}</nav>;
 }

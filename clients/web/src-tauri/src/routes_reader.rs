@@ -206,6 +206,13 @@ fn lookup_offline_chapter(
 fn try_offline_cover_bytes(st: &AppState, source: &str, resource_key: &str) -> Option<Vec<u8>> {
     let prefix = format!("cover:{source}:");
     let work_id = resource_key.strip_prefix(&prefix)?;
+    if let Some(cov_path) = st.store.offline_work_cover_path(source, work_id) {
+        if let Ok(bytes) = fs::read(&cov_path) {
+            if !bytes.is_empty() {
+                return Some(bytes);
+            }
+        }
+    }
     let info = st
         .store
         .download_row_info(source.to_string(), work_id.to_string())
@@ -286,8 +293,8 @@ async fn get_reader(
         }
 
         // Fast-path: when a complete local offline download matches this exact chapter and
-        // preferOffline is requested, return immediately with ZERO network requests.
-        if prefer_offline {
+        // preferOffline is requested (or for local imported works), return immediately with ZERO network requests.
+        if prefer_offline || source == "local" {
             if let Some(ref hit) = offline_hit {
                 if hit.completed && hit.chapter_id == chapter_id {
                     let key = ChapterKey {
@@ -295,7 +302,7 @@ async fn get_reader(
                         work_id: work_id.clone(),
                         chapter_id: chapter_id.clone(),
                     };
-                    let prog = st.store.read(key).ok().flatten();
+                    let prog = st.store.read(key.clone()).ok().flatten();
                     let read_state = if prog.as_ref().is_some_and(|p| p.read) {
                         "read"
                     } else if prog
@@ -333,7 +340,7 @@ async fn get_reader(
                     } else {
                         &hit.chapter_title
                     };
-                    return Ok(json!({
+                    let mut resp = json!({
                         "source": source,
                         "workId": work_id,
                         "chapterId": chapter_id,
@@ -349,7 +356,40 @@ async fn get_reader(
                         "offlineTaskId": hit.task_id,
                         "version": 1,
                         "requestId": st.req_id(),
-                    }));
+                    });
+                    if hit.media_kind == "novel" {
+                        let locale = st
+                            .settings
+                            .read()
+                            .ok()
+                            .and_then(|g| g["language"].as_str().filter(|s| !s.is_empty()).map(str::to_string))
+                            .unwrap_or_else(|| "zh-CN".to_string());
+                        if let Ok(doc) = st.store.offline_novel(key, locale, "none".to_string()) {
+                            let paragraphs: Vec<String> = doc
+                                .text
+                                .split("\n\n")
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                                .map(str::to_string)
+                                .collect();
+                            let text_len = doc.text.chars().count();
+                            if !doc.title.trim().is_empty() {
+                                resp["title"] = json!(doc.title);
+                            }
+                            resp["content"] = json!(doc.text);
+                            resp["paragraphs"] = json!(paragraphs);
+                            resp["textLength"] = json!(text_len);
+                            resp["textOffset"] = json!(prog.as_ref().map(|p| p.page_index).unwrap_or(0));
+                            if let Some(lang) = cached_work
+                                .as_ref()
+                                .and_then(|w| w["language"].as_str())
+                                .filter(|s| !s.is_empty())
+                            {
+                                resp["language"] = json!(lang);
+                            }
+                        }
+                    }
+                    return Ok(resp);
                 }
             }
         }

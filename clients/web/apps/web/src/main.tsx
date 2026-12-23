@@ -427,13 +427,16 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
   const sourceNameVersion = useServerVersion(['plugin.installed','account.updated','sync.required']);
   const sourceNameState = useAsync(() => allPages(api.sources), [], undefined, { refreshKey: sourceNameVersion });
   const sourceNames = useMemo(
-    () =>
-      Object.fromEntries(
+    () => ({
+      local: t('本地导入'),
+      _local: t('本地导入'),
+      ...Object.fromEntries(
         (sourceNameState.data ?? []).map((item) => [
           item.source,
           pluginText(item.manifest ?? {}, String(item.manifest?.name ?? item.source)),
         ]),
       ),
+    }),
     [sourceNameState.data, language],
   );
   const [categoryAttempt, setCategoryAttempt] = useState(0);

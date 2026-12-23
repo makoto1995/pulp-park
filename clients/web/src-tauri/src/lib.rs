@@ -7,6 +7,7 @@ mod proxy;
 mod routes_accounts;
 mod routes_browse;
 mod routes_core;
+mod routes_external;
 mod routes_library;
 mod routes_reader;
 mod routes_tavern;
@@ -179,6 +180,7 @@ fn build_router(state: Arc<AppState>) -> Router {
         .merge(routes_browse::router())
         .merge(routes_reader::router())
         .merge(routes_library::router())
+        .merge(routes_external::router())
         .merge(routes_accounts::router())
         .merge(routes_tavern::router())
         .merge(routes_webview_windows::router())

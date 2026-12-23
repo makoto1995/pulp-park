@@ -1367,10 +1367,86 @@ pub fn default_settings() -> Value {
         "comicReaderMode": "vertical",
         "novelFontSize": 18,
         "novelLineHeight": 1.8,
+        "novelVolumeKeyPaging": true,
         "speechRate": 1.0,
         "shortVideoPreload": 2,
-        "shortVideoKeep": 2
+        "shortVideoKeep": 2,
+        "downloadLabels": [],
+        "defaultDownloadLabel": ""
     })
+}
+
+impl AppState {
+    pub fn download_label_config(&self) -> (Vec<String>, String) {
+        let guard = self.settings.read().ok();
+        let labels: Vec<String> = guard
+            .as_ref()
+            .and_then(|s| s.get("downloadLabels"))
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let default_label = guard
+            .as_ref()
+            .and_then(|s| s.get("defaultDownloadLabel"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or("")
+            .to_owned();
+        (labels, default_label)
+    }
+
+    pub fn save_download_label_config(
+        &self,
+        labels: Vec<String>,
+        default_label: String,
+    ) -> Result<(), std::io::Error> {
+        let mut deduped = Vec::new();
+        for lbl in labels {
+            let trimmed = lbl.trim().to_owned();
+            if !trimmed.is_empty() && !deduped.iter().any(|x| x == &trimmed) {
+                deduped.push(trimmed);
+            }
+        }
+        let next_default = if deduped.iter().any(|x| x == default_label.trim()) {
+            default_label.trim().to_owned()
+        } else {
+            String::new()
+        };
+        let next = {
+            let mut guard = self.settings.write().map_err(|_| {
+                std::io::Error::new(std::io::ErrorKind::Other, "settings lock poisoned")
+            })?;
+            if let Some(obj) = guard.as_object_mut() {
+                obj.insert("downloadLabels".into(), json!(deduped));
+                obj.insert("defaultDownloadLabel".into(), json!(next_default));
+            }
+            guard.clone()
+        };
+        let _ = self.persist_settings(&next)?;
+        let _ = self
+            .store
+            .save_preference("settings".into(), next.to_string());
+        Ok(())
+    }
+
+    pub fn ensure_download_labels_registered(&self, names: &[String]) {
+        let (mut labels, default_label) = self.download_label_config();
+        let mut changed = false;
+        for name in names {
+            let trimmed = name.trim();
+            if !trimmed.is_empty() && !labels.iter().any(|x| x == trimmed) {
+                labels.push(trimmed.to_owned());
+                changed = true;
+            }
+        }
+        if changed {
+            let _ = self.save_download_label_config(labels, default_label);
+        }
+    }
 }
 
 fn load_account_snapshots(park_root: &Path) -> HashMap<String, AccountStatusSnapshot> {

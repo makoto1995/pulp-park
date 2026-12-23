@@ -7,6 +7,12 @@ import { mediaLabels } from '../browse-ui.js';
 import { DownloadExtras, ImportComic } from '../data-controls.js';
 import { CoverImage } from '../cover-image.js';
 import { CategoryEditor } from '../collection-controls.js';
+import {
+  DownloadLabelManager,
+  ExternalDirectoryImportPanel,
+  MoveDownloadLabelPanel,
+  NovelImportPanel,
+} from '../external-import-controls.js';
 import { t } from '../i18n.js';
 import { usePreferences } from '../preferences.js';
 import { useBackDismissable, useDownloadTelemetry } from '../native.js';
@@ -110,8 +116,18 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string) =>
   const [batchBusy, setBatchBusy] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [importTab, setImportTab] = useState<'directory' | 'novel' | 'cbz'>('directory');
+  const [labelManagerOpen, setLabelManagerOpen] = useState(false);
+  const [moveLabelTarget, setMoveLabelTarget] = useState<{
+    works: Array<{ source: string; workId: string; title?: string }>;
+    currentLabel?: string | null;
+  }>();
+  const [labelRevision, setLabelRevision] = useState(0);
+  const labelsState = useAsync((signal) => api.downloadLabels(signal), [version, reload, labelRevision]);
   useBackDismissable(filterOpen, () => setFilterOpen(false));
   useBackDismissable(importOpen, () => setImportOpen(false));
+  useBackDismissable(labelManagerOpen, () => setLabelManagerOpen(false));
+  useBackDismissable(Boolean(moveLabelTarget), () => setMoveLabelTarget(undefined));
 
   useEffect(() => {
     if (state.data) setPrevious(state.data);
@@ -130,13 +146,17 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string) =>
   });
 
   const sourceState = useAsync(() => allPages(api.sources), [version], undefined, { cacheKey: 'source-catalog' });
-  const sourceLabel = (id: string) => String(sourceState.data?.find((item) => item.source === id)?.manifest?.name ?? id);
+  const sourceLabel = (id: string) =>
+    id === 'local' || id === '_local'
+      ? t('本地导入')
+      : String(sourceState.data?.find((item) => item.source === id)?.manifest?.name ?? id);
 
   const params = new URLSearchParams(window.location.search);
   const query = params.get('q') ?? '';
   const kind = params.get('kind') ?? '';
   const status = params.get('status') ?? '';
   const source = params.get('source') ?? '';
+  const activeLabel = params.get('label') ?? '';
   function exportUrl(site: string, work: string, format: 'pdf' | 'cbz', split?: string | null) {
     const url = new URL(api.workExportUrl(site, work, format), window.location.origin);
     for (const key of ['status', 'kind', 'q', 'source']) {
@@ -151,7 +171,7 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string) =>
   const exportFormat = params.get('exportFormat');
   const exportRetry = exportSource && exportWork && (exportFormat === 'pdf' || exportFormat === 'cbz')
     ? exportUrl(exportSource, exportWork, exportFormat, params.get('pagesPerFile')) : undefined;
-  useEffect(() => setSelectedTasks([]), [query, kind, status, source]);
+  useEffect(() => setSelectedTasks([]), [query, kind, status, source, activeLabel]);
 
   const filter = (name: string, value: string) => {
     const next = new URLSearchParams(window.location.search);
@@ -162,10 +182,14 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string) =>
 
   const visible = items.filter(
     (item) =>
-      (!query || [item.workTitle, item.chapterTitle, item.workId].join(' ').toLocaleLowerCase().includes(query.toLocaleLowerCase())) &&
+      (!query || [item.workTitle, item.chapterTitle, item.workId, item.downloadLabel ?? ''].join(' ').toLocaleLowerCase().includes(query.toLocaleLowerCase())) &&
       (!kind || item.mediaKind === kind) &&
       (!status || item.status === status) &&
-      (!source || item.source === source),
+      (!source || item.source === source) &&
+      (!activeLabel ||
+        (activeLabel === '__uncategorized__'
+          ? !item.downloadLabel
+          : item.downloadLabel === activeLabel)),
   );
 
   const grouped = new Map<string, DownloadTask[]>();
@@ -304,7 +328,7 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string) =>
           </button>
         ) : null}
         <button type="button" className="chip" onClick={() => setImportOpen(true)}>
-          {t('导入本地漫画')}
+          {t('导入本地内容')}
         </button>
       </PageHeader>
       <SegmentedTabs
@@ -323,11 +347,70 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string) =>
           { value: 'tavern', label: t('酒馆') },
         ]}
       />
+
+      <div className="filter-row download-labels-bar" role="region" aria-label={t('下载分类')}>
+        <button
+          type="button"
+          className={`chip ${!activeLabel ? 'active' : ''}`}
+          aria-pressed={!activeLabel}
+          onClick={() => filter('label', '')}
+        >
+          {t('全部')}
+          {labelsState.data ? ` (${labelsState.data.totalCount})` : ''}
+        </button>
+        <button
+          type="button"
+          className={`chip ${activeLabel === '__uncategorized__' ? 'active' : ''}`}
+          aria-pressed={activeLabel === '__uncategorized__'}
+          onClick={() => filter('label', activeLabel === '__uncategorized__' ? '' : '__uncategorized__')}
+        >
+          {t('未分类')}
+          {labelsState.data ? ` (${labelsState.data.uncategorizedCount})` : ''}
+        </button>
+        {(labelsState.data?.labels ?? []).map((lbl) => (
+          <button
+            key={lbl.name}
+            type="button"
+            className={`chip ${activeLabel === lbl.name ? 'active' : ''}`}
+            aria-pressed={activeLabel === lbl.name}
+            onClick={() => filter('label', activeLabel === lbl.name ? '' : lbl.name)}
+          >
+            {lbl.isDefault ? '★ ' : ''}
+            {lbl.name} ({lbl.count})
+          </button>
+        ))}
+        <button
+          type="button"
+          className="chip download-labels-manage-btn"
+          onClick={() => setLabelManagerOpen(true)}
+        >
+          {t('管理下载分类')}
+        </button>
+      </div>
+
       <GameDownloadList active={active} />
 
       {selected.length ? (
         <div className="selection-toolbar action-row" role="toolbar">
           <strong>{t('已选 {value0}', { value0: selected.length })}</strong>
+          <button
+            type="button"
+            className="chip"
+            disabled={batchBusy}
+            onClick={() => {
+              const uniqueWorks = [
+                ...new Map(
+                  selected.map((task) => [
+                    `${task.source}\0${task.workId}`,
+                    { source: task.source, workId: task.workId, title: task.workTitle },
+                  ]),
+                ).values(),
+              ];
+              setMoveLabelTarget({ works: uniqueWorks });
+            }}
+          >
+            {t('移动下载分类')}
+          </button>
           <button className="chip" disabled={batchBusy || !selected.some(task => eligible(task, 'pause'))} onClick={() => void batch('pause')}>
             {t('暂停')}
           </button>
@@ -451,8 +534,74 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string) =>
         </div>
       </AdaptiveSheet>
 
-      <AdaptiveSheet open={importOpen} title={t('导入本地漫画')} closeLabel={t('关闭')} onClose={() => setImportOpen(false)}>
-        <ImportComic />
+      <AdaptiveSheet open={importOpen} title={t('导入本地内容')} closeLabel={t('关闭')} onClose={() => setImportOpen(false)}>
+        <div className="ext-import-sheet">
+          <SegmentedTabs
+            ariaLabel={t('导入类型')}
+            value={importTab}
+            onChange={(next) => setImportTab(next as 'directory' | 'novel' | 'cbz')}
+            items={[
+              { value: 'directory', label: t('Tachiyomi / EhViewer') },
+              { value: 'novel', label: t('TXT / EPUB') },
+              { value: 'cbz', label: t('CBZ 漫画') },
+            ]}
+          />
+          {importTab === 'directory' ? (
+            <ExternalDirectoryImportPanel
+              onDone={() => {
+                setLabelRevision((v) => v + 1);
+                retry();
+              }}
+            />
+          ) : importTab === 'novel' ? (
+            <NovelImportPanel
+              defaultFavorite={false}
+              navigate={navigate}
+              onImported={() => {
+                setLabelRevision((v) => v + 1);
+                retry();
+              }}
+            />
+          ) : (
+            <ImportComic />
+          )}
+        </div>
+      </AdaptiveSheet>
+
+      <AdaptiveSheet
+        open={labelManagerOpen}
+        title={t('管理下载分类')}
+        closeLabel={t('关闭')}
+        onClose={() => setLabelManagerOpen(false)}
+      >
+        <DownloadLabelManager
+          summary={labelsState.data}
+          onChanged={() => {
+            setLabelRevision((v) => v + 1);
+            retry();
+          }}
+        />
+      </AdaptiveSheet>
+
+      <AdaptiveSheet
+        open={Boolean(moveLabelTarget)}
+        title={t('移动下载分类')}
+        closeLabel={t('关闭')}
+        onClose={() => setMoveLabelTarget(undefined)}
+      >
+        {moveLabelTarget ? (
+          <MoveDownloadLabelPanel
+            works={moveLabelTarget.works}
+            currentLabel={moveLabelTarget.currentLabel}
+            summary={labelsState.data}
+            onDone={() => {
+              setMoveLabelTarget(undefined);
+              setSelectedTasks([]);
+              setLabelRevision((v) => v + 1);
+              retry();
+            }}
+          />
+        ) : null}
       </AdaptiveSheet>
 
       {exportRetry && (
@@ -560,6 +709,18 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string) =>
                 </div>
 
                 <div className="action-row" style={{ margin: 0 }}>
+                  <button
+                    type="button"
+                    className={`chip ${head.downloadLabel ? 'active' : ''}`}
+                    onClick={() =>
+                      setMoveLabelTarget({
+                        works: [{ source: head.source, workId: head.workId, title: head.workTitle || head.workId }],
+                        currentLabel: head.downloadLabel,
+                      })
+                    }
+                  >
+                    {head.downloadLabel || t('下载分类')}
+                  </button>
                   <CategoryEditor source={head.source} workId={head.workId} title={head.workTitle || head.workId} label={t('选择分类')} />
                   {completedChapters > 0 && head.mediaKind === 'comic' && group.length > 1 ? (
                     <>

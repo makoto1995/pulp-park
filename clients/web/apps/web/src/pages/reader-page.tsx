@@ -2075,7 +2075,7 @@ export function ReaderPage({
       ) : null}
 
       <StateView loading={state.loading} error={state.error} empty={false}>
-        {reader && !reader.webPlayer && !['video', 'voice', 'article'].includes(reader.mediaKind) && !isArticleView && !embedded ? (
+        {reader && !reader.webPlayer && !['video', 'voice', 'article', 'novel'].includes(reader.mediaKind) && !isArticleView && !embedded ? (
           <ReaderNavigation source={source} workId={workId} chapterId={chapterId} />
         ) : null}
         <section className={'reader-canvas reader-kind-' + (reader?.mediaKind ?? 'loading')}>
@@ -2083,7 +2083,7 @@ export function ReaderPage({
           {reader?.webPlayer ? (
             <ControlledWebPlayer key={reader.webPlayer.playerId} player={reader.webPlayer} onRetry={() => setAttempt((value) => value + 1)} />
           ) : reader?.mediaKind === 'novel' ? (
-            <NovelReader reader={reader} initialOffset={reader.textOffset ?? 0} onOffsetChange={persistText} />
+            <NovelReader reader={reader} initialOffset={reader.textOffset ?? 0} onOffsetChange={persistText} navigate={navigate} workHref={workHref} />
           ) : reader?.blocks || reader?.offlineContent?.blocks ? (
             <ArticleContent
               visible={active}

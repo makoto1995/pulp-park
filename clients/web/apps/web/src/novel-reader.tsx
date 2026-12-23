@@ -1,9 +1,11 @@
 import { ownMediaControls } from './media-session.js';
 import { uuid } from './uuid.js';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { confirmAction, showToast } from '@hentai-park/design-system';
 import { request } from './api.js';
+import { navigateClick } from './app/app-context.js';
+import { useChapterNavigation } from './content-controls.js';
 import { t } from './i18n.js';
 import { SelectedTextTranslation, TranslateText } from './language-tools.js';
 import { novelSpeechPosition, novelSpeechSegment, safeTextOffset as safeOffset, validNovelSpeechRate } from './novel-speech.js';
@@ -12,6 +14,7 @@ import { ReaderOrientation } from './reader-orientation.js';
 import { ReaderTools } from './reader-tools.js';
 import { NovelNoteEditor } from './novel-note-editor.js';
 import { useReadingChrome } from './reading-chrome.js';
+import { setAndroidVolumeKeyPaging } from './tauri-bridge.js';
 
 interface NovelReaderProps {
   reader: {
@@ -27,6 +30,8 @@ interface NovelReaderProps {
   };
   initialOffset: number;
   onOffsetChange: (offset: number) => void;
+  navigate?: (to: string) => void;
+  workHref?: string;
 }
 interface Note {
   id: string;
@@ -93,14 +98,19 @@ function renderHighlightedParagraph(
   return out;
 }
 
-export function NovelReader({ reader, initialOffset, onOffsetChange }: NovelReaderProps) {
+export function NovelReader({ reader, initialOffset, onOffsetChange, navigate, workHref }: NovelReaderProps) {
   const chrome = useReadingChrome();
   const panel = useRef<HTMLDivElement>(null);
   const panelFocus = useRef<HTMLElement | null>(null);
   const panelSelection = useRef<{ offset: number; endOffset: number; quote: string } | undefined>(undefined);
+  const directoryDialog = useRef<HTMLDialogElement>(null);
+  const directoryTitleId = useId();
+  const chapterNav = useChapterNavigation(reader.source, reader.workId, reader.chapterId);
+  const chapterSwitching = useRef(false);
   const prefs = usePreferences();
   const p = prefs.settings;
   const paged = p.novelMode === 'paged';
+  const volumeKeyEnabled = p.novelVolumeKeyPaging !== false;
   const viewport = useRef<HTMLDivElement>(null);
   const paginationNav = useRef<HTMLDivElement>(null);
   const [pageHeight, setPageHeight] = useState(320);
@@ -303,7 +313,7 @@ export function NovelReader({ reader, initialOffset, onOffsetChange }: NovelRead
       const top = view.getBoundingClientRect().top + window.scrollY;
       const navStyle = getComputedStyle(nav);
       const reserved =
-        nav.getBoundingClientRect().height + parseFloat(navStyle.marginTop || '0') + parseFloat(navStyle.marginBottom || '0') + 24;
+        nav.getBoundingClientRect().height + parseFloat(navStyle.marginTop || '0') + parseFloat(navStyle.marginBottom || '0') + 78;
       setPageHeight(Math.max(160, Math.floor(window.innerHeight - top - reserved)));
     };
     const observer = new ResizeObserver(measure);
@@ -317,12 +327,60 @@ export function NovelReader({ reader, initialOffset, onOffsetChange }: NovelRead
     };
   }, [paged, chrome.mobile]);
 
-  const turn = (direction: number) => {
-    manualScroll.current = true;
-    const behavior = p.novelAnimate && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant';
-    if (paged && viewport.current) viewport.current.scrollBy({ left: direction * (viewport.current.clientWidth + 32), behavior });
-    else window.scrollBy({ top: direction * innerHeight * 0.85, behavior });
-  };
+  useEffect(() => {
+    chapterSwitching.current = false;
+  }, [reader.source, reader.workId, reader.chapterId]);
+
+  const goToChapter = useCallback(
+    (targetHref: string | undefined, edgeNotice: string) => {
+      if (!targetHref) {
+        showToast(edgeNotice);
+        return false;
+      }
+      if (chapterSwitching.current) return false;
+      chapterSwitching.current = true;
+      window.setTimeout(() => {
+        chapterSwitching.current = false;
+      }, 1200);
+      if (navigate) navigate(targetHref);
+      else window.location.assign(targetHref);
+      return true;
+    },
+    [navigate],
+  );
+
+  const turn = useCallback(
+    (direction: number) => {
+      manualScroll.current = true;
+      const behavior = p.novelAnimate && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant';
+      if (paged && viewport.current) {
+        const view = viewport.current;
+        const maxScroll = Math.max(0, view.scrollWidth - view.clientWidth);
+        if (direction > 0 && view.scrollLeft >= maxScroll - 8) {
+          goToChapter(chapterNav.nextHref, t('已是最后一章'));
+          return;
+        }
+        if (direction < 0 && view.scrollLeft <= 8) {
+          goToChapter(chapterNav.previousHref, t('已是第一章'));
+          return;
+        }
+        view.scrollBy({ left: direction * (view.clientWidth + 32), behavior });
+      } else {
+        const doc = document.documentElement;
+        const maxY = Math.max(0, doc.scrollHeight - window.innerHeight);
+        if (direction > 0 && (maxY <= 8 || window.scrollY >= maxY - 20)) {
+          goToChapter(chapterNav.nextHref, t('已是最后一章'));
+          return;
+        }
+        if (direction < 0 && window.scrollY <= 8) {
+          goToChapter(chapterNav.previousHref, t('已是第一章'));
+          return;
+        }
+        window.scrollBy({ top: direction * innerHeight * 0.85, behavior });
+      }
+    },
+    [paged, p.novelAnimate, chapterNav.nextHref, chapterNav.previousHref, goToChapter],
+  );
 
   useEffect(() => {
     const view = viewport.current;
@@ -406,11 +464,44 @@ export function NovelReader({ reader, initialOffset, onOffsetChange }: NovelRead
       if (['PageDown', 'PageUp', 'ArrowRight', 'ArrowLeft'].includes(event.key)) {
         event.preventDefault();
         turn(event.key === 'PageDown' || event.key === 'ArrowRight' ? 1 : -1);
+        return;
+      }
+      if (volumeKeyEnabled && !speaking && ['AudioVolumeDown', 'VolumeDown', 'AudioVolumeUp', 'VolumeUp'].includes(event.key)) {
+        event.preventDefault();
+        turn(event.key === 'AudioVolumeDown' || event.key === 'VolumeDown' ? 1 : -1);
       }
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [paged, p.novelAnimate]);
+  }, [turn, volumeKeyEnabled, speaking]);
+
+  useEffect(() => {
+    const sync = () => {
+      setAndroidVolumeKeyPaging(volumeKeyEnabled && !speaking && !document.hidden);
+    };
+    sync();
+    document.addEventListener('visibilitychange', sync);
+    const disable = () => setAndroidVolumeKeyPaging(false);
+    window.addEventListener('pagehide', disable);
+    return () => {
+      document.removeEventListener('visibilitychange', sync);
+      window.removeEventListener('pagehide', disable);
+      setAndroidVolumeKeyPaging(false);
+    };
+  }, [volumeKeyEnabled, speaking]);
+
+  useEffect(() => {
+    if (!volumeKeyEnabled || speaking) return;
+    const onVolumeKey = (event: Event) => {
+      if (document.querySelector('dialog[open]')) return;
+      const activeEl = document.activeElement;
+      if (activeEl instanceof Element && activeEl.closest('input,textarea,select,[contenteditable]')) return;
+      const direction = (event as CustomEvent<{ direction?: number }>).detail?.direction;
+      if (direction === 1 || direction === -1) turn(direction);
+    };
+    window.addEventListener('hp:volume-key', onVolumeKey);
+    return () => window.removeEventListener('hp:volume-key', onVolumeKey);
+  }, [volumeKeyEnabled, speaking, turn]);
 
   const selected = useCallback(() => {
     const selection = window.getSelection();
@@ -677,6 +768,27 @@ export function NovelReader({ reader, initialOffset, onOffsetChange }: NovelRead
               <option value="system">{t('跟随系统')}</option>
             </select>
           </label>
+          <label>
+            {t('阅读模式')}{' '}
+            <select
+              value={paged ? 'paged' : 'scroll'}
+              onChange={(e) => {
+                void prefs.save({ novelMode: e.target.value });
+              }}
+            >
+              <option value="scroll">{t('滚动')}</option>
+              <option value="paged">{t('分页')}</option>
+            </select>
+          </label>
+          <button
+            type="button"
+            className={`chip ${volumeKeyEnabled ? 'active' : ''}`}
+            aria-pressed={volumeKeyEnabled}
+            title={t('音量减下一页，音量加上一页；朗读时自动恢复音量调节')}
+            onClick={() => void prefs.save({ novelVolumeKeyPaging: !volumeKeyEnabled })}
+          >
+            {volumeKeyEnabled ? t('音量键翻页：开') : t('音量键翻页：关')}
+          </button>
           {p.contentTranslationEnabled ? (
             <button
               type="button"
@@ -742,11 +854,62 @@ export function NovelReader({ reader, initialOffset, onOffsetChange }: NovelRead
     </>
   );
 
+  const openDirectory = () => directoryDialog.current?.showModal();
+  const renderChapterLink = (
+    href: string | undefined,
+    label: string,
+    titleText: string | undefined,
+    className: string,
+  ) =>
+    href ? (
+      <a
+        className={className}
+        href={href}
+        title={titleText}
+        onClick={(event) => {
+          if (navigate) navigateClick(event, navigate, href);
+        }}
+      >
+        {label}
+      </a>
+    ) : (
+      <button type="button" className={className} disabled>
+        {label}
+      </button>
+    );
+
+  const chapterStrip = (placement: 'top' | 'bottom') => (
+    <nav
+      aria-label={t('阅读目录与章节')}
+      className={`novel-chapter-strip is-${placement}`}
+    >
+      {placement === 'top' && chrome.mobile && workHref ? (
+        <a
+          className="novel-strip-btn novel-strip-back"
+          href={workHref}
+          onClick={(event) => {
+            if (navigate) navigateClick(event, navigate, workHref);
+          }}
+        >
+          ← {t('详情')}
+        </a>
+      ) : null}
+      <div className="novel-strip-nav">
+        {renderChapterLink(chapterNav.previousHref, '‹ ' + t('上一章'), chapterNav.previous?.title, 'novel-strip-btn')}
+        <button type="button" className="novel-strip-btn novel-strip-toc" onClick={openDirectory}>
+          {t('章节目录')}
+        </button>
+        {renderChapterLink(chapterNav.nextHref, t('下一章') + ' ›', chapterNav.next?.title, 'novel-strip-btn')}
+      </div>
+    </nav>
+  );
+
   const percent = Math.round((position.offset / Math.max(1, body.length)) * 100);
+  const progressLabel = paged ? `${position.page + 1} / ${position.pages}` : `${percent}%`;
   const pageTools = (
     <div ref={paginationNav} className="reader-floating-bar">
       <div className="reader-seek-row">
-        <button className="chip" disabled={paged && position.page === 0} onClick={() => turn(-1)}>
+        <button className="chip" disabled={paged && position.page === 0 && !chapterNav.previousHref} onClick={() => turn(-1)}>
           {t('上一页')}
         </button>
         <input
@@ -768,8 +931,8 @@ export function NovelReader({ reader, initialOffset, onOffsetChange }: NovelRead
             }
           }}
         />
-        <span>{paged ? `${position.page + 1} / ${position.pages}` : `${percent}%`}</span>
-        <button className="chip" disabled={paged && position.page >= position.pages - 1} onClick={() => turn(1)}>
+        <span>{progressLabel}</span>
+        <button className="chip" disabled={paged && position.page >= position.pages - 1 && !chapterNav.nextHref} onClick={() => turn(1)}>
           {t('下一页')}
         </button>
       </div>
@@ -783,6 +946,27 @@ export function NovelReader({ reader, initialOffset, onOffsetChange }: NovelRead
         <section className="novel-translation" aria-label={t('当前段落译文')}>
           <h2>{t('当前段落译文')}</h2>
           <p>{t('译文随阅读位置更新，原文位置保持不变。')}</p>
+          <label>
+            {t('阅读模式')}{' '}
+            <select
+              value={paged ? 'paged' : 'scroll'}
+              onChange={(e) => {
+                void prefs.save({ novelMode: e.target.value });
+              }}
+            >
+              <option value="scroll">{t('滚动')}</option>
+              <option value="paged">{t('分页')}</option>
+            </select>
+          </label>
+          <button
+            type="button"
+            className={`chip ${volumeKeyEnabled ? 'active' : ''}`}
+            aria-pressed={volumeKeyEnabled}
+            title={t('音量减下一页，音量加上一页；朗读时自动恢复音量调节')}
+            onClick={() => void prefs.save({ novelVolumeKeyPaging: !volumeKeyEnabled })}
+          >
+            {volumeKeyEnabled ? t('音量键翻页：开') : t('音量键翻页：关')}
+          </button>
           {p.contentTranslationEnabled ? (
             <TranslateText text={paragraphs[translatedParagraph] ?? ''} automatic />
           ) : (
@@ -838,7 +1022,7 @@ export function NovelReader({ reader, initialOffset, onOffsetChange }: NovelRead
 
   return (
     <section
-      className={'novel-reader' + (chrome.mobile ? ' novel-reader-mobile' : '')}
+      className={'novel-reader' + (chrome.mobile ? ' novel-reader-mobile' : '') + (paged ? ' is-paged' : '')}
       data-reading-theme={theme}
       dir={isRtlContent ? 'rtl' : undefined}
       style={{
@@ -855,11 +1039,13 @@ export function NovelReader({ reader, initialOffset, onOffsetChange }: NovelRead
           {settingTools}
           {p.novelShowStatus ? (
             <p className="novel-reading-status" role="status">
-              {paged ? position.page + 1 + ' / ' + position.pages : percent + '%'}
+              {progressLabel}
             </p>
           ) : null}
         </>
       )}
+
+      {chapterStrip('top')}
 
       <div
         ref={viewport}
@@ -885,7 +1071,7 @@ export function NovelReader({ reader, initialOffset, onOffsetChange }: NovelRead
             maxWidth: paged ? undefined : '72ch',
             height: paged
               ? chrome.mobile
-                ? 'calc(100dvh - 76px - env(safe-area-inset-top) - env(safe-area-inset-bottom))'
+                ? 'calc(100dvh - 138px - env(safe-area-inset-top) - env(safe-area-inset-bottom))'
                 : pageHeight
               : undefined,
             columnCount: paged ? 1 : undefined,
@@ -927,6 +1113,51 @@ export function NovelReader({ reader, initialOffset, onOffsetChange }: NovelRead
         </article>
       </div>
 
+      {!paged || !chrome.mobile ? chapterStrip('bottom') : null}
+
+      <dialog ref={directoryDialog} className="reader-directory-dialog" aria-labelledby={directoryTitleId}>
+        <header>
+          <h2 id={directoryTitleId}>{t('章节目录')}</h2>
+          <button className="chip" type="button" onClick={() => directoryDialog.current?.close()}>
+            {t('关闭')}
+          </button>
+        </header>
+        {chapterNav.error && !chapterNav.rows.length ? (
+          <p role="status">
+            {chapterNav.error}
+            <button className="chip" type="button" onClick={chapterNav.retry}>
+              {t('重试目录')}
+            </button>
+          </p>
+        ) : (
+          <ol>
+            {chapterNav.rows.map((item) => {
+              const targetHref = chapterNav.chapterHref(item.chapterId);
+              return (
+                <li key={item.chapterId}>
+                  <a
+                    href={targetHref}
+                    aria-current={item.chapterId === reader.chapterId ? 'page' : undefined}
+                    onClick={(event) => {
+                      directoryDialog.current?.close();
+                      if (navigate) navigateClick(event, navigate, targetHref);
+                    }}
+                  >
+                    {item.title}
+                  </a>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+        {chapterNav.nextCursor ? (
+          <button className="chip" type="button" disabled={chapterNav.busy} onClick={() => void chapterNav.loadMore()}>
+            {t('继续读取目录')}
+          </button>
+        ) : null}
+        {chapterNav.error && chapterNav.rows.length ? <p role="status">{chapterNav.error}</p> : null}
+      </dialog>
+
       {activeSelection ? (
         <div className="novel-selection-bar" role="toolbar" aria-label={t('选区操作')}>
           <button type="button" disabled={busy} onClick={() => void add(false, activeSelection)}>
@@ -950,12 +1181,23 @@ export function NovelReader({ reader, initialOffset, onOffsetChange }: NovelRead
 
       {chrome.mobile ? (
         <>
-          <div className="novel-mobile-status" style={{ background: colors.background, color: colors.color }} aria-label={t('阅读进度')}>
-            <span>{reader.title}</span>
-            {p.novelShowStatus ? (
-              <span>{paged ? position.page + 1 + ' / ' + position.pages : percent + '%'}</span>
-            ) : null}
-          </div>
+          <nav
+            className="novel-mobile-status novel-mobile-bar"
+            style={{ background: colors.background, color: colors.color }}
+            aria-label={t('阅读目录与章节')}
+          >
+            {renderChapterLink(chapterNav.previousHref, '‹ ' + t('上一章'), chapterNav.previous?.title, 'novel-mobile-bar-btn')}
+            <button
+              type="button"
+              className="novel-mobile-bar-btn novel-mobile-bar-toc"
+              onClick={openDirectory}
+              title={reader.title}
+            >
+              <span>{t('目录')}</span>
+              {p.novelShowStatus ? <span className="novel-mobile-bar-progress">{progressLabel}</span> : null}
+            </button>
+            {renderChapterLink(chapterNav.nextHref, t('下一章') + ' ›', chapterNav.next?.title, 'novel-mobile-bar-btn')}
+          </nav>
           <div
             hidden={!chrome.open}
             style={{ background: 'var(--browse-surface)', color: 'var(--browse-text)' }}

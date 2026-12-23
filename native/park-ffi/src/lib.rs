@@ -6,6 +6,8 @@ pub use backup::{BackupScope, KeywordHistoryEdit, RestoredSource};
 mod comic_import;
 mod exports;
 pub use exports::ComicFormat;
+mod external_import;
+pub use external_import::*;
 mod novel;
 mod offline;
 mod preferences;

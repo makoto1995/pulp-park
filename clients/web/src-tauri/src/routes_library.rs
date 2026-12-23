@@ -4,7 +4,7 @@ use crate::state::{
 };
 use axum::{
     body::{Body, Bytes},
-    extract::{Path, Query, State},
+    extract::{DefaultBodyLimit, Path, Query, State},
     http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
     routing::{delete, get, patch, post},
@@ -63,7 +63,10 @@ pub fn router() -> Router<Arc<AppState>> {
             "/api/v1/works/{source}/{workId}/export",
             get(export_work),
         )
-        .route("/api/v1/data-transfer/import-cbz", post(import_cbz))
+        .route(
+            "/api/v1/data-transfer/import-cbz",
+            post(import_cbz).layer(DefaultBodyLimit::max(256 * 1024 * 1024)),
+        )
         .route(
             "/api/v1/subscriptions",
             get(list_subscriptions).post(create_subscription),
@@ -891,6 +894,7 @@ async fn list_downloads(
     let st = state.clone();
     let items = tokio::task::spawn_blocking(move || -> Result<Vec<Value>, ApiError> {
         let works = st.store.library_works()?;
+        let label_map = st.store.all_download_labels().unwrap_or_default();
         let mut out = Vec::new();
         for w in works {
             if !w.downloaded && w.download_status.is_none() && !w.invalid_download {
@@ -971,6 +975,7 @@ async fn list_downloads(
             let done_total = info.as_ref().map(|i| i.done).unwrap_or(0);
             let count_total = info.as_ref().map(|i| i.total).unwrap_or(1).max(1);
             let last_read_at = w.history_ms.map(ms_to_iso);
+            let work_label = label_map.get(&(w.source.clone(), w.work_id.clone())).cloned();
 
             for (idx, ch) in chapters.iter().enumerate() {
                 let ch_completed = completed_set.contains(&ch.id)
@@ -1017,6 +1022,7 @@ async fn list_downloads(
                     "failureCode": if ch_completed { Value::Null } else { json!(info.as_ref().and_then(|i| i.error.clone())) },
                     "damaged": w.invalid_download,
                     "recoverable": true,
+                    "downloadLabel": work_label,
                     "updatedAt": iso_now(),
                     "version": 1,
                 });
@@ -1067,6 +1073,11 @@ async fn create_download(
         .map(str::to_string);
     let requested_media = body["mediaKind"]
         .as_str()
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let requested_label = body["downloadLabel"]
+        .as_str()
+        .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string);
     let node_raw = body.get("node").and_then(|v| {
@@ -1330,6 +1341,21 @@ async fn create_download(
                     None,
                     None,
                 )?;
+            }
+        }
+
+        // Apply explicit or default EhViewer-style download label when creating a new download
+        let effective_label = requested_label.or_else(|| {
+            let (_, def) = st.download_label_config();
+            (!def.is_empty()).then_some(def)
+        });
+        if let Some(ref lbl) = effective_label {
+            let existing_labels = st.store.all_download_labels().unwrap_or_default();
+            if !existing_labels.contains_key(&(s_c.clone(), w_c.clone())) {
+                let _ = st
+                    .store
+                    .set_download_labels(&[(s_c.clone(), w_c.clone())], Some(lbl));
+                st.ensure_download_labels_registered(std::slice::from_ref(lbl));
             }
         }
 
@@ -2061,6 +2087,11 @@ async fn import_cbz(
         .map(|s| percent_encoding::percent_decode_str(s).decode_utf8_lossy().into_owned())
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| "Imported Comic".into());
+    let requested_label = headers
+        .get("x-download-label")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| percent_encoding::percent_decode_str(s).decode_utf8_lossy().trim().to_owned())
+        .filter(|s| !s.is_empty());
     let st = state.clone();
     let res = tokio::task::spawn_blocking(move || -> Result<Value, ApiError> {
         let tmp = tempfile::NamedTempFile::new()
@@ -2076,9 +2107,20 @@ async fn import_cbz(
             raw_name,
             Request::new(),
         )?;
+        let effective_label = requested_label.or_else(|| {
+            let (_, def) = st.download_label_config();
+            (!def.is_empty()).then_some(def)
+        });
+        if let Some(ref lbl) = effective_label {
+            let _ = st
+                .store
+                .set_download_labels(&[("local".to_owned(), work_id.clone())], Some(lbl));
+            st.ensure_download_labels_registered(std::slice::from_ref(lbl));
+        }
         Ok(json!({
             "taskId": format!("local:{}", work_id),
             "workId": work_id,
+            "downloadLabel": effective_label,
             "requestId": st.req_id(),
         }))
     })

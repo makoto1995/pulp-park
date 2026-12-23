@@ -16,6 +16,7 @@ export type AndroidSiteAuthPayload = {
 
 type AndroidNativeBridge = {
   isAndroid?: () => boolean;
+  setVolumeKeyPaging?: (enabled: boolean) => void;
   openSiteAuth?: (payloadJson: string) => void;
   shareTextFile?: (filename: string, mimeType: string, content: string) => boolean;
   downloadAndShare?: (url: string, filename: string, mimeType: string) => boolean;
@@ -32,6 +33,18 @@ export function isAndroidTauri(): boolean {
   if (typeof window === 'undefined') return false;
   if (getAndroidBridge()?.isAndroid?.() === true || Boolean(getAndroidBridge()?.openSiteAuth)) return true;
   return /Android/i.test(navigator.userAgent || '');
+}
+
+/** Enables or disables Android hardware volume-key interception for reader page turning. */
+export function setAndroidVolumeKeyPaging(enabled: boolean): boolean {
+  const bridge = getAndroidBridge();
+  if (!bridge?.setVolumeKeyPaging) return false;
+  try {
+    bridge.setVolumeKeyPaging(Boolean(enabled));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Opens the Android native SiteAuthActivity WebView for site login or verification. */

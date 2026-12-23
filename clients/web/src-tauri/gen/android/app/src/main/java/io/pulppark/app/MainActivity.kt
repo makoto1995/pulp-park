@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebSettings
@@ -31,6 +32,9 @@ class MainActivity : TauriActivity() {
   private var primaryWebView: WebView? = null
   private var lastBackPressMs: Long = 0L
   private var browserWorker: AndroidBrowserWorker? = null
+  @Volatile
+  private var volumeKeyPagingEnabled: Boolean = false
+  private var lastVolumeKeyDispatchMs: Long = 0L
 
   private val siteAuthLauncher = registerForActivityResult(
     ActivityResultContracts.StartActivityForResult()
@@ -128,6 +132,27 @@ class MainActivity : TauriActivity() {
   override fun onResume() {
     super.onResume()
     browserWorker?.browser?.attach(this)
+  }
+
+  override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    if (volumeKeyPagingEnabled && primaryWebView != null) {
+      val code = event.keyCode
+      if (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN) {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+          val now = SystemClock.elapsedRealtime()
+          if (event.repeatCount == 0 || now - lastVolumeKeyDispatchMs >= 160L) {
+            lastVolumeKeyDispatchMs = now
+            val direction = if (code == KeyEvent.KEYCODE_VOLUME_DOWN) 1 else -1
+            val js = "window.dispatchEvent(new CustomEvent('hp:volume-key', { detail: { direction: $direction } }));"
+            primaryWebView?.post {
+              primaryWebView?.evaluateJavascript(js, null)
+            }
+          }
+        }
+        return true
+      }
+    }
+    return super.dispatchKeyEvent(event)
   }
 
   override fun onPause() {
@@ -286,6 +311,11 @@ class MainActivity : TauriActivity() {
   inner class AndroidBridge {
     @JavascriptInterface
     fun isAndroid(): Boolean = true
+
+    @JavascriptInterface
+    fun setVolumeKeyPaging(enabled: Boolean) {
+      volumeKeyPagingEnabled = enabled
+    }
 
     @JavascriptInterface
     fun setSystemBarTheme(dark: Boolean) {

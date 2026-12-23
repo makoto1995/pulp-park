@@ -8,6 +8,7 @@ import { CategoryEditor } from '../collection-controls.js';
 import { CoverImage } from '../cover-image.js';
 import { AuthorShelf } from '../author-playlists.js';
 import { LibraryManagement } from '../data-controls.js';
+import { NovelImportPanel } from '../external-import-controls.js';
 import { t } from '../i18n.js';
 import { LibraryBatch } from '../library-batch.js';
 import { LibraryMigration } from '../library-migration.js';
@@ -330,7 +331,9 @@ export function LibraryPage({
 
   const distinctLibrarySources = [...new Set((data?.library ?? []).map((row) => row.source))];
   const [filterOpen, setFilterOpen] = useState(false);
+  const [novelImportOpen, setNovelImportOpen] = useState(false);
   useBackDismissable(filterOpen, () => setFilterOpen(false));
+  useBackDismissable(novelImportOpen, () => setNovelImportOpen(false));
   const pendingDownloads = Object.values(shared.downloads).filter((task) => !['completed', 'cancelled'].includes(task.status)).length;
   const activeFilterCount = historyMode
     ? Number(Boolean(historyCategories)) + Number(Boolean(historySource)) + Number(view === 'continue')
@@ -351,9 +354,14 @@ export function LibraryPage({
 
       <PageHeader title={t('书架')}>
         {!historyMode ? (
-          <button className="chip" onClick={() => void checkUpdates()}>
-            {checking ? t('取消') : t('检查收藏更新')}
-          </button>
+          <>
+            <button type="button" className="chip" onClick={() => setNovelImportOpen(true)}>
+              {t('导入小说')}
+            </button>
+            <button className="chip" onClick={() => void checkUpdates()}>
+              {checking ? t('取消') : t('检查收藏更新')}
+            </button>
+          </>
         ) : (
           <button
             className="chip danger-action"
@@ -448,6 +456,15 @@ export function LibraryPage({
           ) : null}
         </button>
       </div>
+
+      <AdaptiveSheet
+        open={novelImportOpen}
+        title={t('导入外部小说（TXT / EPUB）')}
+        closeLabel={t('关闭')}
+        onClose={() => setNovelImportOpen(false)}
+      >
+        <NovelImportPanel defaultFavorite navigate={navigate} />
+      </AdaptiveSheet>
 
       <AdaptiveSheet
         open={filterOpen}

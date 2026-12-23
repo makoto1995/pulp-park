@@ -5516,4 +5516,385 @@
     align-items: center;
     gap: 8px;
   }
+
+  /* Novel direct top/bottom chapter strips & persistent mobile dock (Editorial hairline, zero card bloat) */
+  .novel-chapter-strip {
+    max-width: 72ch;
+    margin-inline: auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    color: inherit;
+    font-family: var(--font-sans);
+  }
+
+  .novel-chapter-strip.is-top {
+    padding-bottom: 10px;
+    margin-bottom: 14px;
+    border-bottom: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+  }
+
+  .novel-chapter-strip.is-bottom {
+    margin-top: 28px;
+    padding-top: 16px;
+    border-top: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+  }
+
+  .novel-strip-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .novel-chapter-strip.is-top:has(.novel-strip-back) .novel-strip-nav {
+    justify-content: flex-end;
+    gap: 2px;
+  }
+
+  .novel-strip-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-height: 36px;
+    padding: 4px 10px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 500;
+    line-height: 1.25;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+    opacity: 0.84;
+    transition: background-color 0.14s ease, opacity 0.14s ease;
+  }
+
+  .novel-strip-btn:hover:not(:disabled),
+  .novel-strip-btn:focus-visible:not(:disabled) {
+    background: color-mix(in srgb, currentColor 9%, transparent);
+    opacity: 1;
+  }
+
+  .novel-strip-btn:disabled {
+    opacity: 0.32;
+    cursor: default;
+  }
+
+  .novel-strip-back {
+    flex: 0 0 auto;
+    padding-inline: 6px 10px;
+    opacity: 0.72;
+  }
+
+  .novel-chapter-strip.is-bottom .novel-strip-btn {
+    min-height: 42px;
+    padding: 8px 14px;
+    font-size: 14px;
+  }
+
+  .novel-chapter-strip.is-bottom .novel-strip-toc {
+    opacity: 0.72;
+  }
+
+  .novel-mobile-bar {
+    pointer-events: auto !important;
+    padding-block: 6px calc(6px + env(safe-area-inset-bottom)) !important;
+    padding-inline: 8px 64px !important;
+    gap: 4px !important;
+    border-top: 1px solid color-mix(in srgb, currentColor 13%, transparent);
+    font-family: var(--font-sans);
+  }
+
+  .novel-mobile-bar > :first-child,
+  .novel-mobile-bar > :last-child {
+    flex-shrink: 0;
+    overflow: visible;
+  }
+
+  .novel-mobile-bar-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 40px;
+    padding: 4px 8px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.2;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+    opacity: 0.86;
+    flex: 0 1 auto;
+  }
+
+  .novel-mobile-bar-btn:active:not(:disabled),
+  .novel-mobile-bar-btn:hover:not(:disabled) {
+    background: color-mix(in srgb, currentColor 10%, transparent);
+    opacity: 1;
+  }
+
+  .novel-mobile-bar-btn:disabled {
+    opacity: 0.32;
+    cursor: default;
+  }
+
+  .novel-mobile-bar-toc {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .novel-mobile-bar-progress {
+    opacity: 0.65;
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+  }
+
+  @media (max-width: 839px) {
+    .mobile-reading-shell .novel-reader-mobile {
+      padding-top: calc(10px + env(safe-area-inset-top)) !important;
+      padding-bottom: calc(64px + env(safe-area-inset-bottom)) !important;
+    }
+
+    .mobile-reading-shell .novel-reader-mobile.is-paged {
+      padding-bottom: calc(56px + env(safe-area-inset-bottom)) !important;
+    }
+
+    .novel-chapter-strip.is-top {
+      margin-bottom: 10px;
+      padding-bottom: 8px;
+    }
+
+    .novel-chapter-strip.is-top .novel-strip-btn {
+      padding-inline: 6px;
+      font-size: 13px;
+    }
+  }
+
+  /* External TXT/EPUB & Tachiyomi/EhViewer import panels + EhViewer download labels (Editorial hairline, zero card bloat) */
+  .download-labels-bar {
+    margin: 10px 0 6px;
+    align-items: center;
+  }
+
+  .download-labels-manage-btn {
+    border-style: dashed;
+  }
+
+  .ext-import-sheet {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .ext-import-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .ext-import-section {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-top: 12px;
+    border-top: 1px solid var(--color-border-1);
+  }
+
+  .ext-import-panel > .ext-import-section:first-child {
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .ext-import-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+  }
+
+  .ext-import-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .ext-field-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    font-size: 13.5px;
+  }
+
+  .ext-field-line > span:first-child {
+    min-width: 84px;
+    color: var(--color-text-2);
+  }
+
+  .ext-field-line > input,
+  .ext-field-line > select,
+  .ext-text-input {
+    flex: 1 1 200px;
+    min-height: 36px;
+    padding: 6px 10px;
+    border: 1px solid var(--color-border-2);
+    border-radius: 8px;
+    background: var(--color-bg-2);
+    color: var(--color-text-1);
+    font: inherit;
+  }
+
+  .ext-checkbox-line {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13.5px;
+    cursor: pointer;
+  }
+
+  .ext-pill-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+  }
+
+  .ext-inline-details {
+    font-size: 13px;
+    color: var(--color-text-2);
+  }
+
+  .ext-inline-details > summary {
+    cursor: pointer;
+    padding: 4px 0;
+  }
+
+  .ext-preview-box,
+  .ext-result-box {
+    padding-top: 10px;
+    border-top: 1px solid var(--color-border-1);
+  }
+
+  .ext-preview-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px 12px;
+    margin-bottom: 6px;
+  }
+
+  .ext-chapter-preview-list,
+  .ext-scan-list,
+  .ext-result-list,
+  .ext-label-manage-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-height: 240px;
+    overflow: auto;
+    border-top: 1px solid var(--color-border-1);
+  }
+
+  .ext-chapter-preview-list li {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 5px 2px;
+    border-bottom: 1px solid var(--color-border-1);
+    font-size: 13px;
+  }
+
+  .ext-chapter-idx {
+    min-width: 28px;
+    color: var(--color-text-3);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ext-chapter-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ext-chapter-gap {
+    margin-inline-end: 4px;
+    color: var(--color-text-3);
+  }
+
+  .ext-scan-list li {
+    border-bottom: 1px solid var(--color-border-1);
+  }
+
+  .ext-scan-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 8px 2px;
+    cursor: pointer;
+  }
+
+  .ext-scan-main {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .ext-scan-main strong {
+    font-size: 13.5px;
+    font-weight: 550;
+    overflow-wrap: anywhere;
+  }
+
+  .ext-result-list li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--color-border-1);
+    font-size: 13.5px;
+  }
+
+  .ext-label-manage-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    padding: 9px 2px;
+    border-bottom: 1px solid var(--color-border-1);
+  }
+
+  .ext-label-manage-name {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .ext-label-manage-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
 }

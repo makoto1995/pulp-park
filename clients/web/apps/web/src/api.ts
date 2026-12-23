@@ -234,7 +234,10 @@ export type OfflineContent = {
   source: string;
   workId: string;
   chapterId: string;
+  title?: string;
+  workTitle?: string;
   mediaKind: MediaKind;
+  content?: string;
   textOffset?: number;
   pageProgress?: number;
   videoPosition?: number;
@@ -283,6 +286,7 @@ export type ReaderPayload = ApiChapter & {
 export type DownloadTask = {
   damaged?: boolean;
   coverAuthorization?: MediaTokenRequest;
+  downloadLabel?: string | null;
   lastReadAt?: string | null;
   chapterSort?: number | null;
   recording?: { durationSeconds: number; stopRequested: boolean };
@@ -306,6 +310,93 @@ export type DownloadTask = {
   version: number;
   requestId?: string;
 };
+export type DownloadLabelEntry = {
+  name: string;
+  count: number;
+  isDefault: boolean;
+};
+
+export type DownloadLabelsSummary = {
+  labels: DownloadLabelEntry[];
+  defaultLabel: string;
+  uncategorizedCount: number;
+  totalCount: number;
+};
+
+export type NovelPreviewChapter = {
+  index: number;
+  title: string;
+  chars: number;
+};
+
+export type NovelPreview = {
+  format: 'txt' | 'epub' | string;
+  encoding: string;
+  title: string;
+  authors: string[];
+  hasCover: boolean;
+  chapterCount: number;
+  totalChars: number;
+  sampleChapters: NovelPreviewChapter[];
+};
+
+export type NovelImportResult = {
+  source: string;
+  workId: string;
+  title: string;
+  authors: string[];
+  format: string;
+  encoding: string;
+  chapterCount: number;
+  firstChapterId: string;
+  totalChars: number;
+  hasCover: boolean;
+  favorite: boolean;
+  downloadLabel?: string | null;
+};
+
+export type ScannedExternalWork = {
+  path: string;
+  detectedFormat: 'ehviewer' | 'tachiyomi' | string;
+  title: string;
+  sourceName: string;
+  suggestedLabel?: string | null;
+  gid?: string | null;
+  authors: string[];
+  tags: string[];
+  chapterCount: number;
+  pageCount: number;
+  bytes: number;
+  hasCover: boolean;
+  alreadyImported: boolean;
+};
+
+export type ScanDirectoryResult = {
+  rootPath: string;
+  detectedDbLabels: number;
+  items: ScannedExternalWork[];
+};
+
+export type ImportedExternalItem = {
+  source: string;
+  workId: string;
+  title: string;
+  detectedFormat: string;
+  chapterCount: number;
+  pageCount: number;
+  downloadLabel?: string | null;
+  alreadyExisted: boolean;
+};
+
+export type DirectoryImportResult = {
+  imported: number;
+  skipped: number;
+  failed: number;
+  createdLabels: string[];
+  items: ImportedExternalItem[];
+  errors: string[];
+};
+
 export type Subscription = {
   subscriptionId: string;
   source: string;
@@ -1002,16 +1093,127 @@ export const api = {
     API_BASE + '/api/v1/downloads/' + enc(taskId) + '/export?format=' + enc(format),
   workExportUrl: (source: string, workId: string, format: 'cbz' | 'pdf') =>
     API_BASE + '/api/v1/works/' + enc(source) + '/' + enc(workId) + '/export?format=' + enc(format),
-  importCbzFile: async (file: File) => {
+  importCbzFile: async (file: File, downloadLabel?: string) => {
     const buffer = await file.arrayBuffer();
-    return request<{ taskId: string; workId: string }>('/api/v1/data-transfer/import-cbz', {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/zip',
+      'idempotency-key': requestKey(),
+      'x-comic-filename': encodeURIComponent(file.name.replace(/\.cbz$/i, '')),
+    };
+    if (downloadLabel?.trim()) {
+      headers['x-download-label'] = encodeURIComponent(downloadLabel.trim());
+    }
+    return request<{ taskId: string; workId: string; downloadLabel?: string | null }>('/api/v1/data-transfer/import-cbz', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/zip',
-        'idempotency-key': requestKey(),
-        'x-comic-filename': encodeURIComponent(file.name.replace(/\.cbz$/i, '')),
-      },
+      headers,
       body: buffer,
+    });
+  },
+  downloadLabels: (signal?: AbortSignal) =>
+    request<DownloadLabelsSummary>('/api/v1/download-labels', { signal }),
+  createDownloadLabel: (name: string) =>
+    request<{ name: string }>('/api/v1/download-labels', {
+      method: 'POST',
+      body: JSON.stringify({ name, requestKey: requestKey() }),
+    }),
+  renameDownloadLabel: (oldName: string, newName: string) =>
+    request<{ oldName: string; newName: string; updated: number }>('/api/v1/download-labels', {
+      method: 'PATCH',
+      body: JSON.stringify({ oldName, newName, requestKey: requestKey() }),
+    }),
+  reorderDownloadLabels: (labels: string[]) =>
+    request<{ labels: string[] }>('/api/v1/download-labels/reorder', {
+      method: 'POST',
+      body: JSON.stringify({ labels, requestKey: requestKey() }),
+    }),
+  setDefaultDownloadLabel: (name: string) =>
+    request<{ defaultLabel: string }>('/api/v1/download-labels/default', {
+      method: 'POST',
+      body: JSON.stringify({ name, requestKey: requestKey() }),
+    }),
+  deleteDownloadLabel: (name: string) =>
+    request<{ deleted: string; cleared: number }>('/api/v1/download-labels/' + enc(name), {
+      method: 'DELETE',
+    }),
+  moveDownloadLabels: (works: Array<{ source: string; workId: string }>, label: string | null) =>
+    request<{ label: string | null; updated: number }>('/api/v1/downloads/move-label', {
+      method: 'POST',
+      body: JSON.stringify({ works, label: label ?? '', requestKey: requestKey() }),
+    }),
+  previewNovel: (file: File, options: { autoSplit?: boolean; chapterRegex?: string } = {}) => {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    form.append('filename', file.name);
+    form.append('autoSplit', options.autoSplit === false ? 'false' : 'true');
+    if (options.chapterRegex?.trim()) form.append('chapterRegex', options.chapterRegex.trim());
+    return request<{ preview: NovelPreview }>('/api/v1/data-transfer/preview-novel', {
+      method: 'POST',
+      body: form,
+    });
+  },
+  importNovel: (
+    file: File,
+    options: {
+      title?: string;
+      autoSplit?: boolean;
+      chapterRegex?: string;
+      favorite?: boolean;
+      categoryIds?: string[];
+      downloadLabel?: string;
+    } = {},
+  ) => {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    form.append('filename', file.name);
+    if (options.title?.trim()) form.append('title', options.title.trim());
+    form.append('autoSplit', options.autoSplit === false ? 'false' : 'true');
+    if (options.chapterRegex?.trim()) form.append('chapterRegex', options.chapterRegex.trim());
+    form.append('favorite', options.favorite === false ? 'false' : 'true');
+    if (options.categoryIds?.length) form.append('categoryIds', JSON.stringify(options.categoryIds));
+    if (options.downloadLabel?.trim()) form.append('downloadLabel', options.downloadLabel.trim());
+    return request<{ result: NovelImportResult }>('/api/v1/data-transfer/import-novel', {
+      method: 'POST',
+      body: form,
+    });
+  },
+  scanExternalDirectory: (path: string, format: 'auto' | 'tachiyomi' | 'ehviewer' = 'auto') =>
+    request<{ scan: ScanDirectoryResult }>('/api/v1/data-transfer/scan-directory', {
+      method: 'POST',
+      body: JSON.stringify({ path, format }),
+    }),
+  importExternalDirectory: (options: {
+    path: string;
+    format: 'auto' | 'tachiyomi' | 'ehviewer';
+    selectedPaths?: string[];
+    labelMode: 'auto' | 'fixed' | 'none';
+    downloadLabel?: string;
+    favorite?: boolean;
+    categoryIds?: string[];
+  }) =>
+    request<{ result: DirectoryImportResult }>('/api/v1/data-transfer/import-directory', {
+      method: 'POST',
+      body: JSON.stringify({ ...options, requestKey: requestKey() }),
+    }),
+  importComicFolderFiles: (
+    meta: {
+      title: string;
+      format: string;
+      sourceName?: string;
+      gid?: string;
+      downloadLabel?: string;
+      favorite?: boolean;
+      categoryIds?: string[];
+    },
+    files: Array<{ name: string; file: File }>,
+  ) => {
+    const form = new FormData();
+    form.append('meta', JSON.stringify(meta));
+    for (const entry of files) {
+      form.append('file', entry.file, entry.name);
+    }
+    return request<{ result: ImportedExternalItem }>('/api/v1/data-transfer/import-comic-files', {
+      method: 'POST',
+      body: form,
     });
   },
   subscriptions: (params: { cursor?: string; limit?: number } = {}) =>
