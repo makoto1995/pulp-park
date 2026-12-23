@@ -29,6 +29,7 @@ This fork unifies **Windows, Linux, and Android** on a single Pure-Rust + Tauri 
 - **Windows (x64)**: Standalone portable `.exe` powered by WebView2 with native login & game windows; place a `portable.flag` beside the executable for portable data storage.
 - **Linux (x86_64)**: Portable `.AppImage` (WebKitGTK 4.1) supporting XDG directories and `portable.flag` portable mode.
 - **Android (7.0+)**: Unified self-signed Tauri v2 `.apk` (`arm64-v8a` & universal builds) with native fullscreen WebView login and Cookie / `localStorage` sync. Signed with an independent certificate and application ID (`io.pulppark.app`) so it installs cleanly alongside the original app.
+- **iOS (15.0+, Experimental — Self-Test Required)**: Unified Tauri v2 unsigned sideloadable `.ipa` (`arm64`), CI-packaged without on-device testing; self-sign and test via AltStore, SideStore, TrollStore, or Sideloadly.
 - **Self-hosted Web**: Can also be [self-hosted](../../../clients/web/DEPLOYMENT.md) for single-user use over HTTPS or a trusted private network.
 
 [Platforms and installation](PLATFORMS.md) · [Web & Tauri engineering guide](../../web/DEVELOPMENT.md)

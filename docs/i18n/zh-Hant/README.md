@@ -29,6 +29,7 @@
 - **Windows（x64）**：單體可攜 `.exe`（內建 WebView2 承載與獨立登入/遊戲視窗），下載即用。
 - **Linux（x86_64）**：可攜 `.AppImage`（WebKitGTK 4.1），支援 XDG 目錄與 `portable.flag` 可攜模式。
 - **Android（7.0+）**：統一 Tauri v2 自簽名 `.apk`，內建原生全螢幕網頁登入與 Cookie / `localStorage` 同步，使用獨立套件名稱 `io.pulppark.app` 與獨立簽名，可與原版並行安裝。
+- **iOS（15.0+，實驗性・需自行測試）**：統一 Tauri v2 未簽名側載 `.ipa`（`arm64`），僅驗證 CI 打包通過、暫無實機測試，請使用 AltStore / SideStore / TrollStore / Sideloadly 等工具自行簽名安裝並測試。
 - **Web 自行架設**：可[自行部署](../../../clients/web/DEPLOYMENT.md)供個人使用，遠端存取需憑證並建議使用 HTTPS。
 
 [平台說明與安裝方式](PLATFORMS.md) · [Web 與 Tauri 工程說明](../../web/DEVELOPMENT.md)

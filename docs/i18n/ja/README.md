@@ -29,6 +29,7 @@
 - **Windows（x64）**：WebView2 ベースの単体ポータブル `.exe`（独立したログイン・ゲームウィンドウを内蔵）。実行ファイル横に `portable.flag` を置くとポータブルデータモードで動作します。
 - **Linux（x86_64）**：ポータブル `.AppImage`（WebKitGTK 4.1）。実行権限を付与するだけですぐ起動でき、XDG ディレクトリと `portable.flag` に対応します。
 - **Android（7.0+）**：Tauri v2 統合型の独自署名 `.apk`（実機向け `arm64-v8a` とユニバーサル版）。ネイティブ全画面 WebView ログインと Cookie / `localStorage` 同期を備え、独立した署名とパッケージ ID（`io.pulppark.app`）によりオリジナル版と共存インストールできます。
+- **iOS（15.0+・実験的・各自でテスト必要）**：Tauri v2 統合型の未署名サイドロード用 `.ipa`（`arm64`）。CI ビルドのみ確認済みで実機テスト未実施のため、AltStore / SideStore / TrollStore / Sideloadly 等で各自署名・導入のうえお試しください。
 - **セルフホスト Web**：個人利用向けに[セルフホスト](../../../clients/web/DEPLOYMENT.md)も可能です。リモートアクセスにはインスタンス認証情報が必要で、HTTPS の利用を推奨します。端末間の自動クラウド同期はなく、暗号化バックアップで移行します。
 
 [対応環境とインストール](PLATFORMS.md) · [Web・Tauri 開発ガイド](../../web/DEVELOPMENT.md)

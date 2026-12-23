@@ -238,7 +238,7 @@ fn init_core(support_dir: PathBuf, cache_dir: PathBuf) -> Result<Arc<AppState>, 
         (svc, None)
     };
 
-    #[cfg(any(target_os = "android", target_os = "ios"))]
+    #[cfg(target_os = "android")]
     let (service, android_browser) = {
         let bridge = android_browser_bridge::AndroidBrowserBridge::new();
         let adapter = Box::new(android_browser_bridge::AndroidSourceBrowserAdapter(
@@ -254,6 +254,19 @@ fn init_core(support_dir: PathBuf, cache_dir: PathBuf) -> Result<Arc<AppState>, 
         )
         .map_err(|e| format!("SourceService::new_with_browser failed: {e:?}"))?;
         (svc, Some(bridge))
+    };
+
+    #[cfg(target_os = "ios")]
+    let (service, android_browser) = {
+        let svc = SourceService::new(
+            support_dir.to_string_lossy().into_owned(),
+            cache_dir.to_string_lossy().into_owned(),
+            POLYFILLS_JS.to_string(),
+            proxy_url.clone(),
+            system_roots.clone(),
+        )
+        .map_err(|e| format!("SourceService::new failed: {e:?}"))?;
+        (svc, None)
     };
 
     if let Ok(index_val) = serde_json::from_str::<serde_json::Value>(SOURCES_INDEX_JSON) {
@@ -490,12 +503,12 @@ pub fn run() {
             }
 
             let router = build_router(state.clone());
-            crate::state::spawn_worker_thread("android-http", move || {
+            crate::state::spawn_worker_thread("mobile-http", move || {
                 let rt = tokio::runtime::Builder::new_multi_thread()
                     .thread_stack_size(8 * 1024 * 1024)
                     .enable_all()
                     .build()
-                    .expect("android tokio runtime");
+                    .expect("mobile tokio runtime");
                 rt.block_on(async move {
                     if let Ok(listener) = TcpListener::from_std(std_listener) {
                         let _ = axum::serve(listener, router).await;

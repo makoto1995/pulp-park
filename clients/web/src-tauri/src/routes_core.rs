@@ -837,6 +837,8 @@ fn select_platform_asset(assets: &[Value], os: &str, arch: &str) -> Option<Value
                     .or_else(|| find_by(&|n| n.to_ascii_lowercase().ends_with(".apk")))
             }
         }
+        "ios" => find_by(&|n| n.ends_with("-ios-arm64-unsigned.ipa"))
+            .or_else(|| find_by(&|n| n.to_ascii_lowercase().ends_with(".ipa"))),
         _ => None,
     }?;
 

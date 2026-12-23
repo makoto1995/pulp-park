@@ -1,4 +1,4 @@
-#![cfg_attr(not(any(target_os = "android", target_os = "ios")), allow(dead_code))]
+#![cfg_attr(not(target_os = "android"), allow(dead_code))]
 //! Loopback bridge connecting `park_ffi::SourceBrowser` to the Android native WebView worker.
 //!
 //! Security invariants:

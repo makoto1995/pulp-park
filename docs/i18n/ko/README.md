@@ -29,6 +29,7 @@
 - **Windows(x64)**: WebView2 기반 단일 포터블 `.exe`(독립 사이트 로그인·게임 창 내장). 실행 파일 옆에 `portable.flag`를 두면 포터블 데이터 모드로 전환됩니다.
 - **Linux(x86_64)**: 포터블 `.AppImage`(WebKitGTK 4.1). 실행 권한만 주면 바로 사용할 수 있으며 XDG 디렉터리와 `portable.flag`를 지원합니다.
 - **Android(7.0+)**: 통합 Tauri v2 자체 서명 `.apk`(`arm64-v8a` 및 유니버설 빌드). 네이티브 전체 화면 WebView 로그인과 Cookie / `localStorage` 동기화를 지원하며, 독립된 서명과 패키지 ID(`io.pulppark.app`)를 사용해 원본 앱과 나란히 설치할 수 있습니다.
+- **iOS(15.0+, 실험적 · 직접 테스트 필요)**: 통합 Tauri v2 미서명 사이드로드 `.ipa`(`arm64`). CI 빌드만 검증되었으며 실기기 테스트가 없으므로 AltStore / SideStore / TrollStore / Sideloadly 등으로 직접 서명·설치해 테스트해 주세요.
 - **Web 셀프 호스팅**: 개인용으로 [직접 호스팅](../../../clients/web/DEPLOYMENT.md)할 수 있습니다. 원격 접속에는 인스턴스 인증 정보가 필요하며 HTTPS를 권장합니다. 기기 간 자동 클라우드 동기화는 없으며 암호화 백업으로 이전할 수 있습니다.
 
 [플랫폼 및 설치 안내](PLATFORMS.md) · [Web 및 Tauri 개발 가이드](../../web/DEVELOPMENT.md)

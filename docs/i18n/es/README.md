@@ -29,6 +29,7 @@ Esta bifurcación unifica **Windows, Linux y Android** sobre un único núcleo e
 - **Windows (x64)**: Ejecutable portátil `.exe` independiente basado en WebView2, con ventanas nativas de inicio de sesión y juegos; añade un archivo `portable.flag` junto al ejecutable para activar el modo de datos portátil.
 - **Linux (x86_64)**: `.AppImage` portátil (WebKitGTK 4.1) compatible con directorios XDG y el modo portátil `portable.flag`.
 - **Android (7.0+)**: `.apk` unificado de Tauri v2 autofirmado (compilaciones `arm64-v8a` y universal) con inicio de sesión nativo en WebView a pantalla completa y sincronización de cookies / `localStorage`. Cuenta con firma e identificador independientes (`io.pulppark.app`) para convivir con la app original.
+- **iOS (15.0+, experimental — requiere pruebas propias)**: `.ipa` de Tauri v2 sin firmar para instalación lateral (`arm64`), verificado solo en compilación CI sin pruebas en dispositivo real; fírmalo e instálalo tú mismo con AltStore, SideStore, TrollStore o Sideloadly.
 - **Web autoalojada**: También puede [alojarse en un servidor propio](../../../clients/web/DEPLOYMENT.md) para uso personal mediante HTTPS o en una red privada de confianza. No hay sincronización automática en la nube; puedes migrar datos con copias cifradas.
 
 [Plataformas e instalación](PLATFORMS.md) · [Guía de desarrollo Web y Tauri](../../web/DEVELOPMENT.md)

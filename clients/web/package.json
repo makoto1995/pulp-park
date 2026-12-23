@@ -15,7 +15,8 @@
     "build:frontend": "node scripts/build.mjs --external-daemon",
     "start": "node --env-file-if-exists=.env scripts/start-web.mjs",
     "dev": "node --env-file-if-exists=.env scripts/dev-web.mjs",
-    "sources:index": "node scripts/source-index.mjs"
+    "sources:index": "node scripts/source-index.mjs",
+    "tauri": "tauri"
   },
   "devDependencies": {
     "typescript": "5.9.3"

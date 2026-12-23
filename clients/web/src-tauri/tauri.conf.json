@@ -30,6 +30,9 @@
     ],
     "android": {
       "versionCode": 1000025
+    },
+    "iOS": {
+      "minimumSystemVersion": "15.0"
     }
   }
 }

@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       publish_release:
-        description: 'Build all 3 platforms and publish/update a GitHub Release'
+        description: 'Build all 4 platforms and publish/update a GitHub Release'
         type: boolean
         default: false
       prerelease:
@@ -380,9 +380,54 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  build-ios:
+    name: Build iOS (arm64 unsigned IPA, experimental)
+    needs: prepare
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: clients/web/.nvmrc
+          cache: pnpm
+          cache-dependency-path: clients/web/pnpm-lock.yaml
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: pulppark-ios-release
+
+      - name: Install Tauri v2 CLI
+        run: npm install -g --no-audit --no-fund @tauri-apps/cli@^2
+
+      - name: Build Web frontend
+        run: |
+          pnpm --dir clients/web install --frozen-lockfile
+          pnpm --dir clients/web build:frontend
+
+      - name: Build unsigned arm64 iOS IPA
+        run: |
+          bash clients/web/scripts/build-tauri-ios.sh --out-dir test/release-artifacts
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pulppark-ios-arm64
+          path: test/release-artifacts/*
+          if-no-files-found: error
+          retention-days: 7
+
   publish:
     name: Publish GitHub Release
-    needs: [prepare, build-windows, build-linux, build-android]
+    needs: [prepare, build-windows, build-linux, build-android, build-ios]
     if: needs.prepare.outputs.should_publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -418,6 +463,8 @@ jobs:
 
           ---
 
+          > **iOS 实验性构建说明 / Experimental iOS IPA Notice**：\`PulpPark-${VERSION}-ios-arm64-unsigned.ipa\` 为未签名侧载包（仅验证 CI 打包通过，暂无 iOS 真机测试），请使用 AltStore / SideStore / TrollStore / Sideloadly 等工具自行签名安装并测试。
+          >
           > **Inspired by [twobirdsfly/Hentai-Park](https://github.com/twobirdsfly/Hentai-Park)**
 
           ### SHA-256 Checksums
@@ -428,11 +475,13 @@ jobs:
           EOF
           else
             cat > "$RUNNER_TEMP/release-notes.md" <<EOF
+          > **iOS 实验性构建说明 / Experimental iOS IPA Notice**：\`PulpPark-${VERSION}-ios-arm64-unsigned.ipa\` 为未签名侧载包（仅验证 CI 打包通过，暂无 iOS 真机测试），请使用 AltStore / SideStore / TrollStore / Sideloadly 等工具自行签名安装并测试。
+          >
           > **Inspired by [twobirdsfly/Hentai-Park](https://github.com/twobirdsfly/Hentai-Park)**
 
           ## PulpPark ${TAG}
 
-          Unified Pure-Rust + Tauri v2 release for **Windows (x64)**, **Linux (x86_64 AppImage)**, and **Android (7.0+, \`io.pulppark.app\`)**.
+          Unified Pure-Rust + Tauri v2 release for **Windows (x64)**, **Linux (x86_64 AppImage)**, **Android (7.0+, \`io.pulppark.app\`)**, and **iOS (15.0+, arm64 unsigned IPA, experimental — self-test required)**.
 
           ### SHA-256 Checksums
 
