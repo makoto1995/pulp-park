@@ -17,6 +17,7 @@ TAURI_DIR="$WEB_DIR/src-tauri"
 APPLE_DIR="$TAURI_DIR/gen/apple"
 APP_ID="io.pulppark.app"
 OUT_DIR="$REPO_ROOT/test/release-artifacts"
+XCODEGEN_VERSION="${XCODEGEN_VERSION:-2.49.1}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -44,7 +45,11 @@ export CARGO_TERM_COLOR=always
 STAGE="$(mktemp -d)"
 trap 'rm -rf -- "$STAGE"' EXIT
 
-echo "[1/5] Ensuring @tauri-apps/cli@2 is available on PATH..."
+SHIM_BIN="$STAGE/shims"
+mkdir -p "$SHIM_BIN"
+export PATH="$SHIM_BIN:$PATH"
+
+echo "[1/5] Preparing Tauri CLI & iOS build helpers..."
 if ! command -v tauri >/dev/null 2>&1; then
   CLI_DIR="$STAGE/tauri-cli"
   mkdir -p "$CLI_DIR"
@@ -53,74 +58,60 @@ if ! command -v tauri >/dev/null 2>&1; then
 fi
 tauri --version
 
+# Use prebuilt universal XcodeGen binary to avoid slow Homebrew source builds on Intel macOS runners.
+if ! command -v xcodegen >/dev/null 2>&1; then
+  echo "Downloading prebuilt XcodeGen ${XCODEGEN_VERSION}..."
+  curl -fsSL "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip" -o "$STAGE/xcodegen.zip"
+  mkdir -p "$STAGE/xcodegen"
+  unzip -q "$STAGE/xcodegen.zip" -d "$STAGE/xcodegen"
+  XCODEGEN_BIN="$(find "$STAGE/xcodegen" -type f -name xcodegen | head -n 1)"
+  if [[ -z "$XCODEGEN_BIN" ]]; then
+    echo "Failed to locate xcodegen binary inside xcodegen.zip" >&2
+    exit 1
+  fi
+  chmod +x "$XCODEGEN_BIN"
+  export PATH="$(dirname "$XCODEGEN_BIN"):$PATH"
+fi
+xcodegen --version
+
+# cargo-mobile2 checks for `idevicesyslog` (libimobiledevice) even for offline CI packaging.
+# Provide a no-op shim when absent so CI does not spend ~15 minutes compiling libimobiledevice/openssl from source.
+if ! command -v idevicesyslog >/dev/null 2>&1; then
+  cat > "$SHIM_BIN/idevicesyslog" <<'EOF'
+#!/bin/sh
+exit 0
+EOF
+  chmod +x "$SHIM_BIN/idevicesyslog"
+fi
+
 echo "[2/5] Initializing Tauri v2 iOS Xcode project (version=$VERSION, build=$BUILD_NUMBER)..."
 if [[ ! -d "$APPLE_DIR" ]]; then
   (
     cd "$WEB_DIR"
-    APPLE_DEVELOPMENT_TEAM="${APPLE_DEVELOPMENT_TEAM:-0000000000}" \
-      tauri ios init --ci --skip-targets-install
+    tauri ios init --ci --skip-targets-install
   )
 fi
 
-XCODEPROJ="$(find "$APPLE_DIR" -maxdepth 2 -name '*.xcodeproj' | head -n 1)"
-if [[ -z "$XCODEPROJ" || ! -d "$XCODEPROJ" ]]; then
-  echo "Failed to locate generated .xcodeproj under $APPLE_DIR" >&2
-  ls -la "$APPLE_DIR" || true
-  exit 1
+PLIST_PATH="$(find "$APPLE_DIR" -maxdepth 3 -name 'Info.plist' ! -path '*/DerivedData/*' ! -path '*.app/*' ! -path '*.xcarchive/*' | head -n 1)"
+if [[ -n "$PLIST_PATH" && -f "$PLIST_PATH" ]]; then
+  echo "[3/5] Verifying Info.ios.plist merge source & base Info.plist ($PLIST_PATH)..."
+  /usr/libexec/PlistBuddy -c "Delete :NSAppTransportSecurity" "$PLIST_PATH" >/dev/null 2>&1 || true
+  /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$PLIST_PATH"
+  /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" "$PLIST_PATH"
+  /usr/libexec/PlistBuddy -c "Delete :ITSAppUsesNonExemptEncryption" "$PLIST_PATH" >/dev/null 2>&1 || true
+  /usr/libexec/PlistBuddy -c "Add :ITSAppUsesNonExemptEncryption bool false" "$PLIST_PATH"
 fi
 
-PLIST_PATH="$(find "$APPLE_DIR" -maxdepth 3 -name 'Info.plist' ! -path '*/DerivedData/*' ! -path '*.app/*' | head -n 1)"
-if [[ -z "$PLIST_PATH" || ! -f "$PLIST_PATH" ]]; then
-  echo "Failed to locate iOS Info.plist under $APPLE_DIR" >&2
-  exit 1
-fi
+echo "[4/5] Building unsigned arm64 iOS archive via Tauri CLI (no-sign, archive-only)..."
+(
+  cd "$WEB_DIR"
+  tauri ios build --ci --target aarch64 --no-sign --archive-only --build-number "$BUILD_NUMBER"
+)
 
-echo "[3/5] Configuring Info.plist for local loopback networking & version metadata ($PLIST_PATH)..."
-/usr/libexec/PlistBuddy -c "Delete :NSAppTransportSecurity" "$PLIST_PATH" >/dev/null 2>&1 || true
-/usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$PLIST_PATH"
-/usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" "$PLIST_PATH"
-/usr/libexec/PlistBuddy -c "Delete :ITSAppUsesNonExemptEncryption" "$PLIST_PATH" >/dev/null 2>&1 || true
-/usr/libexec/PlistBuddy -c "Add :ITSAppUsesNonExemptEncryption bool false" "$PLIST_PATH"
-/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$PLIST_PATH" || \
-  /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $VERSION" "$PLIST_PATH"
-/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$PLIST_PATH" || \
-  /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string $BUILD_NUMBER" "$PLIST_PATH"
-
-SCHEME="$(xcodebuild -list -project "$XCODEPROJ" 2>/dev/null | awk '/Schemes:/{flag=1; next} flag && NF {gsub(/^[[:space:]]+|[[:space:]]+$/, ""); print; exit}')"
-if [[ -z "$SCHEME" ]]; then
-  SCHEME="PulpPark_iOS"
-fi
-CONFIG="$(xcodebuild -list -project "$XCODEPROJ" 2>/dev/null | awk '/Build Configurations:/{flag=1; next} /^$/{flag=0} flag {gsub(/^[[:space:]]+|[[:space:]]+$/, ""); if (tolower($0) == "release") { print; exit }}')"
-if [[ -z "$CONFIG" ]]; then
-  CONFIG="release"
-fi
-
-echo "[4/5] Building unsigned arm64 iOS .app (project=$(basename "$XCODEPROJ"), scheme=$SCHEME, configuration=$CONFIG)..."
-DERIVED="$STAGE/derived"
-xcodebuild \
-  -project "$XCODEPROJ" \
-  -scheme "$SCHEME" \
-  -configuration "$CONFIG" \
-  -sdk iphoneos \
-  -destination 'generic/platform=iOS' \
-  -derivedDataPath "$DERIVED" \
-  ARCHS=arm64 \
-  ONLY_ACTIVE_ARCH=YES \
-  MARKETING_VERSION="$VERSION" \
-  CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
-  CODE_SIGNING_ALLOWED=NO \
-  CODE_SIGNING_REQUIRED=NO \
-  CODE_SIGN_IDENTITY="" \
-  CODE_SIGN_STYLE=Manual \
-  DEVELOPMENT_TEAM="" \
-  PROVISIONING_PROFILE_SPECIFIER="" \
-  ENABLE_USER_SCRIPT_SANDBOXING=NO \
-  build
-
-APP_PATH="$(find "$DERIVED/Build/Products" -maxdepth 3 -name '*.app' | head -n 1)"
+APP_PATH="$(find "$APPLE_DIR/build" -maxdepth 5 -path '*.xcarchive/Products/Applications/*.app' | head -n 1)"
 if [[ -z "$APP_PATH" || ! -d "$APP_PATH" ]]; then
-  echo "Failed to locate compiled .app bundle under $DERIVED/Build/Products" >&2
-  find "$DERIVED/Build/Products" -maxdepth 4 || true
+  echo "Failed to locate compiled .app bundle inside $APPLE_DIR/build/*.xcarchive" >&2
+  find "$APPLE_DIR/build" -maxdepth 5 || true
   exit 1
 fi
 
