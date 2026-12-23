@@ -22,7 +22,7 @@
 
 ## 다운로드 및 플랫폼
 
-- **현재 버전**: [v1.0.17](https://github.com/makoto1995/pulp-park/releases/tag/v1.0.17)
+- **현재 버전**: [v1.0.18](https://github.com/makoto1995/pulp-park/releases/tag/v1.0.18)
 
 이 포크는 **Windows, Linux, Android**를 하나의 순수 Rust + Tauri v2 코어와 반응형 UI로 통합해 세 플랫폼 어디서나 동일한 「구독 / 서재 / 소스 / 설정」 경험을 제공합니다.
 

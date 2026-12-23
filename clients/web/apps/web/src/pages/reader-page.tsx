@@ -682,6 +682,7 @@ export function ReaderContent({
   navigate,
   chapterId,
   embedded = false,
+  active = true,
   offlineTaskId,
   mediaChoices,
   activeChoiceId,
@@ -703,6 +704,7 @@ export function ReaderContent({
   navigate?: (to: string) => void;
   chapterId?: string;
   embedded?: boolean;
+  active?: boolean;
   offlineTaskId?: string;
   mediaChoices?: MediaChoiceItem[];
   activeChoiceId?: string;
@@ -844,11 +846,54 @@ export function ReaderContent({
     return () => window.clearInterval(id);
   }, [audio, sleepOption]);
 
-  // Apply loop property for voice single-track loop mode
+  // Apply loop property for voice single-track loop mode and short-video TikTok loop mode
   useEffect(() => {
-    if (!audio || !mediaRef.current) return;
-    mediaRef.current.loop = voiceMode === 'loop' && sleepOption !== -1;
-  }, [audio, voiceMode, sleepOption, token]);
+    if (!mediaRef.current) return;
+    if (audio) {
+      mediaRef.current.loop = voiceMode === 'loop' && sleepOption !== -1;
+    } else if (embedded) {
+      mediaRef.current.loop = true;
+    }
+  }, [audio, embedded, voiceMode, sleepOption, token]);
+
+  // Short-video TikTok mode: auto-play & loop when active, pause & rewind when swiped away.
+  useEffect(() => {
+    const el = mediaRef.current;
+    if (!el || !playback || audio || !embedded) return;
+    if (!active) {
+      el.pause();
+      try {
+        el.currentTime = 0;
+      } catch {
+        /* ignore before metadata */
+      }
+      return;
+    }
+    let cancelled = false;
+    const tryPlay = () => {
+      if (cancelled) return;
+      const promise = el.play();
+      if (promise && typeof promise.catch === 'function') {
+        void promise.catch((err: unknown) => {
+          if (cancelled) return;
+          // Fallback to muted autoplay only if browser autoplay policy blocks unmuted playback.
+          const name = err instanceof DOMException ? err.name : '';
+          if (name === 'NotAllowedError' && !el.muted) {
+            el.muted = true;
+            void el.play().catch(() => {});
+          }
+        });
+      }
+    };
+    el.addEventListener('loadeddata', tryPlay);
+    el.addEventListener('canplay', tryPlay);
+    if (el.readyState >= 2) tryPlay();
+    return () => {
+      cancelled = true;
+      el.removeEventListener('loadeddata', tryPlay);
+      el.removeEventListener('canplay', tryPlay);
+    };
+  }, [playback, audio, embedded, active, token]);
 
   // Cancel auto-next countdown on chapter change
   useEffect(() => {
@@ -1146,7 +1191,16 @@ export function ReaderContent({
           {subtitleTracks}
         </audio>
       ) : (
-        <video ref={attachMedia} controls preload="metadata" playsInline aria-label={t('作品视频播放器')} onError={onMediaError}>
+        <video
+          ref={attachMedia}
+          controls={!embedded}
+          autoPlay={embedded && active}
+          loop={embedded}
+          preload={embedded ? 'auto' : 'metadata'}
+          playsInline
+          aria-label={t('作品视频播放器')}
+          onError={onMediaError}
+        >
           {subtitleTracks}
         </video>
       )
@@ -1488,6 +1542,7 @@ export function ReaderContent({
           <div className="video-cinema-stage-wrap">
             <MediaSurface
               audio={audio}
+              shortVideo={embedded && !audio}
               globalShortcuts={!embedded}
               title={reader.workTitle || reader.title}
               subtitle={reader.title}
@@ -2105,6 +2160,7 @@ export function ReaderPage({
               navigate={navigate}
               chapterId={chapterId}
               embedded={embedded}
+              active={active}
               offlineTaskId={reader.offlineTaskId}
               mediaChoices={availableChoices.length ? availableChoices : reader.mediaChoices}
               activeChoiceId={selectedMedia?.choiceId ?? activeChoiceId}

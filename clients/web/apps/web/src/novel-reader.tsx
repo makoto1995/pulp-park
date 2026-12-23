@@ -195,7 +195,16 @@ export function NovelReader({ reader, initialOffset, onOffsetChange, navigate, w
     alive.current = true;
     const abort = new AbortController();
     void refresh(abort.signal).catch((error) => {
-      if (!abort.signal.aborted) setNotice(t('笔记读取失败：') + String(error.message));
+      if (abort.signal.aborted) return;
+      const status = (error as { status?: number } | null)?.status;
+      const msg = String((error as { message?: string } | null)?.message ?? '');
+      // Missing notes record for a chapter simply means no notes yet; stay silent.
+      if (status === 404 || /not\s*found|不存在|已移除/i.test(msg)) {
+        setNotes([]);
+        return;
+      }
+      setNoticeTarget('notes');
+      setNotice(t('笔记读取失败：') + msg);
     });
     return () => {
       alive.current = false;
@@ -208,6 +217,10 @@ export function NovelReader({ reader, initialOffset, onOffsetChange, navigate, w
       manualScroll.current = false;
       const value = safeOffset(body, offset);
       current.current = value;
+      if (!paged && value <= 0) {
+        window.scrollTo({ top: 0, behavior: 'instant' });
+        return;
+      }
       let index = offsets.findLastIndex((at) => at <= value);
       if (index < 0) index = 0;
       const paragraph = root.current?.querySelector<HTMLElement>('[data-paragraph="' + index + '"]');
@@ -1195,6 +1208,14 @@ export function NovelReader({ reader, initialOffset, onOffsetChange, navigate, w
             >
               <span>{t('目录')}</span>
               {p.novelShowStatus ? <span className="novel-mobile-bar-progress">{progressLabel}</span> : null}
+            </button>
+            <button
+              type="button"
+              className={`novel-mobile-bar-btn novel-mobile-bar-settings${chrome.open ? ' is-open' : ''}`}
+              aria-expanded={chrome.open}
+              onClick={chrome.toggle}
+            >
+              {t('设置')}
             </button>
             {renderChapterLink(chapterNav.nextHref, t('下一章') + ' ›', chapterNav.next?.title, 'novel-mobile-bar-btn')}
           </nav>

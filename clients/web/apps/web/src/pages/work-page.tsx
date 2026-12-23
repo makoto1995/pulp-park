@@ -447,9 +447,11 @@ export function WorkPage({
                     />
                     <span>{sourceNames[work.source] ?? work.source}</span>
                   </a>
-                  <span className="work-code-pill">
-                    {typeof work.workCode === 'string' && work.workCode ? work.workCode : work.workId}
-                  </span>
+                  {(() => {
+                    const code = typeof work.workCode === 'string' && work.workCode ? work.workCode : work.workId;
+                    if (!code || /^https?:\/\//i.test(code) || code.length > 28) return null;
+                    return <span className="work-code-pill">{code}</span>;
+                  })()}
                 </div>
                 {Array.isArray(work.actors) && work.actors.length ? (
                   <p>

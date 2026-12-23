@@ -35,6 +35,7 @@ export interface MediaSurfaceProps {
   onPlaybackRateChange?: (rate: number) => void;
   footerExtras?: ReactNode;
   globalShortcuts?: boolean;
+  shortVideo?: boolean;
 }
 
 /** Owns only presentation and input. The caller retains loading, authorization and progress. */
@@ -53,6 +54,7 @@ export function MediaSurface({
   onPlaybackRateChange,
   footerExtras,
   globalShortcuts = true,
+  shortVideo = false,
 }: MediaSurfaceProps) {
   const root = useRef<HTMLDivElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -468,12 +470,17 @@ export function MediaSurface({
     </div>
   ) : null;
 
-  const controlsVisible = audio || awake || !playing || open || focused || hoveringControls || dragging;
+  const controlsVisible = shortVideo || audio || awake || !playing || open || focused || hoveringControls || dragging;
 
   return (
     <div
       ref={root}
-      className={'media-surface' + (audio ? ' media-surface-audio' : '') + (playing ? ' is-playing' : '')}
+      className={
+        'media-surface' +
+        (audio ? ' media-surface-audio' : '') +
+        (shortVideo ? ' media-surface-short' : '') +
+        (playing ? ' is-playing' : '')
+      }
       data-native={native}
       data-controls-visible={controlsVisible}
       data-portrait={ratio !== undefined && ratio < 1}
@@ -497,6 +504,11 @@ export function MediaSurface({
             held.current = false;
             return;
           }
+          if (shortVideo) {
+            // TikTok mode: single tap immediately toggles play/pause without waiting.
+            toggle();
+            return;
+          }
           if (event.detail !== 1) return;
           const showOnly = playing && !awake && !focused;
           reveal();
@@ -507,7 +519,7 @@ export function MediaSurface({
           else toggle();
         }}
         onDoubleClick={(event) => {
-          if (native || audio || event.target !== media || !duration) return;
+          if (shortVideo || native || audio || event.target !== media || !duration) return;
           cancelTap();
           const rect = event.currentTarget.getBoundingClientRect();
           const delta = event.clientX < rect.left + rect.width * 0.25 ? -10 : event.clientX > rect.left + rect.width * 0.75 ? 10 : 0;
@@ -519,7 +531,9 @@ export function MediaSurface({
           cancelTap();
           held.current = false;
           pointer.current = { x: event.clientX, y: event.clientY };
-          video.setPointerCapture(event.pointerId);
+          if (!shortVideo) {
+            video.setPointerCapture(event.pointerId);
+          }
           hold.current = setTimeout(() => {
             held.current = true;
             previousRate.current = video.playbackRate;
@@ -594,7 +608,69 @@ export function MediaSurface({
         </span>
       ) : null}
 
-      {media && !native ? (
+      {media && !native && shortVideo ? (
+        <div
+          className={`media-control-layer media-short-bar${dragging ? ' is-dragging' : ''}`}
+          onPointerEnter={() => setHoveringControls(true)}
+          onPointerLeave={() => setHoveringControls(false)}
+        >
+          {dragging && duration > 0 ? (
+            <div className="media-short-drag-time" role="status">
+              <strong>{formatTime(currentPos)}</strong>
+              <span> / {formatTime(duration)}</span>
+            </div>
+          ) : null}
+          <div
+            ref={progressRef}
+            className={`media-scrubber media-short-scrubber ${dragging ? 'is-dragging' : ''} ${!duration ? 'is-disabled' : ''}`}
+            role="slider"
+            tabIndex={duration ? 0 : -1}
+            aria-label={t('播放位置')}
+            aria-valuemin={0}
+            aria-valuemax={Math.round(duration)}
+            aria-valuenow={Math.round(currentPos)}
+            aria-valuetext={`${formatTime(currentPos)} / ${duration ? formatTime(duration) : t('正在加载')}`}
+            onPointerDown={(e) => {
+              if (!duration) return;
+              e.preventDefault();
+              e.stopPropagation();
+              e.currentTarget.setPointerCapture(e.pointerId);
+              setDragging(true);
+              const pct = progressPctFromClientX(e.clientX);
+              const sec = pct * duration;
+              setHoverTime({ pct: pct * 100, sec });
+              seek(sec);
+            }}
+            onPointerMove={(e) => {
+              if (!duration) return;
+              const pct = progressPctFromClientX(e.clientX);
+              const sec = pct * duration;
+              setHoverTime({ pct: pct * 100, sec });
+              if (dragging) seek(sec);
+            }}
+            onPointerUp={(e) => {
+              if (dragging) {
+                setDragging(false);
+                try {
+                  e.currentTarget.releasePointerCapture(e.pointerId);
+                } catch { /* ignore */ }
+              }
+            }}
+            onPointerCancel={() => setDragging(false)}
+            onPointerLeave={() => {
+              if (!dragging) setHoverTime(null);
+            }}
+          >
+            <div className="media-scrubber-track">
+              <div className="media-scrubber-buffered" style={{ width: `${bufferedPct}%` }} />
+              <div className="media-scrubber-played" style={{ width: `${playedPct}%` }} />
+            </div>
+            <div className="media-scrubber-thumb" style={{ insetInlineStart: `${playedPct}%` }} />
+          </div>
+        </div>
+      ) : null}
+
+      {media && !native && !shortVideo ? (
         <div
           className="media-control-layer"
           onPointerEnter={() => setHoveringControls(true)}

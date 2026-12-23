@@ -31,7 +31,7 @@ import { AppUpdateBanner } from './app-update-controls.js';
 import { clearBrowseSessions, handleBrowseSessionEvent } from './browse-session-cache.js';
 import { NavigationIcon, categoryLabels, domainHref, domainOrder } from './browse-ui.js';
 import { configureCoverCache } from './cover-image.js';
-import { DesktopBack, DesktopScrollTop } from './desktop-navigation.js';
+import { DesktopBack, DesktopScrollTop, MobileTopbarBack } from './desktop-navigation.js';
 import { languageNames, pluginText, setLanguage, t, useLanguage } from './i18n.js';
 import {
   consumeBackDismissForNavigation,
@@ -915,6 +915,7 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
                       <path d={navigationCollapsed ? 'm13 9 3 3-3 3' : 'm16 9-3 3 3 3'} />
                     </svg>
                   </button>
+                  <MobileTopbarBack location={location} navigate={navigate} />
                   <LocationTrail location={location} navigate={navigate} />
                   <div
                     className="topbar-drag-spacer"
@@ -923,16 +924,18 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
                     onDoubleClick={() => void tauriWindowAction('toggleMaximize')}
                   />
                   <div className="top-actions">
-                    <a
-                      className="workspace-search"
-                      href="/search"
-                      onClick={(event) => navigateClick(event, navigate, '/search')}
-                      aria-label={t('全局搜索')}
-                    >
-                      <NavigationIcon name="/search" />
-                      <span className="workspace-search-text">{t('搜索作品、标签或番号')}</span>
-                      <kbd className="workspace-search-kbd" aria-hidden="true">Ctrl K</kbd>
-                    </a>
+                    {!location.split('?')[0]!.startsWith('/search') ? (
+                      <a
+                        className="workspace-search"
+                        href="/search"
+                        onClick={(event) => navigateClick(event, navigate, '/search')}
+                        aria-label={t('全局搜索')}
+                      >
+                        <NavigationIcon name="/search" />
+                        <span className="workspace-search-text">{t('搜索作品、标签或番号')}</span>
+                        <kbd className="workspace-search-kbd" aria-hidden="true">Ctrl K</kbd>
+                      </a>
+                    ) : null}
                     <GlobalStatus syncError={syncError} navigate={navigate} />
                     <TauriWindowControls />
                   </div>

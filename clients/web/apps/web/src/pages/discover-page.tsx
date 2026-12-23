@@ -163,9 +163,20 @@ export function DiscoverPage({
   );
 
   useEffect(() => setHiddenHistory([]), [scope, sitesOnly]);
-  const visibleHistory = (history.data ?? []).filter(({ entry, work }) =>
-    !hiddenHistory.includes(historyScopeKey(entry)) && !(work && isWorkBlocked(work, prefs.settings)),
+  const sourceCategoryMap = new Map(
+    knownSources.map((item) => [item.source, String(item.manifest?.category ?? '')]),
   );
+  const visibleHistory = (history.data ?? []).filter(({ entry, work }) => {
+    if (hiddenHistory.includes(historyScopeKey(entry)) || (work && isWorkBlocked(work, prefs.settings))) {
+      return false;
+    }
+    if (category) {
+      const entryCategory = entry.category || sourceCategoryMap.get(entry.source) || '';
+      if (entryCategory && entryCategory !== category) return false;
+      if (!entryCategory) return false;
+    }
+    return true;
+  });
 
   const removeHistory = async (key: string, title: string) => {
     if (removingHistory) return;

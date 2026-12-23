@@ -643,13 +643,17 @@ export function LibraryPage({
                           {entry.workTitle ?? work?.title ?? entry.workId}
                         </a>
                         <small className="chapter-state">
-                          {entry.chapterTitle ?? entry.chapterId ?? t('作品')}
+                          {entry.chapterTitle && entry.chapterTitle !== '_'
+                            ? entry.chapterTitle
+                            : entry.chapterId && entry.chapterId !== '_'
+                              ? entry.chapterId
+                              : (sourceNames[entry.source] ?? entry.source ?? t('作品'))}
                           {entry.page !== null && entry.page !== undefined ? t(' · 第') + (entry.page + 1) + t('页') : ''}
                           {entry.position ? ' · ' + Math.floor(entry.position) + t('秒') : ''}
                         </small>
                       </span>
                     </label>
-                    <a className="chip" href={href} onClick={(event) => navigateClick(event, navigate, href)}>
+                    <a className="chip history-row-action" href={href} onClick={(event) => navigateClick(event, navigate, href)}>
                       {play ? t('继续播放') : t('继续阅读')}
                     </a>
                   </li>

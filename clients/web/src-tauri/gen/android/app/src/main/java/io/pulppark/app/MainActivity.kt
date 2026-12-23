@@ -485,6 +485,19 @@ class MainActivity : TauriActivity() {
     }
 
     @JavascriptInterface
+    fun setImmersiveDarkBars(enabled: Boolean) {
+      runOnUiThread {
+        val nightMode = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val bg = if (enabled) Color.parseColor("#050608") else if (nightMode) Color.parseColor("#13151B") else Color.parseColor("#F7F8FA")
+        window.decorView.setBackgroundColor(bg)
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        val lightIcons = !enabled && !nightMode
+        controller.isAppearanceLightStatusBars = lightIcons
+        controller.isAppearanceLightNavigationBars = lightIcons
+      }
+    }
+
+    @JavascriptInterface
     fun openExternalUrl(url: String): Boolean {
       val trimmed = url.trim()
       if (!trimmed.startsWith("https://")) return false

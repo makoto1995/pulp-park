@@ -2,19 +2,32 @@ import { useEffect, useState } from 'react';
 import { t } from './i18n.js';
 import { getInternalNavDepth } from './native.js';
 
-/** POP through internal SPA history when available, falling back to semantic parent route. */
-export function DesktopBack({ location, navigate }: { location: string; navigate: (url: string, replace?: boolean) => void }) {
+const BACK_ELIGIBLE_KINDS = new Set([
+  'domain',
+  'sources',
+  'source',
+  'work',
+  'read',
+  'watch',
+  'channel',
+  'post',
+  'album',
+  'rankings',
+  'reverse-search',
+  'search',
+  'offline',
+  'tavern',
+  'logs',
+  'licenses',
+]);
+
+export function resolveBackTarget(location: string) {
   const [path, query = ''] = location.split('#')[0]!.split('?');
   const parts = path!.split('/');
   const kind = parts[1];
   const params = new URLSearchParams(query);
   const section = kind === 'settings' && params.has('section');
-  if (
-    !section &&
-    !['domain', 'sites', 'sources', 'source', 'work', 'read', 'watch', 'channel', 'post', 'album', 'rankings', 'reverse-search', 'history', 'offline', 'tavern', 'logs', 'licenses'].includes(
-      kind ?? '',
-    )
-  ) {
+  if (!section && !BACK_ELIGIBLE_KINDS.has(kind ?? '')) {
     return null;
   }
   const source = '/source/' + (parts[2] ?? '');
@@ -30,7 +43,7 @@ export function DesktopBack({ location, navigate }: { location: string; navigate
             ? '/work/' + [parts[2], parts[3]].join('/')
             : kind === 'source'
               ? '/discover'
-              : kind === 'history' || kind === 'tavern'
+              : kind === 'tavern'
                 ? '/library'
                 : kind === 'offline'
                   ? '/downloads'
@@ -41,6 +54,16 @@ export function DesktopBack({ location, navigate }: { location: string; navigate
       : undefined;
   const canGoBack = Boolean(previous) || getInternalNavDepth() > 0;
   const label = kind === 'read' || kind === 'watch' ? '退出阅读' : '返回';
+  return { section, kind, fallback, previous, canGoBack, label };
+}
+
+/** POP through internal SPA history when available, falling back to semantic parent route. */
+export function DesktopBack({ location, navigate }: { location: string; navigate: (url: string, replace?: boolean) => void }) {
+  const target = resolveBackTarget(location);
+  if (!target || target.kind === 'search') {
+    return null;
+  }
+  const { section, fallback, previous, canGoBack, label } = target;
   return (
     <div className={'desktop-back' + (section ? ' is-settings-section' : '')}>
       <a
@@ -60,6 +83,33 @@ export function DesktopBack({ location, navigate }: { location: string; navigate
         {t(label)}
       </a>
     </div>
+  );
+}
+
+/** Compact mobile topbar back arrow that avoids wasting a separate row below the breadcrumb bar. */
+export function MobileTopbarBack({ location, navigate }: { location: string; navigate: (url: string, replace?: boolean) => void }) {
+  const target = resolveBackTarget(location);
+  if (!target) {
+    return null;
+  }
+  const { fallback, previous, canGoBack, label } = target;
+  return (
+    <a
+      className="mobile-topbar-back"
+      href={previous ?? fallback}
+      aria-label={t(label)}
+      title={t(label)}
+      onClick={(event) => {
+        if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        if (canGoBack) window.history.back();
+        else navigate(fallback, true);
+      }}
+    >
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M19 12H5m6-6-6 6 6 6" />
+      </svg>
+    </a>
   );
 }
 
