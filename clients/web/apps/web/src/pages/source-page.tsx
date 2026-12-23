@@ -214,6 +214,262 @@ type SourceFilterDeclaration = {
   options?: Array<{ value: string | number | boolean; label: string }>;
 };
 
+type FilterOptionItem = { value: string | number | boolean; label: string };
+const inlineFilterCache = new Map<string, { items: FilterOptionItem[]; written: number }>();
+if (typeof window !== 'undefined') {
+  window.addEventListener('hp:browse-invalidated', () => inlineFilterCache.clear());
+}
+
+const INLINE_CATEGORY_COLLAPSE_LIMIT = 18;
+
+function resolveInlineCategorySpec(
+  activeFeed: string,
+  options: SourceFilterDeclaration[] | undefined,
+): { categoryOpt: SourceFilterDeclaration; parentOpt?: SourceFilterDeclaration } | undefined {
+  if (!options?.length) return undefined;
+  const eligible = options.filter(
+    (item) =>
+      !item.keywordDependent &&
+      (item.dynamic === true ||
+        item.type === 'select' ||
+        (!item.type && ((item.values?.length ?? 0) > 0 || (item.options?.length ?? 0) > 0))),
+  );
+  const categoryOpt =
+    eligible.find((item) => item.key === 'category') ??
+    (activeFeed === 'categories' ? eligible.at(-1) : undefined);
+  if (!categoryOpt) return undefined;
+  const parentKey = categoryOpt.dependsOn?.[0];
+  const parentOpt = parentKey ? options.find((item) => item.key === parentKey) : undefined;
+  if (categoryOpt.dependsOn && categoryOpt.dependsOn.length > 1) return undefined;
+  return { categoryOpt, parentOpt };
+}
+
+function SourceInlineCategoryBar({
+  source,
+  manifest,
+  activeFeed,
+  categoryOpt,
+  parentOpt,
+  browseFilters,
+  from,
+  to,
+  hasSavedPreset,
+  navigate,
+  onVerified,
+}: {
+  source: string;
+  manifest: Record<string, unknown>;
+  activeFeed: string;
+  categoryOpt: SourceFilterDeclaration;
+  parentOpt?: SourceFilterDeclaration;
+  browseFilters?: string;
+  from: string;
+  to: string;
+  hasSavedPreset: boolean;
+  navigate: (to: string) => void;
+  onVerified: () => void;
+}) {
+  const currentFilters: Record<string, unknown> = (() => {
+    try {
+      const parsed = JSON.parse(browseFilters ?? '{}');
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+      return {};
+    }
+  })();
+
+  const initialParent = parentOpt ? (currentFilters[parentOpt.key] ?? parentOpt.default ?? '0') : undefined;
+  const [parentValue, setParentValue] = useState<unknown>(initialParent);
+  const [parentOptions, setParentOptions] = useState<FilterOptionItem[]>(() =>
+    parentOpt && !parentOpt.dynamic ? (parentOpt.values ?? parentOpt.options ?? []) : [],
+  );
+  const [options, setOptions] = useState<FilterOptionItem[]>(() =>
+    !categoryOpt.dynamic ? (categoryOpt.values ?? categoryOpt.options ?? []) : [],
+  );
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<unknown>(undefined);
+  const [attempt, setAttempt] = useState(0);
+  const [expanded, setExpanded] = useState(false);
+
+  useEffect(() => {
+    setExpanded(false);
+    setParentValue(parentOpt ? (currentFilters[parentOpt.key] ?? parentOpt.default ?? '0') : undefined);
+  }, [source, activeFeed, parentOpt?.key, browseFilters]);
+
+  // Load optional parent range selector (e.g. 1-200, 201-400)
+  useEffect(() => {
+    if (!parentOpt) {
+      setParentOptions([]);
+      return;
+    }
+    if (!parentOpt.dynamic) {
+      setParentOptions(parentOpt.values ?? parentOpt.options ?? []);
+      return;
+    }
+    const cacheKey = JSON.stringify([source, activeFeed, parentOpt.key, {}]);
+    const cached = inlineFilterCache.get(cacheKey);
+    if (cached && Date.now() - cached.written < 120000) {
+      setParentOptions(cached.items);
+      return;
+    }
+    const control = new AbortController();
+    void api
+      .sourceFilterOptions(source, { scope: 'feed', feed: activeFeed, filter: parentOpt.key, values: {} }, control.signal)
+      .then((res) => {
+        if (control.signal.aborted) return;
+        inlineFilterCache.set(cacheKey, { items: res.items, written: Date.now() });
+        setParentOptions(res.items);
+      })
+      .catch(() => {
+        /* Handled by primary category request below */
+      });
+    return () => control.abort();
+  }, [source, activeFeed, parentOpt?.key, parentOpt?.dynamic, attempt]);
+
+  const depsKey = JSON.stringify(parentOpt ? { [parentOpt.key]: parentValue ?? parentOpt.default ?? '0' } : {});
+
+  useEffect(() => {
+    if (!categoryOpt.dynamic) {
+      setOptions(categoryOpt.values ?? categoryOpt.options ?? []);
+      setLoading(false);
+      setError(undefined);
+      return;
+    }
+    const deps = JSON.parse(depsKey) as Record<string, unknown>;
+    const cacheKey = JSON.stringify([source, activeFeed, categoryOpt.key, deps]);
+    const cached = inlineFilterCache.get(cacheKey);
+    if (cached && Date.now() - cached.written < 120000) {
+      setOptions(cached.items);
+      setLoading(false);
+      setError(undefined);
+      return;
+    }
+    const control = new AbortController();
+    setLoading(true);
+    setError(undefined);
+    void api
+      .sourceFilterOptions(
+        source,
+        { scope: 'feed', feed: activeFeed, filter: categoryOpt.key, values: deps },
+        control.signal,
+      )
+      .then((res) => {
+        if (control.signal.aborted) return;
+        inlineFilterCache.set(cacheKey, { items: res.items, written: Date.now() });
+        setOptions(res.items);
+      })
+      .catch((err) => {
+        if (!control.signal.aborted) setError(err);
+      })
+      .finally(() => {
+        if (!control.signal.aborted) setLoading(false);
+      });
+    return () => control.abort();
+  }, [source, activeFeed, categoryOpt.key, categoryOpt.dynamic, depsKey, attempt]);
+
+  const selectedValue = currentFilters[categoryOpt.key] ?? categoryOpt.default ?? '';
+  const selectedSerialized = JSON.stringify(selectedValue);
+
+  const selectCategory = (val: string | number | boolean) => {
+    const next: Record<string, unknown> = { ...currentFilters };
+    const defaultIsEmpty = categoryOpt.default === '' || categoryOpt.default === undefined;
+    if ((val === '' && defaultIsEmpty) || val === undefined) {
+      delete next[categoryOpt.key];
+      if (parentOpt) delete next[parentOpt.key];
+    } else {
+      if (parentOpt && parentValue !== undefined) next[parentOpt.key] = parentValue;
+      next[categoryOpt.key] = val;
+    }
+    const qs = new URLSearchParams({ feed: activeFeed });
+    if (Object.keys(next).length) qs.set('filters', JSON.stringify(next));
+    else if (hasSavedPreset) qs.set('filters', '{}');
+    if (from) qs.set('from', from);
+    if (to) qs.set('to', to);
+    navigate('/source/' + encodeURIComponent(source) + '?' + qs.toString());
+  };
+
+  const activeIndex = options.findIndex((opt) => JSON.stringify(opt.value) === selectedSerialized);
+  const canCollapse = options.length > INLINE_CATEGORY_COLLAPSE_LIMIT;
+  const visibleOptions =
+    expanded || !canCollapse
+      ? options
+      : activeIndex >= INLINE_CATEGORY_COLLAPSE_LIMIT
+        ? [...options.slice(0, INLINE_CATEGORY_COLLAPSE_LIMIT - 1), options[activeIndex]!]
+        : options.slice(0, INLINE_CATEGORY_COLLAPSE_LIMIT);
+
+  return (
+    <section className="source-category-bar" aria-label={pluginText(manifest, categoryOpt.label || t('分类'))}>
+      {parentOpt && parentOptions.length > 1 ? (
+        <div className="source-category-ranges" role="group" aria-label={pluginText(manifest, parentOpt.label)}>
+          {parentOptions.map((range) => {
+            const active = JSON.stringify(range.value) === JSON.stringify(parentValue ?? parentOpt.default ?? '0');
+            return (
+              <button
+                key={JSON.stringify(range.value)}
+                type="button"
+                className={`chip source-range-chip ${active ? 'active' : ''}`}
+                aria-pressed={active}
+                onClick={() => setParentValue(range.value)}
+              >
+                {pluginText(manifest, range.label)}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {loading && !options.length ? (
+        <div className="source-category-status" role="status">
+          <span className="muted">{t('正在加载选项')}</span>
+        </div>
+      ) : error ? (
+        <div className="source-category-status" role="status">
+          <span className="muted">{errorMessage(error)}</span>
+          <ReadVerification
+            source={source}
+            error={error}
+            onRetry={() => {
+              setAttempt((v) => v + 1);
+              onVerified();
+            }}
+          />
+          <button type="button" className="chip" onClick={() => setAttempt((v) => v + 1)}>
+            {t('重试')}
+          </button>
+        </div>
+      ) : options.length ? (
+        <div className="source-category-chips" role="list">
+          {visibleOptions.map((option) => {
+            const serialized = JSON.stringify(option.value);
+            const active = serialized === selectedSerialized;
+            return (
+              <button
+                key={serialized}
+                type="button"
+                className={`chip ${active ? 'active' : ''}`}
+                aria-pressed={active}
+                onClick={() => selectCategory(option.value)}
+              >
+                {pluginText(manifest, option.label)}
+              </button>
+            );
+          })}
+          {canCollapse ? (
+            <button
+              type="button"
+              className="chip ghost-button source-category-toggle"
+              aria-expanded={expanded}
+              onClick={() => setExpanded((v) => !v)}
+            >
+              {expanded ? t('收起') : `${t('展开')} (+${options.length - visibleOptions.length})`}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 function DynamicSourceFilter({
   source,
   scope,
@@ -1172,7 +1428,8 @@ export function SourcePage({
   const activeFeed = browseFeed ?? String(manifest.defaultFeed ?? feeds[0]?.key ?? '');
   const selectedFeed = (Array.isArray(manifest.feeds) ? manifest.feeds : []).find(
     (item: { key?: string }) => item.key === activeFeed,
-  ) as { options?: unknown[]; commonFilters?: Record<string, unknown> } | undefined;
+  ) as { options?: SourceFilterDeclaration[]; commonFilters?: Record<string, unknown> } | undefined;
+  const inlineCategorySpec = !browseLink ? resolveInlineCategorySpec(activeFeed, selectedFeed?.options) : undefined;
   const hasBrowseFilters = Boolean(selectedFeed?.options?.length || Object.keys(selectedFeed?.commonFilters ?? {}).length);
   const canSubscribeFeed = Boolean(
     !manageMode &&
@@ -1341,6 +1598,21 @@ export function SourcePage({
               })}
             </nav>
           ) : null}
+          {!suppressFeed && details?.enabled === true && inlineCategorySpec ? (
+            <SourceInlineCategoryBar
+              source={source}
+              manifest={manifest}
+              activeFeed={activeFeed}
+              categoryOpt={inlineCategorySpec.categoryOpt}
+              parentOpt={inlineCategorySpec.parentOpt}
+              browseFilters={browseFilters}
+              from={from}
+              to={to}
+              hasSavedPreset={Boolean(presets[scope])}
+              navigate={navigate}
+              onVerified={() => feed.retry()}
+            />
+          ) : null}
           {searchOpen && (capabilities.search === true || capabilities.metadataSearch === true) ? (
             <section id="source-search" className="source-inline-search" aria-label={t('站内搜索与筛选')}>
               <SourceSearchForm key={source} source={source} manifest={manifest} navigate={navigate} />
@@ -1487,14 +1759,22 @@ export function SourcePage({
             {capabilities.feed === true && cursor && !feed.error ? (
               <>
               <div ref={sentinelRef} style={{ height: 1 }} aria-hidden="true" />
-              <nav className="pagination" aria-label={t('列表分页')}>
-                {moreError ? <>
-                  <span role="status">{errorMessage(moreError)}</span>
-                  <ReadVerification source={source} error={moreError} onRetry={() => void loadMore()} />
-                </> : null}
-                <button className="chip" disabled={loadingMore} onClick={() => void loadMore()}>
-                  {loadingMore ? t('正在加载') : t(moreError ? '重试' : '加载更多')}
-                </button>
+              <nav className={`pagination ${moreError ? 'has-more-error' : ''}`} aria-label={t('列表分页')}>
+                {moreError ? (
+                  <div className="pagination-error-bar" role="status">
+                    <span>{errorMessage(moreError)}</span>
+                    <div className="pagination-error-actions">
+                      <ReadVerification source={source} error={moreError} onRetry={() => void loadMore()} />
+                      <button className="chip" disabled={loadingMore} onClick={() => void loadMore()}>
+                        {loadingMore ? t('正在加载') : t('重试')}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button className="chip" disabled={loadingMore} onClick={() => void loadMore()}>
+                    {loadingMore ? t('正在加载') : t('加载更多')}
+                  </button>
+                )}
               </nav>
               </>
             ) : null}

@@ -601,6 +601,8 @@ internal class AndroidSourceBrowser(
         } == true
 
         when {
+          sameOrigin && mediaSession == null && input.optBoolean("document") && canReadDocument(input) ->
+            navigateForTask(entry, input.getString("url"), task)
           sameOrigin -> task.run()
           loadingSameOrigin -> entry.waiting += task
           else -> {

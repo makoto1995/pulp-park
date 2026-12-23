@@ -218,7 +218,14 @@ export class BrowseSession {
       this.update({pages,loading:false,loadingMore:false,paused:!!page.page?.nextCursor && this.empty >= 3});
     } catch (error) {
       if (!current()) return;
-      const denied = error instanceof ApiError && ([401,403,404,423].includes(error.status) || ['AUTH','LOGIN_REQUIRED','NOT_FOUND'].includes(error.code ?? ''));
+      const isVerification =
+        error instanceof ApiError &&
+        ['VERIFICATION_REQUIRED', 'CLOUDFLARE', 'CONFIRM_REQUIRED'].includes(error.code ?? '');
+      const keepLoadedPages = more && this.snapshot.pages.length > 0 && !this.snapshot.preview && (isVerification || (error instanceof ApiError && error.status === 403));
+      const denied =
+        !keepLoadedPages &&
+        error instanceof ApiError &&
+        ([401, 403, 404, 423].includes(error.status) || ['AUTH', 'LOGIN_REQUIRED', 'NOT_FOUND'].includes(error.code ?? ''));
       if (denied) {
         if (this.key) removePersisted(this.source);
         this.reset(false);

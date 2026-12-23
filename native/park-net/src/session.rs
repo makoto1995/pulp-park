@@ -245,6 +245,18 @@ impl Session {
             .map(str::to_owned)
     }
 
+    /// 返回请求目标地址应使用的 User-Agent：优先显式站点配置，其次复用人工验证或浏览器会话同步的 UA，
+    /// 避免 Cloudflare `cf_clearance` 与后续浏览器请求的 UA 不一致。
+    pub fn effective_user_agent_string(&self, url: &Url) -> Option<String> {
+        if let Some(ua) = self.user_agent_string() {
+            return Some(ua);
+        }
+        self.verified_agent(url)
+            .ok()
+            .flatten()
+            .and_then(|value| value.to_str().ok().map(str::to_owned))
+    }
+
     pub fn browser_seed(&self, domains: &[String]) -> Result<Vec<(String, String)>, Error> {
         if !self.purpose.credentials() {
             return Ok(Vec::new());

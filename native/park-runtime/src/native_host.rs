@@ -417,7 +417,7 @@ impl NativeHost {
         if has_site_headers {
             payload["hasSiteHeaders"] = json!(true);
         }
-        if let Some(ua) = self.session.user_agent_string() {
+        if let Some(ua) = self.session.effective_user_agent_string(&url) {
             payload["userAgent"] = Value::String(ua);
         }
         if !self.confirmation.is_null() && read_adult_confirmed(&self.root) {
@@ -918,6 +918,7 @@ mod browser_tests {
         assert_eq!(res["status"], 200);
         let calls = browser.calls.lock().unwrap();
         assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0]["userAgent"], "UA");
         assert_eq!(calls[0]["cookies"].as_array().unwrap().len(), 1);
         assert_eq!(calls[1]["resetContext"], true);
         assert_eq!(calls[1]["cookies"].as_array().unwrap().len(), 0);

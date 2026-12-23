@@ -2626,8 +2626,6 @@ async fn collect_context_cookies(
         let mut line = format!("{name}={value}; Path={path}");
         if !name.starts_with("__Host-") && raw_domain.starts_with('.') {
             line.push_str(&format!("; Domain={host}"));
-        } else if !name.starts_with("__Host-") {
-            line.push_str(&format!("; Domain={host}"));
         }
         if secure {
             line.push_str("; Secure");

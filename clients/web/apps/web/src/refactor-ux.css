@@ -5433,4 +5433,87 @@
   .work-card:has(> .work-select) .browse-cover-top-badges {
     inset-inline-start: 42px;
   }
+
+  /* ==================== Source Inline Category Bar & Pagination Error Bar ==================== */
+  .source-nav-bar + .feed-tabs:has(+ .source-category-bar) {
+    margin-bottom: 0;
+    border-bottom: 0;
+    padding-bottom: 6px;
+  }
+
+  .source-category-bar {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px 0 12px;
+    margin-bottom: 16px;
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .source-category-ranges {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+
+  .source-category-ranges::-webkit-scrollbar {
+    display: none;
+  }
+
+  .source-category-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+  }
+
+  .source-category-chips .chip,
+  .source-category-ranges .chip {
+    min-height: 30px;
+    padding: 4px 11px;
+    font-size: 0.84rem;
+    line-height: 1.3;
+  }
+
+  .source-category-toggle {
+    border-style: dashed;
+  }
+
+  .source-category-status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    font-size: 0.86rem;
+    min-height: 32px;
+  }
+
+  .pagination.has-more-error {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .pagination-error-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 14px;
+    width: 100%;
+    padding: 12px 0;
+    border-top: 1px solid var(--border);
+    font-size: 0.9rem;
+    color: var(--ink-muted);
+  }
+
+  .pagination-error-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
 }

@@ -350,7 +350,7 @@
     {
       "key": "missav",
       "name": "MissAV",
-      "version": "0.0.16",
+      "version": "0.0.17",
       "type": "video",
       "category": "jav",
       "file": "missav.js",
@@ -360,7 +360,7 @@
     {
       "key": "jable",
       "name": "JableTV",
-      "version": "0.0.11",
+      "version": "0.0.12",
       "type": "video",
       "category": "jav",
       "file": "jable.js",
@@ -430,7 +430,7 @@
     {
       "key": "spankbang",
       "name": "SpankBang",
-      "version": "0.0.15",
+      "version": "0.0.16",
       "type": "video",
       "category": "adult",
       "file": "spankbang.js",

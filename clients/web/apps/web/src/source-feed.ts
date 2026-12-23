@@ -77,7 +77,15 @@ export function useSourceFeed(query: Query, enabled: boolean, automatic: boolean
       entry.touched = Date.now();
     } catch (error) {
       if (request.signal.aborted) return;
-      if (error instanceof ApiError && ([401,403,404,423].includes(error.status) || ['AUTH','LOGIN_REQUIRED','NOT_FOUND'].includes(error.code ?? ''))) {
+      const isVerification =
+        error instanceof ApiError &&
+        ['VERIFICATION_REQUIRED', 'CLOUDFLARE', 'CONFIRM_REQUIRED'].includes(error.code ?? '');
+      const keepLoadedPages = more && Boolean(entry.data) && (isVerification || (error instanceof ApiError && error.status === 403));
+      if (
+        !keepLoadedPages &&
+        error instanceof ApiError &&
+        ([401, 403, 404, 423].includes(error.status) || ['AUTH', 'LOGIN_REQUIRED', 'NOT_FOUND'].includes(error.code ?? ''))
+      ) {
         tabs.delete(query.source);
         entry.data = undefined;
       }

@@ -22,7 +22,7 @@
 
 ## 下载与平台
 
-- **当前版本**：[v1.0.14](https://github.com/makoto1995/pulp-park/releases/tag/v1.0.14)
+- **当前版本**：[v1.0.15](https://github.com/makoto1995/pulp-park/releases/tag/v1.0.15)
 
 本分支已将 **Windows、Linux 与 Android** 统一至同一套纯 Rust + Tauri v2 内核与现代响应式界面，三端共享一致的「订阅 / 书架 / 来源 / 设置」体验：
 
