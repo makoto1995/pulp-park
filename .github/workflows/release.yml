@@ -14,6 +14,14 @@ on:
         description: 'Only run the iOS IPA build job (for fast CI verification)'
         type: boolean
         default: false
+      ios_runner:
+        description: 'macOS runner label for iOS build (macos-15-intel avoids arm64 queue delays)'
+        type: choice
+        default: macos-15-intel
+        options:
+          - macos-15-intel
+          - macos-latest
+          - macos-15
       prerelease:
         description: 'Mark manual release as pre-release (auto-detected for tag triggers)'
         type: boolean
@@ -390,7 +398,7 @@ jobs:
   build-ios:
     name: Build iOS (arm64 unsigned IPA, experimental)
     needs: prepare
-    runs-on: macos-latest
+    runs-on: ${{ inputs.ios_runner || 'macos-15-intel' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
