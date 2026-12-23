@@ -82,9 +82,17 @@ async function normalizeSearchImage(file: File, signal: AbortSignal) {
   }
 }
 
-function classifyReverseGroup(sourceKey: string, manifest?: Record<string, unknown>): 'anime' | 'manga' | 'illust' | 'general' {
+type ReverseGroup = 'anime' | 'manga' | 'illust' | 'jav' | 'general';
+
+function classifyReverseGroup(sourceKey: string, manifest?: Record<string, unknown>): ReverseGroup {
+  const declared = String(manifest?.reverseSearchCategory ?? '').toLowerCase();
   const id = (sourceKey + ' ' + String(manifest?.name ?? '')).toLowerCase();
-  if (/trace|anime|whatanime/.test(id)) return 'anime';
+  if (declared === 'jav' || /avscan|jav/.test(id)) return 'jav';
+  if (declared === 'anime' || /trace|anime|whatanime/.test(id)) return 'anime';
+  if (declared === 'gallery') {
+    if (/eh|e-hentai|nhentai|hitomi|manga|comic|ascii2d/.test(id)) return 'manga';
+    return 'illust';
+  }
   if (/eh|e-hentai|nhentai|hitomi|manga|comic|ascii2d/.test(id)) return 'manga';
   if (/saucenao|iqdb|danbooru|pixiv|illust/.test(id)) return 'illust';
   return 'general';
@@ -171,7 +179,7 @@ export function ReverseSearch({ navigate }: { navigate: (to: string) => void }) 
     setRawCropFile(next);
   };
 
-  const selectGroup = (group: 'all' | 'illust' | 'manga' | 'anime' | 'general') => {
+  const selectGroup = (group: 'all' | ReverseGroup) => {
     cancel();
     const matched =
       group === 'all'
@@ -179,6 +187,15 @@ export function ReverseSearch({ navigate }: { navigate: (to: string) => void }) 
         : available.filter((item) => classifyReverseGroup(item.source, item.manifest) === group).map((item) => item.source);
     setSource('');
     setChosenSources(matched);
+  };
+
+  const activeSources = chosenSources.length ? chosenSources : source ? [source] : [];
+  const isGroupSelected = (group: 'all' | ReverseGroup) => {
+    const matched =
+      group === 'all'
+        ? available.map((item) => item.source)
+        : available.filter((item) => classifyReverseGroup(item.source, item.manifest) === group).map((item) => item.source);
+    return matched.length > 0 && matched.length === activeSources.length && matched.every((key) => activeSources.includes(key));
   };
 
   const submit = async (more = false) => {
@@ -273,13 +290,26 @@ export function ReverseSearch({ navigate }: { navigate: (to: string) => void }) 
               ['illust', '二次元插画'],
               ['manga', '漫画本子'],
               ['anime', '番剧动画'],
+              ['jav', 'JAV / 番号'],
               ['general', '通用引擎'],
             ] as const
-          ).map(([group, label]) => (
-            <button key={group} type="button" className="chip" disabled={busy} onClick={() => selectGroup(group)}>
-              {t(label)}
-            </button>
-          ))}
+          )
+            .filter(([group]) => group === 'all' || available.some((item) => classifyReverseGroup(item.source, item.manifest) === group))
+            .map(([group, label]) => {
+              const selectedGroup = isGroupSelected(group);
+              return (
+                <button
+                  key={group}
+                  type="button"
+                  className={`chip ${selectedGroup ? 'active' : ''}`}
+                  aria-pressed={selectedGroup}
+                  disabled={busy}
+                  onClick={() => selectGroup(group)}
+                >
+                  {t(label)}
+                </button>
+              );
+            })}
         </div>
       ) : null}
 
@@ -376,6 +406,12 @@ export function ReverseSearch({ navigate }: { navigate: (to: string) => void }) 
       {items.length ? (
         <div className="reverse-results">
           {items.map((item, index) => {
+            const matchedSource = available.find((entry) => entry.source === item.source);
+            const isJavResult = classifyReverseGroup(item.source, matchedSource?.manifest) === 'jav';
+            const javHref =
+              isJavResult && item.keyword
+                ? '/search?q=' + encodeURIComponent(item.keyword) + '&scope=all&category=jav'
+                : undefined;
             const href = item.keyword ? '/search?q=' + encodeURIComponent(item.keyword) + '&scope=all' : undefined;
             const original = safeUrl(item.url);
             return (
@@ -401,6 +437,12 @@ export function ReverseSearch({ navigate }: { navigate: (to: string) => void }) 
                   </p>
                 ) : null}
                 <div className="action-row">
+                  {javHref ? (
+                    <a className="primary-link" href={javHref} onClick={(event) => navigateClick(event, navigate, javHref)}>
+                      {t('在 JAV 站点搜番号：')}
+                      {item.keyword}
+                    </a>
+                  ) : null}
                   {href ? (
                     <a className="chip" href={href} onClick={(event) => navigateClick(event, navigate, href)}>
                       {t('继续搜索：')}

@@ -542,7 +542,7 @@ export function WorkPage({
                 {work.capabilities.onlineGame || work.capabilities.gameResources ? (
                   <GameResources key={'game:' + workIdentityKey({ source, id })} source={source} workId={id} title={work.title} online={work.capabilities.onlineGame === true} />
                 ) : null}
-                {work.capabilities.tavernAsset ? <TavernSourcePanel source={source} workId={id} /> : null}
+                {work.capabilities.tavernAsset ? <TavernSourcePanel source={source} workId={id} sourceUrl={work.sourceUrl} /> : null}
 
                 <WorkFacts work={work} />
               </div>

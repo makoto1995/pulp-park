@@ -6,11 +6,16 @@ import { AppNavigate, SourceNames, navigateClick } from './app/app-context.js';
 import { ContentImage } from './content-controls.js';
 import { FilePicker } from './file-picker.js';
 import { t } from './i18n.js';
-import { TavernAssetEditor } from './tavern-editor.js';
 import { useMediaGrant } from './media-grant.js';
 import { MediaSurface } from './media-surface.js';
-import { TavernChat } from './tavern-chat.js';
-import { WorldbookTermPacks } from './worldbook-controls.js';
+import {
+  downloadAndroidFile,
+  isAndroidTauri,
+  isTauriTavernInstalled,
+  sendAndroidFileToTauriTavern,
+  sendAndroidUrlToTauriTavern,
+  shareAndroidTextFile,
+} from './tauri-bridge.js';
 import { FavoriteButton } from './shared/favorite-button.js';
 import { MediaDownloadButton, type PostDownloadItem } from './shared/media-download-button.js';
 import { MediaLightboxModal, type LightboxMediaItem } from './shared/media-lightbox.js';
@@ -1732,44 +1737,18 @@ function RemoteGameSurface({ game, onClose }: { game: GameView; onClose: () => v
   );
 }
 
-export function TavernSourcePanel({ source, workId }: { source: string; workId: string }) {
-  const [asset, setAsset] = useState<Row>();
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
-  const load = async (save = false) => {
-    setLoading(true);
-    try {
-      setAsset(await request('/api/v1/tavern/source/' + [source, workId].map(enc).join('/'), save ? { method: 'POST', body: '{}' } : {}));
-      setError('');
-    } catch (err) {
-      setError(errorText(err));
-    } finally {
-      setLoading(false);
-    }
-  };
-  return (
-    <section className="section-block">
-      <h2>{t('角色卡与世界书')}</h2>
-      <div className="action-row">
-        <button className="chip" disabled={loading} onClick={() => void load()}>
-          {t('查看角色卡或世界书')}
-        </button>
-        <button className="primary-link" disabled={loading} onClick={() => void load(true)}>
-          {t('保存到酒馆资源库')}
-        </button>
-        <a className="chip navigation-link" href="/tavern">
-          {t('打开资源库')}
-        </a>
-      </div>
-      {loading ? <p role="status">{t('正在加载角色卡或世界书')}</p> : null}
-      {error ? (
-        <p role="alert" className="action-row">
-          {error}
-        </p>
-      ) : null}
-      {asset ? <TavernAsset asset={asset} onSaved={setAsset} /> : null}
-    </section>
-  );
+function sanitizeCardFilename(raw: string, fallback: string) {
+  const cleaned = raw.trim().replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/^\.+|\.+$/g, '');
+  return (cleaned || fallback).slice(0, 120);
+}
+
+function triggerBlobDownload(bytes: BlobPart, mime: string, filename: string) {
+  const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function normalizeLoreEntries(entries: unknown): Array<{ id: string; keys: string[]; comment: string; content: string; enabled: boolean }> {
@@ -1795,232 +1774,436 @@ function normalizeLoreEntries(entries: unknown): Array<{ id: string; keys: strin
   });
 }
 
-function TavernAsset({ asset, onDeleted, onSaved }: { asset: Row; onDeleted?: () => void; onSaved?:(asset:Row)=>void }) {
-  const [editing, setEditing] = useState(false);
+function parseCardPayload(asset: Row) {
+  const data = ((asset.data && typeof asset.data === 'object' ? asset.data : asset.content) ?? {}) as Row;
+  const card = ((data.data && typeof data.data === 'object' ? data.data : data) ?? {}) as Row;
+  const isLorebook = asset.kind === 'lorebook' || asset.kind === 'worldbook';
+  const hasPng = typeof asset.originalPng === 'string' && asset.originalPng.length > 0;
+  const embeddedBook =
+    !isLorebook && card.character_book && typeof card.character_book === 'object'
+      ? (card.character_book as Row)
+      : undefined;
+  const loreEntries = isLorebook
+    ? normalizeLoreEntries(data.entries ?? card.entries)
+    : embeddedBook
+      ? normalizeLoreEntries(embeddedBook.entries)
+      : [];
+  const altGreetings = Array.isArray(card.alternate_greetings)
+    ? card.alternate_greetings.filter((v): v is string => typeof v === 'string' && Boolean(v.trim()))
+    : [];
+  return { data, card, isLorebook, hasPng, embeddedBook, loreEntries, altGreetings };
+}
 
-  const data = (asset.data ?? {}) as Row;
-  const card = (data.data ?? data) as Row;
-  const loreEntries = asset.kind === 'lorebook' ? normalizeLoreEntries(data.entries ?? card.entries) : [];
+function isTauriTavernDirectImportUrl(raw?: string): boolean {
+  if (!raw) return false;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return (
+      host === 'chub.ai' ||
+      host === 'www.chub.ai' ||
+      host === 'characterhub.org' ||
+      host === 'www.characterhub.org' ||
+      host === 'realm.risuai.net'
+    );
+  } catch {
+    return false;
+  }
+}
 
-  const exportAsset = () => {
-    const png = typeof asset.originalPng === 'string';
-    const bytes = png ? Uint8Array.from(atob(String(asset.originalPng)), (c) => c.charCodeAt(0)) : JSON.stringify(data, null, 2);
-    const url = URL.createObjectURL(new Blob([bytes], { type: png ? 'image/png' : 'application/json' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = String(card.name ?? 'tavern-asset').replace(/[\\/:*?"<>|]/g, '_') + (png ? '.png' : '.json');
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+export function TavernSourcePanel({
+  source,
+  workId,
+  sourceUrl,
+}: {
+  source: string;
+  workId: string;
+  sourceUrl?: string;
+}) {
+  const [asset, setAsset] = useState<Row>();
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [attempt, setAttempt] = useState(0);
+  const hasTauriTavern = isTauriTavernInstalled();
+
+  useEffect(() => {
+    const abort = new AbortController();
+    setLoading(true);
+    setError('');
+    setAsset(undefined);
+    void request<Row>('/api/v1/tavern/source/' + [source, workId].map(enc).join('/'), { signal: abort.signal })
+      .then((value) => {
+        if (!abort.signal.aborted) setAsset(value);
+      })
+      .catch((err) => {
+        if (!abort.signal.aborted) setError(errorText(err));
+      })
+      .finally(() => {
+        if (!abort.signal.aborted) setLoading(false);
+      });
+    return () => abort.abort();
+  }, [source, workId, attempt]);
+
+  const parsed = asset ? parseCardPayload(asset) : undefined;
+  const cardName = parsed ? String(parsed.card.name ?? workId) : workId;
+
+  const sendToTauriTavern = (mode: 'primary' | 'lorebook' = 'primary') => {
+    if (!asset || !parsed) return;
+    const baseName = sanitizeCardFilename(cardName, workId);
+    const downloadBase = '/api/v1/tavern/source/' + [source, workId].map(enc).join('/') + '/download';
+    if (mode === 'lorebook') {
+      const filename = baseName + (parsed.isLorebook ? '.json' : '-lorebook.json');
+      if (sendAndroidFileToTauriTavern(downloadBase + '?format=lorebook', filename, 'application/json')) {
+        showToast(t('正在发送到 TauriTavern'), 'success');
+      }
+      return;
+    }
+    if (!parsed.isLorebook && parsed.hasPng) {
+      if (sendAndroidFileToTauriTavern(downloadBase, baseName + '.png', 'image/png')) {
+        showToast(t('正在发送到 TauriTavern'), 'success');
+      }
+      return;
+    }
+    if (sourceUrl && isTauriTavernDirectImportUrl(sourceUrl) && sendAndroidUrlToTauriTavern(sourceUrl, cardName)) {
+      showToast(t('正在发送到 TauriTavern'), 'success');
+      return;
+    }
+    if (sendAndroidFileToTauriTavern(downloadBase + '?format=json', baseName + '.json', 'application/json')) {
+      showToast(t('正在发送到 TauriTavern'), 'success');
+    }
   };
 
-  const removeAsset = async () => {
-    if (!asset.assetId) return;
+  const downloadFile = (mode: 'original' | 'json' | 'lorebook') => {
+    if (!asset || !parsed) return;
+    const baseName = sanitizeCardFilename(cardName, workId);
+    const downloadBase = '/api/v1/tavern/source/' + [source, workId].map(enc).join('/') + '/download';
+    if (mode === 'lorebook') {
+      const target = parsed.isLorebook ? parsed.data : parsed.embeddedBook;
+      if (!target) return;
+      const filename = baseName + (parsed.isLorebook ? '.json' : '-lorebook.json');
+      const text = JSON.stringify(target, null, 2);
+      if (isAndroidTauri()) {
+        if (
+          downloadAndroidFile(downloadBase + '?format=lorebook', filename, 'application/json') ||
+          shareAndroidTextFile(filename, 'application/json', text)
+        ) {
+          showToast(t('已开始导出文件'), 'success');
+          return;
+        }
+      }
+      triggerBlobDownload(text, 'application/json;charset=utf-8', filename);
+      showToast(t('已开始下载'), 'success');
+      return;
+    }
+
+    if (mode === 'original' && parsed.hasPng) {
+      const filename = baseName + '.png';
+      if (isAndroidTauri() && downloadAndroidFile(downloadBase, filename, 'image/png')) {
+        showToast(t('已开始导出文件'), 'success');
+        return;
+      }
+      const bytes = Uint8Array.from(atob(String(asset.originalPng)), (c) => c.charCodeAt(0));
+      triggerBlobDownload(bytes, 'image/png', filename);
+      showToast(t('已开始下载'), 'success');
+      return;
+    }
+
+    const filename = baseName + '.json';
+    const text = JSON.stringify(parsed.data, null, 2);
+    if (isAndroidTauri()) {
+      if (
+        downloadAndroidFile(downloadBase + '?format=json', filename, 'application/json') ||
+        shareAndroidTextFile(filename, 'application/json', text)
+      ) {
+        showToast(t('已开始导出文件'), 'success');
+        return;
+      }
+    }
+    triggerBlobDownload(text, 'application/json;charset=utf-8', filename);
+    showToast(t('已开始下载'), 'success');
+  };
+
+  return (
+    <section className="character-card-panel">
+      <div className="character-card-actions">
+        {loading ? (
+          <p role="status" className="muted" style={{ margin: 0 }}>
+            {t('正在加载角色卡或世界书')}
+          </p>
+        ) : error ? (
+          <div className="action-row" style={{ margin: 0 }}>
+            <span role="alert">{error}</span>
+            <button type="button" className="chip" onClick={() => setAttempt((n) => n + 1)}>
+              {t('重试')}
+            </button>
+          </div>
+        ) : parsed ? (
+          <>
+            <div className="action-row" style={{ margin: 0 }}>
+              {hasTauriTavern ? (
+                <button type="button" className="primary-link" onClick={() => sendToTauriTavern('primary')}>
+                  {t('一键导入 TauriTavern')}
+                </button>
+              ) : null}
+              {parsed.isLorebook ? (
+                <button
+                  type="button"
+                  className={hasTauriTavern ? 'secondary-link' : 'primary-link'}
+                  onClick={() => downloadFile('json')}
+                >
+                  {t('下载世界书 (.json)')}
+                </button>
+              ) : parsed.hasPng ? (
+                <>
+                  <button
+                    type="button"
+                    className={hasTauriTavern ? 'secondary-link' : 'primary-link'}
+                    onClick={() => downloadFile('original')}
+                  >
+                    {t('下载角色卡 (.png)')}
+                  </button>
+                  <button type="button" className="secondary-link" onClick={() => downloadFile('json')}>
+                    {t('下载 JSON')}
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className={hasTauriTavern ? 'secondary-link' : 'primary-link'}
+                  onClick={() => downloadFile('json')}
+                >
+                  {t('下载角色卡 (.json)')}
+                </button>
+              )}
+              {!parsed.isLorebook && parsed.embeddedBook && parsed.loreEntries.length > 0 ? (
+                <button type="button" className="chip" onClick={() => downloadFile('lorebook')}>
+                  {t('导出内嵌世界书')} ({parsed.loreEntries.length})
+                </button>
+              ) : null}
+            </div>
+            <p className="character-card-meta">
+              <span>{parsed.isLorebook ? t('世界书') : t('角色卡')}</span>
+              <span>{parsed.hasPng ? 'PNG (V2/V3)' : 'JSON'}</span>
+              {typeof parsed.card.creator === 'string' && parsed.card.creator.trim() ? (
+                <span>{parsed.card.creator.trim()}</span>
+              ) : null}
+              {typeof parsed.card.character_version === 'string' && parsed.card.character_version.trim() ? (
+                <span>v{parsed.card.character_version.trim()}</span>
+              ) : null}
+              {parsed.altGreetings.length > 0 ? (
+                <span>
+                  {t('备用开场白')} · {parsed.altGreetings.length}
+                </span>
+              ) : null}
+              {parsed.loreEntries.length > 0 ? (
+                <span>
+                  {t('世界书条目')} · {parsed.loreEntries.length}
+                </span>
+              ) : null}
+            </p>
+            <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+              {t('下载后的文件可直接导入 TauriTavern / SillyTavern 等酒馆客户端使用。')}
+            </p>
+          </>
+        ) : null}
+      </div>
+
+      {parsed ? (
+        <details className="detail-secondary tavern-asset-details" open={parsed.isLorebook}>
+          <summary>{parsed.isLorebook ? t('查看世界书条目') : t('预览角色卡内容')}</summary>
+          {(['description', 'personality', 'scenario', 'first_mes', 'creator_notes'] as const)
+            .filter((key) => typeof parsed.card[key] === 'string' && String(parsed.card[key]).trim())
+            .map((key) => (
+              <section key={key} className="character-card-field">
+                <h4>
+                  {
+                    {
+                      description: t('描述'),
+                      personality: t('性格'),
+                      scenario: t('场景'),
+                      first_mes: t('开场白'),
+                      creator_notes: t('作者说明'),
+                    }[key]
+                  }
+                </h4>
+                <p style={{ whiteSpace: 'pre-wrap' }}>{String(parsed.card[key])}</p>
+              </section>
+            ))}
+          {parsed.altGreetings.length > 0 ? (
+            <section className="character-card-field">
+              <h4>
+                {t('备用开场白')} ({parsed.altGreetings.length})
+              </h4>
+              {parsed.altGreetings.map((text, idx) => (
+                <p key={idx} className="character-card-alt-greeting" style={{ whiteSpace: 'pre-wrap' }}>
+                  {text}
+                </p>
+              ))}
+            </section>
+          ) : null}
+          {parsed.loreEntries.length > 0 ? (
+            <section className="character-card-field">
+              <h4>
+                {t('世界书条目')} ({parsed.loreEntries.length})
+              </h4>
+              <ul className="chapter-list">
+                {parsed.loreEntries.map((entry) => (
+                  <li key={entry.id} style={{ flexDirection: 'column', alignItems: 'flex-start', padding: '12px 0' }}>
+                    <div className="action-row" style={{ margin: 0 }}>
+                      <strong>{entry.comment || `#${entry.id}`}</strong>
+                      {entry.keys.map((kw) => (
+                        <span key={kw} className="collection-tag">
+                          {kw}
+                        </span>
+                      ))}
+                      {!entry.enabled ? <span className="chapter-state">{t('已停用')}</span> : null}
+                    </div>
+                    <p style={{ whiteSpace: 'pre-wrap', margin: '8px 0 0', fontSize: 13 }}>{entry.content}</p>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+        </details>
+      ) : null}
+    </section>
+  );
+}
+
+export function TavernLibraryPage({ navigate }: { navigate?: (to: string) => void }) {
+  const result = usePage<{ items: Row[] }>('/api/v1/tavern/assets');
+  const [busyId, setBusyId] = useState('');
+  const [error, setError] = useState('');
+  const items = result.data?.items ?? [];
+  const hasTauriTavern = isTauriTavernInstalled();
+
+  const sendSavedToTauriTavern = (item: Row) => {
+    const id = String(item.assetId ?? item.id ?? '');
+    if (!id) return;
+    const baseName = sanitizeCardFilename(String(item.name ?? item.title ?? id), id);
+    const isPng = item.format === 'png';
+    const downloadUrl = '/api/v1/tavern/assets/' + enc(id) + '/download';
+    if (sendAndroidFileToTauriTavern(downloadUrl, baseName + (isPng ? '.png' : '.json'), isPng ? 'image/png' : 'application/json')) {
+      showToast(t('正在发送到 TauriTavern'), 'success');
+    }
+  };
+
+  const exportSaved = async (item: Row, forceJson = false) => {
+    const id = String(item.assetId ?? item.id ?? '');
+    if (!id) return;
+    setBusyId(id);
+    setError('');
+    try {
+      const baseName = sanitizeCardFilename(String(item.name ?? item.title ?? id), id);
+      const downloadUrl = '/api/v1/tavern/assets/' + enc(id) + '/download' + (forceJson ? '?format=json' : '');
+      if (isAndroidTauri()) {
+        const isPng = !forceJson && item.format === 'png';
+        const filename = baseName + (isPng ? '.png' : '.json');
+        if (downloadAndroidFile(downloadUrl, filename, isPng ? 'image/png' : 'application/json')) {
+          showToast(t('已开始导出文件'), 'success');
+          return;
+        }
+      }
+      const detail = await request<Row>('/api/v1/tavern/assets/' + enc(id));
+      const parsed = parseCardPayload(detail);
+      if (!forceJson && parsed.hasPng) {
+        const bytes = Uint8Array.from(atob(String(detail.originalPng)), (c) => c.charCodeAt(0));
+        triggerBlobDownload(bytes, 'image/png', baseName + '.png');
+      } else {
+        triggerBlobDownload(JSON.stringify(parsed.data, null, 2), 'application/json;charset=utf-8', baseName + '.json');
+      }
+      showToast(t('已开始下载'), 'success');
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const removeSaved = async (item: Row) => {
+    const id = String(item.assetId ?? item.id ?? '');
+    if (!id) return;
     const ok = await confirmAction({
-      title: t('删除此酒馆资源及其已保存会话？'),
-      description: String(card.name ?? asset.assetId),
+      title: t('删除此已保存的旧角色卡记录？'),
+      description: String(item.name ?? item.title ?? id),
       confirmLabel: t('删除'),
       danger: true,
     });
     if (!ok) return;
-    await api.tavernDeleteAsset(String(asset.assetId), typeof asset.version === 'number' ? asset.version : undefined);
-    showToast(t('资源已删除'), 'success');
-    onDeleted?.();
-  };
-
-  return (
-    <article className="feed-item tavern-asset">
-      {!asset.assetId || asset.kind === 'lorebook' ? <h3>{String(card.name ?? asset.workId ?? t('世界书'))}</h3> : null}
-      {asset.assetId && asset.kind !== 'lorebook' ? (
-        <TavernChat
-          avatar={typeof asset.originalPng === 'string' ? 'data:image/png;base64,' + asset.originalPng : undefined}
-          name={String(card.name ?? '')}
-          greetings={
-            Array.isArray(card.alternate_greetings)
-              ? card.alternate_greetings.filter((value): value is string => typeof value === 'string')
-              : []
-          }
-          assetId={String(asset.assetId)}
-          initialGreeting={typeof card.first_mes === 'string' ? card.first_mes : ''}
-        />
-      ) : null}
-      <details className="detail-secondary tavern-asset-details" open={!asset.assetId || asset.kind === 'lorebook'}>
-        <summary>{t('详细信息')}</summary>
-        <div className="action-row">
-          <button className="chip" onClick={exportAsset}>
-            {t('导出原格式文件')}
-          </button>
-          {asset.assetId ? <button className="chip" onClick={() => setEditing((value) => !value)}>{editing ? t('关闭编辑') : t('编辑')}</button> : null}
-          {asset.assetId ? (
-            <button type="button" className="chip danger-action" onClick={() => void removeAsset()}>
-              {t('删除资源')}
-            </button>
-          ) : null}
-        </div>
-        {editing && asset.assetId ? <TavernAssetEditor asset={asset} onSaved={(value) => { onSaved?.(value); setEditing(false); }} /> : null}
-        {(['description', 'personality', 'scenario', 'first_mes'] as const)
-          .filter((key) => typeof card[key] === 'string' && card[key])
-          .map((key) => (
-            <section key={key}>
-              <h4>{{ description: t('描述'), personality: t('性格'), scenario: t('场景'), first_mes: t('开场白') }[key]}</h4>
-              <p style={{ whiteSpace: 'pre-wrap' }}>{String(card[key])}</p>
-            </section>
-          ))}
-        {asset.kind === 'lorebook' ? (
-          <section>
-            <h4>
-              {t('世界书条目')} ({loreEntries.length})
-            </h4>
-            <ul className="chapter-list">
-              {loreEntries.map((entry) => (
-                <li key={entry.id} style={{ flexDirection: 'column', alignItems: 'flex-start', padding: 14 }}>
-                  <div className="action-row" style={{ margin: 0 }}>
-                    <strong>{entry.comment || `#${entry.id}`}</strong>
-                    {entry.keys.map((kw) => (
-                      <span key={kw} className="collection-tag">
-                        {kw}
-                      </span>
-                    ))}
-                    {!entry.enabled ? <span className="chapter-state">{t('已停用')}</span> : null}
-                  </div>
-                  <p style={{ whiteSpace: 'pre-wrap', margin: '8px 0 0', fontSize: 13 }}>{entry.content}</p>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
-      </details>
-    </article>
-  );
-}
-
-export function TavernLibraryPage() {
-  const result = usePage<{ items: Row[] }>('/api/v1/tavern/assets');
-  const [selected, setSelected] = useState<Row>();
-  const [error, setError] = useState('');
-  const [creating,setCreating]=useState<Row>();
-  const [query,setQuery]=useState('');
-  const [pins,setPins]=useState<string[]>(()=>{try{const value=JSON.parse(localStorage.getItem('hp:tavern-pins')??'[]');return Array.isArray(value)?value.filter(id=>typeof id==='string'):[];}catch{return [];}});
-  function togglePin(id:string){
-    const next=pins.includes(id)?pins.filter(key=>key!==id):[...pins,id];
-    setPins(next);
-    try{localStorage.setItem('hp:tavern-pins',JSON.stringify(next));}catch{/* 浏览器禁用存储时保留本次排序。 */}
-  }
-  const [sort,setSort]=useState('updated');
-  const assets=(result.data?.items??[]).filter(item=>[item.name,...(Array.isArray(item.tags)?item.tags:[])].join(' ').toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
-  if(sort==='name') assets.sort((a,b)=>String(a.name).localeCompare(String(b.name)));
-  assets.sort((a,b)=>Number(pins.includes(String(b.assetId)))-Number(pins.includes(String(a.assetId))));
-  function create(kind:string) {
-    const data=kind==='character'?{spec:'chara_card_v2',spec_version:'2.0',data:{name:'',description:'',personality:'',scenario:'',first_mes:'',mes_example:'',creator_notes:'',system_prompt:'',post_history_instructions:'',alternate_greetings:[],tags:[],creator:'',character_version:'',extensions:{}}}:{name:'',entries:[],extensions:{}};
-    setSelected(undefined);
-    setCreating({kind,data});
-  }
-  const open = (id: string) =>
-    void request<Row>('/api/v1/tavern/assets/' + enc(id))
-      .then(setSelected)
-      .catch((err) => setError(errorText(err)));
-
-  const importFile = async (file: File) => {
+    setBusyId(id);
     try {
-      if (file.size > 12 * 1024 * 1024) throw Error(t('文件不能超过12MiB。'));
-      let payload: Row;
-      if (file.type === 'image/png' || /\.png$/i.test(file.name)) {
-        const bytes = new Uint8Array(await file.arrayBuffer());
-        let binary = '';
-        for (let i = 0; i < bytes.length; i += 32768) binary += String.fromCharCode(...bytes.subarray(i, i + 32768));
-        payload = { kind: 'character', format: 'png', pngBase64: btoa(binary) };
-      } else {
-        let data: Row;
-        try {
-          const parsed = JSON.parse(await file.text());
-          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw Error();
-          data = parsed as Row;
-        } catch {
-          throw Error(t('无法识别此JSON文件，请选择角色卡或世界书文件。'));
-        }
-        payload = { kind: data.entries || (data.data as Row | undefined)?.entries ? 'lorebook' : 'character', format: 'json', data };
-      }
-      const asset = await request<Row>('/api/v1/tavern/import', { method: 'POST', body: JSON.stringify(payload) });
-      setSelected(asset);
+      await api.tavernDeleteAsset(id, typeof item.version === 'number' ? item.version : undefined);
+      showToast(t('资源已删除'), 'success');
       result.retry();
-      setError('');
     } catch (err) {
       setError(errorText(err));
+    } finally {
+      setBusyId('');
     }
   };
 
-  if(creating) return <>
-    <header className="page-header"><h1>{creating.kind==='character'?t('角色卡'):t('世界书')}</h1>
-    <button className="chip" onClick={()=>setCreating(undefined)}>{t('返回资源列表')}</button></header>
-    <TavernAssetEditor asset={creating} onSaved={value=>{setCreating(undefined);setSelected(value);result.retry();}}/>
-  </>;
   return (
-    <>
+    <section className="section-block">
       <header className="page-header">
         <div>
-          <h1>{t(selected ? '会话' : '酒馆资源库')}</h1>
-          {!selected ? <p>{t('管理角色卡、世界书与多模型对话工作台。')}</p> : null}
+          <h1>{t('角色卡')}</h1>
+          <p>{t('内置酒馆对话工作台已移除，推荐使用 TauriTavern 等专用客户端。你仍可在角色卡发现页查找并直接下载原格式卡片文件。')}</p>
         </div>
         <div className="action-row" style={{ margin: 0 }}>
-          {selected ? (
-            <button type="button" className="chip" onClick={() => setSelected(undefined)}>
-              {t('返回资源列表')}
-            </button>
-          ) : null}
-          {!selected && !creating && <><button className="chip" onClick={()=>create('character')}>{t('新建')} · {t('角色卡')}</button><button className="chip" onClick={()=>create('lorebook')}>{t('新建')} · {t('世界书')}</button></>}
-          <FilePicker
-            label={t('导入JSON或PNG')}
-            accept="application/json,image/png,.json,.png"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) void importFile(file);
-              e.target.value = '';
+          <a
+            className="primary-link"
+            href="/domain/tavern"
+            onClick={(event) => {
+              if (navigate) navigateClick(event, navigate, '/domain/tavern');
             }}
-          />
+          >
+            {t('前往角色卡发现')}
+          </a>
         </div>
       </header>
-      {result.loading ? <p role="status">{t('正在读取资源库')}</p> : null}
-      {result.error ? (
-        <p role="alert" className="action-row">
-          {result.error}
-          <button className="chip" onClick={result.retry}>
-            {t('重新加载资源库')}
-          </button>
-        </p>
-      ) : null}
       {error ? <p role="alert">{error}</p> : null}
-      {selected ? (
-        <TavernAsset
-          key={String(selected.assetId)}
-          asset={selected}
-          onSaved={value=>{setSelected(value);result.retry();}}
-          onDeleted={() => {
-            setSelected(undefined);
-            result.retry();
-          }}
-        />
+      {result.loading ? <p role="status">{t('正在读取资源库')}</p> : null}
+      {items.length > 0 ? (
+        <section style={{ marginTop: 20 }}>
+          <h2 style={{ fontSize: 15, marginBottom: 10 }}>{t('旧版已保存的角色卡与世界书')}</h2>
+          <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
+            {t('可将此前保存的卡片导出为 PNG 或 JSON 文件后导入 TauriTavern。')}
+          </p>
+          <ul className="chapter-list tavern-asset-list">
+            {items.map((item) => {
+              const id = String(item.assetId ?? item.id ?? '');
+              const busy = busyId === id;
+              return (
+                <li key={id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '12px 0' }}>
+                  <div>
+                    <strong>{String(item.name ?? item.title ?? id)}</strong>
+                    <span className="chapter-state" style={{ marginLeft: 8 }}>
+                      {item.kind === 'lorebook' || item.kind === 'worldbook' ? t('世界书') : t('角色卡')}
+                    </span>
+                  </div>
+                  <div className="action-row" style={{ margin: 0 }}>
+                    {hasTauriTavern ? (
+                      <button type="button" className="primary-link" disabled={busy} onClick={() => sendSavedToTauriTavern(item)}>
+                        {t('一键导入 TauriTavern')}
+                      </button>
+                    ) : null}
+                    <button type="button" className="chip" disabled={busy} onClick={() => void exportSaved(item, false)}>
+                      {t('导出原格式文件')}
+                    </button>
+                    <button type="button" className="chip" disabled={busy} onClick={() => void exportSaved(item, true)}>
+                      {t('下载 JSON')}
+                    </button>
+                    <button type="button" className="chip danger-action" disabled={busy} onClick={() => void removeSaved(item)}>
+                      {t('删除')}
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
       ) : null}
-      <details className="detail-secondary tavern-library-list" open={!selected}>
-        <summary>{t('酒馆资源库')}</summary>
-        <label className="form-row">{t('搜索')}<input type="search" value={query} onChange={e=>setQuery(e.target.value)}/></label>
-        <label className="form-row">{t('排序')}<select value={sort} onChange={e=>setSort(e.target.value)}><option value="updated">{t('最近更新')}</option><option value="name">{t('名称')}</option></select></label>
-        {query && !assets.length && <p role="status">{t('没有匹配结果，可修改关键词或筛选条件后重试。')}</p>}
-        <ul className="chapter-list tavern-asset-list">
-          {assets.map((item) => (
-            <li key={String(item.assetId)} style={{display:'flex',alignItems:'center'}}>
-              <button className="chapter-row-button" onClick={() => open(String(item.assetId))}>
-                <strong>{String(item.name)}</strong>
-                <span className="chapter-state">{item.kind === 'lorebook' ? t('世界书') : t('角色卡')}</span>
-              </button>
-              <button className="chip" aria-pressed={pins.includes(String(item.assetId))} onClick={()=>togglePin(String(item.assetId))}>{pins.includes(String(item.assetId))?t('取消置顶'):t('置顶')}</button>
-            </li>
-          ))}
-        </ul>
-      </details>
-      {result.data && !result.data.items.length ? <p>{t('还没有保存的资源')}</p> : null}
-      <details className="detail-secondary">
-        <summary>{t('世界书词包')}</summary>
-        <WorldbookTermPacks />
-      </details>
-    </>
+    </section>
   );
 }

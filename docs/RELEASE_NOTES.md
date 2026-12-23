@@ -1,19 +1,15 @@
 ## 中文
 
-### 小说阅读体验升级、本地小说导入与外部下载目录/分类管理
+### 角色卡发现与一键导入 TauriTavern、扩展 AVScan.ai 查番号引擎
 
-- **小说阅读器上下章直达与硬件音量键翻页**：在正文顶部和滚动模式文末直接提供极简行内「上一章 / 章节目录 / 下一章」导航栏，手机端底部状态条升级为常驻可点底栏，无需再先点击屏幕弹出工具层即可切章或打开目录；新增硬件音量键翻页（Android 端通过原生 `dispatchKeyEvent` 动态拦截，音量减下一页、音量加上一页，不弹系统音量条；TTS 朗读、切后台或离开阅读页时自动释放回系统音量调节），翻至章节首尾再按一次自动跨章。
-- **收藏书架导入外部 TXT / EPUB（支持 TXT 自动分章）**：书架顶栏与下载页新增外部小说导入入口，自动识别 `UTF-8` / `UTF-16` / `GB18030(GBK)` 编码；TXT 默认智能识别中/英/日章节标题并支持实时章节预览与自定义分章正则；EPUB 2/3 完整解析元数据、原版封面图与目录结构；导入后自动入库并可断网直进完整小说阅读器。
-- **导入 Tachiyomi / Mihon 与 EhViewer 下载目录**：支持桌面端高速扫描本地目录并勾选导入（零 HTTP 上传开销，稳定去重），同时支持浏览器/移动端直接选择文件夹上传；自动解析 EhViewer `.ehviewer` 元数据、分类子目录及同目录 SQLite 数据库中的原始 `GID -> LABEL` 分类映射，兼容 Tachiyomi / Mihon 多章目录、`.cbz` 章节、`details.json`、`ComicInfo.xml` 与独立封面。
-- **引入 EhViewer 风格下载分类能力（Download Labels）**：下载页顶部新增独立于收藏夹的横向下载分类标签栏（全部 / 未分类 / 自定义分类与计数），支持新建、重命名、上下排序、设置默认下载分类、删除分类（仅清归属不删本地文件）以及单个/批量作品一键移动下载分类。
-- **实验性无签名 iOS IPA 打包流水线**：新增 `build-tauri-ios.sh` 与 GitHub Actions 无签名 arm64 `.ipa` 打包支持（若本次 CI 产出了 `.ipa`，请务必使用 AltStore / SideStore / TrollStore / Sideloadly 等工具自签安装并自行实机测试）。
+- **移除内置酒馆对话工作台，专注角色卡发现与原格式下载**：去掉冗余的内置 AI 聊天、模型连接配置、角色/世界书编辑器与世界书词包，书架回归清爽的「收藏 / 历史 / 下载」三栏，发现页分类名统一为「角色卡」（完整保留 Chub AI、Character Tavern、RisuRealm 找卡源），备份页同步清理旧酒馆选项（底层历史数据与老备份导入仍完整兼容，旧版已保存卡片仍可在 `/tavern` 兼容页导出）。
+- **角色卡原格式下载与 Android 一键直发 TauriTavern**：补齐 Tauri 与 Web 双端角色卡原图（带内嵌元数据 `.png`）、纯 `.json` 及内嵌世界书（`character_book`）的预览与直接下载能力；Android 端可自动检测本机是否安装 TauriTavern（`com.tauritavern.client`），并在角色卡详情页直接提供「一键导入 TauriTavern」主按钮（PNG 角色卡直发 `.png`，Chub 世界书 / Chub & RisuRealm 卡片支持直发原站链接，免去中转手动导入）。
+- **扩展 `www.avscan.ai` 以图搜番号体验**：升级 `AVScan` 反搜插件至 `v0.0.5`，支持官方主域 `avscan.ai` 与镜像 `avscan.cc` 自动主备容错，补齐缩略图回退与匹配帧时间点标签；图片反搜页新增专属 **「JAV / 番号」** 引擎分组，搜出番号后一键点击「在 JAV 站点搜番号」即可直达站内片源搜索。
 
 ## English
 
-### Novel Reader Navigation & Volume-Key Paging, Local TXT/EPUB Import, and Tachiyomi/EhViewer Directory & Download Labels
+### Streamlined Character Card Finder & One-Tap TauriTavern Import, and AVScan.ai Reverse Search Upgrade
 
-- **Direct Top/Bottom Novel Chapter Navigation & Hardware Volume-Key Paging**: Added clean inline previous/TOC/next chapter controls directly at the top and bottom of the novel reader plus an interactive persistent mobile bottom dock—no more tapping the screen to pop up overlays just to switch chapters. Added hardware volume-key page turning (intercepted via Android `MainActivity.dispatchKeyEvent` without triggering the system volume HUD; Volume Down for next page, Volume Up for previous; automatically yields back to system volume during TTS narration, backgrounding, or leaving the reader), with seamless chapter transitions at chapter boundaries.
-- **External TXT & EPUB Novel Import (with TXT Auto Chapter Splitting)**: Added an "Import novel" flow on both the favorites shelf and downloads page with automatic `UTF-8` / `UTF-16` / `GB18030(GBK)` detection, smart CJK/English/numeric chapter heading splitting with live preview and optional custom regex, and full EPUB 2/3 metadata, cover image, and TOC extraction. Imported novels open completely offline inside the full novel reader.
-- **Tachiyomi / Mihon & EhViewer Download Directory Import**: Added fast local directory scanning with selective batch import (plus a `webkitdirectory` folder picker fallback for browser/mobile). Parses EhViewer `.ehviewer` metadata, label subfolders, and optional EhViewer SQLite database label mappings, as well as Tachiyomi/Mihon multi-chapter folders, `.cbz` chapters, `details.json`, `ComicInfo.xml`, and cover files.
-- **EhViewer-Style Download Labels**: Added a dedicated download-label filter bar and manager on the Downloads page (create, rename, reorder, set default download label, delete label without deleting local files, and single/batch move works between download labels).
-- **Experimental Unsigned iOS IPA Packaging Pipeline**: Added `build-tauri-ios.sh` and unsigned arm64 `.ipa` packaging in GitHub Actions (when an `.ipa` asset is attached, it is unsigned and requires self-signing via AltStore / SideStore / TrollStore / Sideloadly and user testing on device).
+- **Removed Built-In Tavern Chat Workbench; Focused on Character Card Discovery & Download**: Removed the bundled AI chat workbench, LLM connection settings, character/lorebook editors, and worldbook term packs. The Shelf returns to a clean Favorites / History / Downloads layout, Discover renames the section to "Character Cards" (keeping Chub AI, Character Tavern, and RisuRealm), and Backup settings drop obsolete Tavern options while keeping legacy data and `/tavern` export compatibility intact.
+- **Original-Format Character Card Downloads & Android One-Tap TauriTavern Handoff**: Fixed and unified original `.png` (with embedded card metadata), `.json`, and embedded lorebook (`character_book`) preview and binary download endpoints across both Tauri and self-hosted Web backends. On Android, PulpPark detects installed TauriTavern (`com.tauritavern.client`) and offers a direct "Import to TauriTavern" action (sending `.png` cards directly or forwarding Chub/RisuRealm URLs without manual re-import).
+- **Upgraded `www.avscan.ai` JAV Reverse Image Search**: Updated the `AVScan` plugin to `v0.0.5` with primary `avscan.ai` and automatic `avscan.cc` mirror fallback, thumbnail URL fallback, and parsed frame timestamp labels. Added a dedicated **JAV / Codes** reverse-search engine group and a one-click "Search JAV sites for: <code>" action directly on matched results.

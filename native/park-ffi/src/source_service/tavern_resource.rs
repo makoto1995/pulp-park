@@ -81,6 +81,10 @@ impl TavernOriginal {
 }
 
 impl SourceTavernResource {
+    pub fn original_bytes(&self) -> &[u8] {
+        &self.original
+    }
+
     fn editor_seed(&self) -> park_storage::tavern::Asset {
         park_storage::tavern::Asset {
             kind: self.kind.clone(),

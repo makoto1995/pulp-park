@@ -68,7 +68,7 @@ Audio supports downloading a whole work, a folder or a file with associated subt
 
 | Category | Sites / services |
 | --- | --- |
-| Reverse image search | Google Lens · Yandex · Baidu · trace.moe · AnimeTrace · IQDB · E-Hentai · AVScan |
+| Reverse image search | Google Lens · Yandex · Baidu · trace.moe · AnimeTrace · IQDB · E-Hentai · AVScan (avscan.ai / avscan.cc) |
 
 The selected image is uploaded to a search service only after you start the search. Results are candidates and need to be checked.
 
@@ -84,20 +84,6 @@ Only information supplied by the provider is shown; images and magnets may be un
 
 Switch between JavBus and JavDB on the information page; ratings appear when supplied by the provider.
 
-## Tavern conversations
+## Character Cards & Lorebooks
 
-Get character cards and lorebooks from Chub AI, Character Tavern and RisuRealm. On the Tavern page you can also import PNG or JSON cards, JSON lorebooks and conversations exported by this app. Character Tavern supports sorting, included or excluded tags, token length, lorebook and original-content filters. RisuRealm uses only its public search pages and documented guest download API; it publishes no separate NSFW filter, so original adult markers are preserved.
-
-Create cards and lorebooks on the Tavern page using a description or structured fields. Use the library to edit imported resources and manage saved items. AI creation sends your description and the draft being revised to your selected model. Request further changes and review the draft before saving. Test world-book triggers with a sample message. Conversation controls let you edit story memory and inspect the latest prompt from the current visit. Drafts are saved on this device while you edit. Reopen the same resource version to resume. For a world book, you can generate an outline first, request entries in batches and choose which changes to apply. A trigger test shows matching keywords and why other entries were skipped.
-
-Choose a PNG portrait or revise one character field with AI. Import entries from another world book into your draft. The editor keeps the eight previous text revisions. Inspect changed fields, load a revision into the draft, then save. Conversations support speaker selection, tags, notes and story memory. Generating a summary sends messages and existing memory to the selected model. Apply the result to update memory.
-
-After configuring an OpenAI-compatible AI service, choose a greeting, set a name and persona for the conversation, and attach lorebooks. Edit messages, delete a message and those after it, branch from a message, regenerate and switch reply variants, or continue the last reply. Markdown text is supported; scripts and automatic image loading are disabled. Conversation exports include character resources, lorebooks, persona and messages, but no API key. These files are unencrypted; keep them safe.
-
-Incognito prevents changes to both new and existing conversations from being saved. Once enabled for an open conversation, disabling it does not backfill private messages. Explicit imports, exports and resource saves still write data. Messages, character settings, persona and matched lore are sent to your selected AI service and may incur charges. Context includes input and output; history is trimmed using a conservative estimate. Output-limit warnings let you adjust settings and retry or continue.
-
-Lorebooks support keywords, constant entries, case and whole-word matching, secondary-key logic, probability, scan depth, recursion, budget, priority and insertion before or after character settings. Regex keys, groups, cooldown, delay, sticky rules and other insertion positions are unsupported and trigger a warning when detected; original data is retained. Complex SillyTavern extension cards may behave differently.
-
-In normal mode, conversations and input drafts save automatically and can be resumed from history or the character card. Rollback keeps the selected message and removes later ones; branching preserves the original in a separate conversation. AI settings include a custom system prompt that defaults to the interface language. Defaults are 65,536 context tokens and 4,096 output tokens; saved limits stay unchanged. Abrupt termination may lose the most recent unsaved content.
-
-Standalone lorebook details support saving locally and exporting the original file; favoriting is separate from saving a lorebook. Import JSON from the conversation’s lorebook picker to select it automatically, then confirm Save to link it. Lorebooks newly saved while browsing online are also selected automatically on return; confirm Save to link them. Cancelling selection does not remove imported or saved resources.
+Browse, preview, and download original PNG/JSON character cards, lorebooks, and embedded lorebooks from Chub AI, Character Tavern, and RisuRealm for direct import into dedicated clients such as TauriTavern or SillyTavern. The built-in AI Tavern chat and editor workbench has been removed (previously saved legacy cards can still be exported via the `/tavern` compatibility page). Character Tavern supports sorting, include/exclude tags, token count, lorebook, and OC filters; RisuRealm uses its public search and official guest download endpoints and preserves upstream mature tags.

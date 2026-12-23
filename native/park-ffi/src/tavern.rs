@@ -381,3 +381,16 @@ impl ProgressStore {
         Ok(store::delete_session(&mut db, &id)?)
     }
 }
+
+impl ProgressStore {
+    pub fn export_saved_tavern_asset(
+        &self,
+        uid: &str,
+    ) -> Result<Option<(String, String, String, Vec<u8>)>> {
+        let db = self.lock()?;
+        let Some(asset) = store::saved_resource(&db, uid)? else {
+            return Ok(None);
+        };
+        Ok(Some((asset.kind, asset.format, asset.card, asset.bytes)))
+    }
+}

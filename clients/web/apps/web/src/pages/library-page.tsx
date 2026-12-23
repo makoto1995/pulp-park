@@ -380,13 +380,11 @@ export function LibraryPage({
           if (next === 'favorites') navigate('/library');
           else if (next === 'history') navigate('/history');
           else if (next === 'downloads') navigate('/downloads');
-          else if (next === 'tavern') navigate('/tavern');
         }}
         items={[
           { value: 'favorites', label: t('收藏') },
           { value: 'history', label: t('历史') },
           { value: 'downloads', label: t('下载'), badge: pendingDownloads || undefined },
-          { value: 'tavern', label: t('酒馆') },
         ]}
       />
 

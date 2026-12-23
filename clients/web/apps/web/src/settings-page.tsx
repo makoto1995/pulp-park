@@ -81,11 +81,6 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
     'subscriptionEvents',
     'eventReadStates',
     'novelNotes',
-    'tavernAssets',
-    'tavernEdits',
-    'tavernConversations',
-    'tavernConnections',
-    'worldbookTerms',
     'subscriptionEventTargets',
     'settings',
   ]);
@@ -160,7 +155,7 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
     }
   };
 
-  const sensitive = include.some(k => ['accounts', 'cookies', 'tavernConnectionSecrets'].includes(k));
+  const sensitive = include.some(k => ['accounts', 'cookies'].includes(k));
   const encrypt = sensitive || protectExport;
 
   const exportBackup = async (format: 'parkbak' | 'json') => {
@@ -283,12 +278,6 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
     ['subscriptionEvents', t('订阅更新历史')],
     ['eventReadStates', t('事件已读状态')],
     ['novelNotes', t('小说书签与标注')],
-    ['tavernEdits', t('文本版本历史')],
-    ['tavernAssets', t('酒馆资源')],
-    ['tavernConversations', t('酒馆会话')],
-    ['tavernConnections', t('模型连接设置')],
-    ['worldbookTerms', t('世界书术语词包')],
-    ['tavernConnectionSecrets', t('模型API密钥（敏感）')],
     ['subscriptionEventTargets', t('更新关联目标')],
     ['accounts', t('站点账号（敏感）')],
     ['cookies', t('站点Cookie（敏感）')],
@@ -299,8 +288,7 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
     { title: '作品', keys: ['works', 'chapters', 'history', 'library', 'categories', 'novelNotes', 'downloads'] },
     { title: '订阅', keys: ['subscriptions', 'subscriptionSeen', 'subscriptionEvents', 'eventReadStates', 'subscriptionEventTargets'] },
     { title: '站点设置', keys: ['settings', 'sourceRegistry', 'sourceSettings'] },
-    { title: '酒馆', keys: ['tavernAssets','tavernEdits', 'tavernConversations', 'tavernConnections', 'worldbookTerms'] },
-    { title: '隐私与安全', keys: ['tavernConnectionSecrets', 'accounts', 'cookies'] },
+    { title: '隐私与安全', keys: ['accounts', 'cookies'] },
   ];
   const sections = [
     'accounts',

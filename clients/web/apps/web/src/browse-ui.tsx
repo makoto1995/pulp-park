@@ -138,7 +138,7 @@ export function ViewModeToggle<T extends 'grid' | 'list' | 'grouped'>({
   );
 }
 
-export const categoryLabels: Record<string, string> = {feed:'吃瓜',doujin:'本子',anime:'里番',aiDrama:'AI短剧',jav:'JAV',adult:'成人视频',shortvideo:'短视频',recording:'录播',gallery:'三次元美图',illustration:'二次元美图',game:'游戏资源',onlineGame:'在线游戏',other:'创作社区',live:'直播',novel:'小说',tavern:'酒馆',asmr:'音声'};
+export const categoryLabels: Record<string, string> = {feed:'吃瓜',doujin:'本子',anime:'里番',aiDrama:'AI短剧',jav:'JAV',adult:'成人视频',shortvideo:'短视频',recording:'录播',gallery:'三次元美图',illustration:'二次元美图',game:'游戏资源',onlineGame:'在线游戏',other:'创作社区',live:'直播',novel:'小说',tavern:'角色卡',asmr:'音声'};
 export const domainOrder = [...publicDomainOrder];
 export function categoryInScope(category:string,dimension:string,media:string) {
   const dimensionMatches=dimension==='all'||(dimension==='twoD'&&!domainDimension.threeD.includes(category as never))||(dimension==='threeD'&&!domainDimension.twoD.includes(category as never));

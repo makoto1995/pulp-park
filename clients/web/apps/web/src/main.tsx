@@ -763,7 +763,7 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
   if (currentPath === '/subscriptions' || (currentPath === '/' && preferSubscriptionsHome)) {
     rootDestinations.current['/subscriptions'] = location;
   }
-  if (currentPath === '/library' || currentPath === '/history' || currentPath === '/downloads' || currentPath === '/tavern') {
+  if (currentPath === '/library' || currentPath === '/history' || currentPath === '/downloads') {
     rootDestinations.current['/library'] = location;
   }
 
@@ -819,15 +819,14 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
         : currentPath === '/library' ||
             currentPath === '/history' ||
             currentPath === '/downloads' ||
-            currentPath.startsWith('/offline/') ||
-            currentPath === '/tavern'
+            currentPath.startsWith('/offline/')
           ? '/library'
           : currentPath === '/settings' || currentPath === '/sources' || currentPath === '/logs' || currentPath === '/licenses'
             ? '/settings'
             : '/discover';
 
   const rootNavigation =
-    /^\/(?:discover|subscriptions|library|history|downloads|tavern|browse|sites|sources|rankings|domain(?:\/[^/?#]+)?|settings)?(?:[?#]|$)/.test(
+    /^\/(?:discover|subscriptions|library|history|downloads|browse|sites|sources|rankings|domain(?:\/[^/?#]+)?|settings)?(?:[?#]|$)/.test(
       location,
     ) && !(window.location.pathname === '/settings' && new URLSearchParams(window.location.search).has('section'));
 
@@ -1018,7 +1017,7 @@ function LocationTrail({ location, navigate }: { location: string; navigate: (ur
         channel: '频道',
         post: '帖子',
         album: '相册',
-        tavern: '酒馆',
+        tavern: '角色卡',
         offline: '离线内容',
         sites: '全部站点',
         history: '历史',
@@ -1035,7 +1034,7 @@ function LocationTrail({ location, navigate }: { location: string; navigate: (ur
   );
   return (
     <nav className="breadcrumbs" aria-label={t('当前位置')}>
-      {['sites', 'domain', 'source', 'work', 'read', 'watch', 'channel', 'post', 'album', 'rankings', 'search', 'reverse-search'].includes(parts[1] ?? '') ? (
+      {['sites', 'domain', 'source', 'work', 'read', 'watch', 'channel', 'post', 'album', 'rankings', 'search', 'reverse-search', 'tavern'].includes(parts[1] ?? '') ? (
         <span className="breadcrumb-parent">
           {link('/discover', '发现')}
           <span aria-hidden="true">/</span>
@@ -1045,7 +1044,7 @@ function LocationTrail({ location, navigate }: { location: string; navigate: (ur
           {link('/settings', '设置')}
           <span aria-hidden="true">/</span>
         </span>
-      ) : ['history', 'downloads', 'tavern', 'offline'].includes(parts[1] ?? '') ? (
+      ) : ['history', 'downloads', 'offline'].includes(parts[1] ?? '') ? (
         <span className="breadcrumb-parent">
           {link('/library', '书架')}
           <span aria-hidden="true">/</span>
@@ -1336,7 +1335,7 @@ function RouterSwitch({
           ) : path.startsWith('/post/') ? (
             <PostPage source={decodeURIComponent(path.split('/')[2] ?? '')} workId={decodeURIComponent(path.split('/')[3] ?? '')} />
           ) : path === '/tavern' ? (
-            <TavernLibraryPage />
+            <TavernLibraryPage navigate={navigate} />
           ) : path.startsWith('/offline/') ? (
             <OfflinePage taskId={decodeURIComponent(path.slice('/offline/'.length))} />
           ) : path === '/logs' ? (

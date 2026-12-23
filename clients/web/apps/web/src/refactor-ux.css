@@ -5897,4 +5897,58 @@
     flex-wrap: wrap;
     gap: 6px;
   }
+
+  /* Character Card Discovery & Download Panel */
+  .character-card-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding-top: 12px;
+    margin-top: 8px;
+    border-top: 1px solid var(--color-border-1);
+  }
+
+  .character-card-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .character-card-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    margin: 0;
+    font-size: 13px;
+    color: var(--browse-muted);
+  }
+
+  .character-card-meta > span {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .character-card-field {
+    padding-top: 10px;
+    margin-top: 10px;
+    border-top: 1px solid var(--color-border-1);
+  }
+
+  .character-card-field h4 {
+    margin: 0 0 6px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--browse-muted);
+  }
+
+  .character-card-field p {
+    margin: 0;
+    line-height: 1.65;
+  }
+
+  .character-card-alt-greeting {
+    padding: 8px 0;
+    border-top: 1px dashed var(--color-border-1);
+  }
 }

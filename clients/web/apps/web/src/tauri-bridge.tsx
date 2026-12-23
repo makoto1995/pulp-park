@@ -20,8 +20,13 @@ type AndroidNativeBridge = {
   openSiteAuth?: (payloadJson: string) => void;
   shareTextFile?: (filename: string, mimeType: string, content: string) => boolean;
   downloadAndShare?: (url: string, filename: string, mimeType: string) => boolean;
+  isPackageInstalled?: (packageName: string) => boolean;
+  downloadAndSendToPackage?: (url: string, filename: string, mimeType: string, packageName: string) => boolean;
+  shareTextToPackage?: (text: string, subject: string, packageName: string) => boolean;
   openExternalUrl?: (url: string) => boolean;
 };
+
+export const TAURITAVERN_ANDROID_PACKAGE = 'com.tauritavern.client';
 
 function getAndroidBridge(): AndroidNativeBridge | undefined {
   if (typeof window === 'undefined') return undefined;
@@ -77,6 +82,40 @@ export function downloadAndroidFile(url: string, filename = '', mimeType = ''): 
   try {
     const resolved = new URL(url, window.location.origin).href;
     return bridge.downloadAndShare(resolved, filename, mimeType) === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Detects whether TauriTavern is installed on the current Android device. */
+export function isTauriTavernInstalled(): boolean {
+  const bridge = getAndroidBridge();
+  if (!bridge?.isPackageInstalled) return false;
+  try {
+    return bridge.isPackageInstalled(TAURITAVERN_ANDROID_PACKAGE) === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Downloads a local loopback file and sends it directly to TauriTavern via Android ACTION_SEND (with chooser fallback). */
+export function sendAndroidFileToTauriTavern(url: string, filename = '', mimeType = ''): boolean {
+  const bridge = getAndroidBridge();
+  if (!bridge?.downloadAndSendToPackage) return downloadAndroidFile(url, filename, mimeType);
+  try {
+    const resolved = new URL(url, window.location.origin).href;
+    return bridge.downloadAndSendToPackage(resolved, filename, mimeType, TAURITAVERN_ANDROID_PACKAGE) === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Sends a supported character card / lorebook URL directly to TauriTavern via Android ACTION_SEND text/plain. */
+export function sendAndroidUrlToTauriTavern(url: string, subject = ''): boolean {
+  const bridge = getAndroidBridge();
+  if (!bridge?.shareTextToPackage) return false;
+  try {
+    return bridge.shareTextToPackage(url.trim(), subject, TAURITAVERN_ANDROID_PACKAGE) === true;
   } catch {
     return false;
   }

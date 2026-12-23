@@ -68,7 +68,7 @@ El audio se puede descargar por obra, carpeta o archivo, con sus subtítulos aso
 
 | Categoría | Sitios / servicios |
 | --- | --- |
-| Búsqueda inversa de imágenes | Google Lens · Yandex · Baidu · trace.moe · AnimeTrace · IQDB · E-Hentai · AVScan |
+| Búsqueda inversa de imágenes | Google Lens · Yandex · Baidu · trace.moe · AnimeTrace · IQDB · E-Hentai · AVScan (avscan.ai / avscan.cc) |
 
 La imagen elegida solo se sube al servicio cuando inicias la búsqueda. Los resultados son candidatos y deben comprobarse.
 
@@ -84,20 +84,6 @@ Solo se muestran datos proporcionados por la fuente; puede no haber imágenes o 
 
 Cambia entre JavBus y JavDB en la página de información; se muestran las valoraciones si la fuente las ofrece.
 
-## Conversaciones de taberna
+## Tarjetas de personaje y lorebooks
 
-Obtén tarjetas y libros de mundo de Chub AI, Character Tavern y RisuRealm. Desde la taberna puedes importar tarjetas PNG o JSON, libros de mundo JSON y conversaciones exportadas por esta aplicación. Character Tavern admite orden, etiquetas incluidas o excluidas, longitud de tokens y filtros de libro de mundo y contenido original. RisuRealm solo usa sus páginas públicas de búsqueda y su API documentada de descargas para invitados; no publica un filtro NSFW independiente y se conservan las marcas de adultos originales.
-
-Crea tarjetas y libros de mundo en la página de la taberna mediante una descripción o campos estructurados. Usa la biblioteca para editar recursos importados y gestionar los guardados. La creación con IA envía tu descripción y el borrador que revisas al modelo elegido. Puedes pedir más cambios y revisar el borrador antes de guardarlo. Prueba las reglas del libro con un mensaje de ejemplo. En los ajustes de conversación puedes editar la memoria y consultar la última instrucción enviada desde que abriste el chat. El borrador se guarda en este dispositivo mientras editas. Abre la misma versión para continuar. Puedes generar primero un esquema del libro de mundo, pedir entradas por lotes y elegir los cambios que aplicar. La prueba muestra las palabras clave coincidentes y por qué se omitieron otras entradas.
-
-Elige un retrato PNG o revisa un solo campo del personaje con IA. Puedes importar entradas de otro libro de mundo al borrador. El editor conserva las ocho versiones anteriores del texto. Revisa los campos modificados, carga una versión y guarda. Cada conversación admite cambio de interlocutor, etiquetas, notas y memoria. Al generar un resumen se envían los mensajes y la memoria al modelo elegido. Aplica el resultado para actualizar la memoria.
-
-Configura un servicio de IA compatible con OpenAI para elegir saludo, nombre y personaje del usuario por conversación y libros de mundo. Puedes editar mensajes, eliminar uno y los posteriores, crear ramas, regenerar y alternar respuestas o continuar la última. Se admite Markdown sin ejecutar scripts ni cargar imágenes automáticamente. La exportación incluye recursos del personaje, libros, personaje del usuario y mensajes, pero no la clave API. Los archivos no están cifrados: guárdalos de forma segura.
-
-El modo incógnito impide guardar cambios en conversaciones nuevas y existentes. Una vez activado en una conversación abierta, desactivarlo no guarda retroactivamente los mensajes privados. Las importaciones, exportaciones y guardados explícitos sí escriben datos. Los mensajes, ajustes del personaje, personaje del usuario y contenido coincidente de los libros se envían al servicio de IA elegido y pueden generar cargos. El contexto incluye entrada y salida; el historial se recorta con una estimación conservadora. Al alcanzar el límite de salida puedes ajustar los parámetros y reintentar o continuar.
-
-Los libros admiten palabras clave, entradas constantes, mayúsculas, palabras completas, lógica secundaria, probabilidad, profundidad, recursión, presupuesto, prioridad e inserción antes o después del personaje. Las claves regex, grupos, enfriamiento, retraso, persistencia y otras posiciones no son compatibles y se advierte al detectarlas. Se conservan los datos originales. Las tarjetas con extensiones complejas de SillyTavern pueden comportarse de otra manera.
-
-En modo normal se guardan automáticamente las conversaciones y los borradores, y se pueden retomar desde el historial o la tarjeta. Volver a un punto conserva el mensaje elegido y elimina los posteriores; crear una rama conserva el original en una conversación independiente. El Prompt del sistema es editable y pide por defecto responder en el idioma de la interfaz. Los valores predeterminados son 65,536 tokens de contexto y 4,096 de salida; los límites guardados no cambian. Un cierre forzado puede perder el contenido reciente sin guardar.
-
-Los detalles de un libro de mundo permiten guardarlo localmente y exportar el original; los favoritos son independientes. Importa JSON desde el selector de la conversación para seleccionarlo automáticamente y confirma Guardar para vincularlo. Los libros recién guardados al explorar en línea también se seleccionan automáticamente al volver; confirma Guardar para vincularlos. Cancelar la selección no elimina los recursos importados o guardados.
+Explora, previsualiza y descarga tarjetas de personaje, lorebooks y lorebooks integrados en su formato original (PNG / JSON) desde Chub AI, Character Tavern y RisuRealm para importarlos directamente en clientes dedicados como TauriTavern o SillyTavern. El espacio de chat y edición Tavern integrado se ha eliminado (las tarjetas guardadas anteriormente aún pueden exportarse desde la página de compatibilidad `/tavern`). Character Tavern admite ordenación, inclusión/exclusión de etiquetas, longitud de tokens, lorebook y contenido original; RisuRealm utiliza su búsqueda pública y descarga oficial para invitados.

@@ -43,7 +43,6 @@ export const routes: Route[] = [
   { path: '/search', label: '搜索' },
   { path: '/downloads', label: '下载' },
   { path: '/history', label: '历史' },
-  { path: '/tavern', label: '酒馆' },
   { path: '/sites', label: '站点目录' },
   { path: '/sources', label: '站点管理' },
 ];

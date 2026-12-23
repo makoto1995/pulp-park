@@ -22,7 +22,7 @@
 
 ## Download and platforms
 
-- **Current release**: [v1.0.16](https://github.com/makoto1995/pulp-park/releases/tag/v1.0.16)
+- **Current release**: [v1.0.17](https://github.com/makoto1995/pulp-park/releases/tag/v1.0.17)
 
 This fork unifies **Windows, Linux, and Android** on a single Pure-Rust + Tauri v2 core and responsive UI, delivering the same Subscriptions / Library / Sources / Settings workflow everywhere:
 
@@ -38,7 +38,7 @@ This fork unifies **Windows, Linux, and Android** on a single Pure-Rust + Tauri 
 
 1. **Discover (Default Home)**: Browse recommended thumbnail shelves by category right away, with one-tap switching across Recommended, Site Directory, Rankings, and global search.
 2. **Subscriptions**: Follow creators, channels, tags, or filter/search conditions from any site page (or import existing following lists) in a cover-card updates feed.
-3. **Library**: Keep favorites, downloads, reading history, and Tavern cards together for instant resume and offline access.
+3. **Library**: Keep favorites, downloads, and reading history together, with local TXT/EPUB and Tachiyomi/EhViewer folder import for instant resume and offline reading.
 4. **Settings**: Manage site logins (Pixiv, E-Hentai, X, Telegram, FANBOX, etc.), plugin installations, and network proxy under **Accounts & Sites**, pick your default start page under **Appearance**, and export sanitized diagnostic reports under **About**.
 
 <a id="features"></a>
@@ -69,7 +69,7 @@ Includes added support for `e621`, `H-Flash`, and `2AdultFlashGames`, plus fixes
 
 ## Limitations and FAQ
 
-Tavern sends messages, chat history, character definitions, your persona and matching lorebook entries to your chosen AI service. Charges may apply. Incognito chats are not saved automatically, but generating a reply still sends this context. See [Tavern and lorebooks](SITES.md).
+The Character Cards section focuses on browsing, previewing, and downloading original PNG/JSON character cards and lorebooks for external clients such as TauriTavern or SillyTavern (the built-in Tavern chat workbench has been removed). See [Character cards and lorebooks](SITES.md).
 
 Online suggestions are off by default. Incognito mode disables online suggestions and pauses automatic checks for subscriptions, library changes and updates.
 

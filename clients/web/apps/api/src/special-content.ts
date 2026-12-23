@@ -285,6 +285,61 @@ export function registerSpecialRoutes(app:FastifyInstance,catalog:SourceCatalog,
  app.post('/api/v1/game-sessions/:gameId/close',async r=>{await games.closeOwned(contentText(p(r).gameId,128),options.sessionId(r));return {closed:true};});
  app.get('/api/v1/tavern/assets',async()=>({items:library.list()}));
  app.get('/api/v1/tavern/assets/:assetId',async r=>library.get(contentText(p(r).assetId,128)));
+ const sendTavernDownload = (
+  reply: import('fastify').FastifyReply,
+  asset: { kind: string; format: string; data: Row; originalPng?: string },
+  fallbackName: string,
+  requestedFormat: string,
+ ) => {
+  const reqFmt = requestedFormat.trim().toLowerCase();
+  const card = contentObject((asset.data.data && typeof asset.data.data === 'object' ? asset.data.data : asset.data) ?? {});
+  const rawName = String(card.name ?? fallbackName).trim() || fallbackName;
+  const safeName = rawName.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/^\.+|\.+$/g, '').slice(0, 120) || fallbackName;
+  const asciiName = safeName.replace(/[^A-Za-z0-9._-]/g, '_').replace(/^[_.]|[_.]$/g, '') || 'character-card';
+  let bodyBuf: Buffer;
+  let mime: string;
+  let ext: string;
+  let suffix = '';
+  if (reqFmt === 'lorebook') {
+   const book = asset.kind === 'lorebook' ? asset.data : card.character_book;
+   if (!book || typeof book !== 'object') throw contentError('NOT_FOUND', 404);
+   bodyBuf = Buffer.from(JSON.stringify(book, null, 2), 'utf8');
+   mime = 'application/json; charset=utf-8';
+   ext = 'json';
+   suffix = '-lorebook';
+  } else if (reqFmt === 'json' || asset.format !== 'png' || typeof asset.originalPng !== 'string' || !asset.originalPng) {
+   bodyBuf = Buffer.from(JSON.stringify(asset.data, null, 2), 'utf8');
+   mime = 'application/json; charset=utf-8';
+   ext = 'json';
+  } else {
+   bodyBuf = Buffer.from(asset.originalPng, 'base64');
+   mime = 'image/png';
+   ext = 'png';
+  }
+  const fullFilename = `${safeName}${suffix}.${ext}`;
+  const asciiFilename = `${asciiName}${suffix}.${ext}`;
+  return reply
+   .type(mime)
+   .header('cache-control', 'private, no-store')
+   .header('content-disposition', `attachment; filename="${asciiFilename}"; filename*=UTF-8''${encodeURIComponent(fullFilename)}`)
+   .send(bodyBuf);
+ };
+ app.get('/api/v1/tavern/assets/:assetId/download',async (r,reply)=>{
+  const assetId=contentText(p(r).assetId,128);
+  const q=contentObject(r.query??{});
+  const asset=library.get(assetId);
+  return sendTavernDownload(
+   reply,
+   {
+    kind: String(asset.kind ?? 'character'),
+    format: String(asset.format ?? 'json'),
+    data: contentObject(asset.data),
+    originalPng: typeof asset.originalPng === 'string' ? asset.originalPng : undefined,
+   },
+   assetId,
+   String(q.format??''),
+  );
+ });
  app.get('/api/v1/tavern/assets/:assetId/revisions',async (request,reply)=>{
   const assetId=contentText(p(request).assetId,128);
   return options.daemon.forward(request,reply,'tavern/assets/'+encodeURIComponent(assetId)+'/revisions');
@@ -295,6 +350,11 @@ export function registerSpecialRoutes(app:FastifyInstance,catalog:SourceCatalog,
  });
  app.delete('/api/v1/tavern/assets/:assetId',async r=>{const input=body(r);return library.removeAsset(contentText(p(r).assetId,128),input.version===undefined?undefined:Number(input.version));});
  app.get('/api/v1/tavern/source/:source/:workId',async r=>library.acquire(source(r),work(r),sig(r)));
+ app.get('/api/v1/tavern/source/:source/:workId/download',async (r,reply)=>{
+  const src=source(r),wid=work(r),q=contentObject(r.query??{});
+  const asset=await library.acquire(src,wid,sig(r));
+  return sendTavernDownload(reply,asset,wid,String(q.format??''));
+ });
  app.post('/api/v1/tavern/source/:source/:workId',async r=>{const input=body(r);return library.save(source(r),work(r),await library.acquire(source(r),work(r),sig(r)),input.version===undefined?undefined:Number(input.version));});
  app.post('/api/v1/tavern/import',async r=>{const input=body(r);if(input.portrait!==undefined){
   const parsed=parseTavernAsset(input);if(parsed.kind!=='character')throw contentError();

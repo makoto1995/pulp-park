@@ -6,6 +6,11 @@
     <!-- AndroidTV support -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
 
+    <!-- Allow detecting and sharing character cards directly to TauriTavern on Android 11+ -->
+    <queries>
+        <package android:name="com.tauritavern.client" />
+    </queries>
+
     <application
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"

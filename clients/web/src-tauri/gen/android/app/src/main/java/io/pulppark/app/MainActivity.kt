@@ -2,10 +2,13 @@ package io.pulppark.app
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.ClipData
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.KeyEvent
@@ -214,6 +217,7 @@ class MainActivity : TauriActivity() {
       .trim('.')
       .take(96)
     val defaultExt = when {
+      mime.contains("png", ignoreCase = true) -> ".png"
       mime.contains("pdf", ignoreCase = true) -> ".pdf"
       mime.contains("comicbook", ignoreCase = true) -> ".cbz"
       mime.contains("zip", ignoreCase = true) -> ".zip"
@@ -227,10 +231,39 @@ class MainActivity : TauriActivity() {
     return if (cleaned.contains('.')) cleaned else "$cleaned$defaultExt"
   }
 
-  private fun startLocalDownloadAndShare(url: String, filename: String, mimeType: String): Boolean {
+  private fun isSafePackageName(pkg: String): Boolean {
+    return pkg.length in 3..128 && Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$").matches(pkg)
+  }
+
+  private fun isAppInstalled(pkg: String): Boolean {
+    if (!isSafePackageName(pkg)) return false
+    return try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        packageManager.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(0))
+      } else {
+        @Suppress("DEPRECATION")
+        packageManager.getPackageInfo(pkg, 0)
+      }
+      true
+    } catch (_: Throwable) {
+      false
+    }
+  }
+
+  private fun startLocalDownloadAndShare(
+    url: String,
+    filename: String,
+    mimeType: String,
+    targetPackage: String = "",
+  ): Boolean {
     if (!isLoopbackHttpUrl(url)) return false
+    val safeTargetPkg = targetPackage.trim().takeIf { isSafePackageName(it) }
     runOnUiThread {
-      Toast.makeText(this@MainActivity, "正在准备导出文件…", Toast.LENGTH_SHORT).show()
+      Toast.makeText(
+        this@MainActivity,
+        if (safeTargetPkg != null) "正在准备发送到目标应用…" else "正在准备导出文件…",
+        Toast.LENGTH_SHORT
+      ).show()
     }
     Thread({
       var conn: HttpURLConnection? = null
@@ -293,7 +326,25 @@ class MainActivity : TauriActivity() {
             type = resolvedMime
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_SUBJECT, safeName)
+            clipData = ClipData.newRawUri(safeName, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+          }
+          if (safeTargetPkg != null) {
+            sendIntent.setPackage(safeTargetPkg)
+            val canDirectHandle = runCatching {
+              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.resolveActivity(sendIntent, PackageManager.ResolveInfoFlags.of(0)) != null
+              } else {
+                @Suppress("DEPRECATION")
+                packageManager.resolveActivity(sendIntent, 0) != null
+              }
+            }.getOrDefault(false)
+            if (canDirectHandle) {
+              grantUriPermission(safeTargetPkg, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+              startActivity(sendIntent)
+              return@runOnUiThread
+            }
+            sendIntent.setPackage(null)
           }
           startActivity(Intent.createChooser(sendIntent, safeName))
         }
@@ -378,8 +429,59 @@ class MainActivity : TauriActivity() {
     }
 
     @JavascriptInterface
+    fun isPackageInstalled(packageName: String): Boolean {
+      return isAppInstalled(packageName.trim())
+    }
+
+    @JavascriptInterface
     fun downloadAndShare(url: String, filename: String, mimeType: String): Boolean {
       return startLocalDownloadAndShare(url, filename, mimeType)
+    }
+
+    @JavascriptInterface
+    fun downloadAndSendToPackage(
+      url: String,
+      filename: String,
+      mimeType: String,
+      packageName: String,
+    ): Boolean {
+      return startLocalDownloadAndShare(url, filename, mimeType, packageName)
+    }
+
+    @JavascriptInterface
+    fun shareTextToPackage(text: String, subject: String, packageName: String): Boolean {
+      val trimmed = text.trim()
+      if (trimmed.isEmpty()) return false
+      val safeTargetPkg = packageName.trim().takeIf { isSafePackageName(it) }
+      runOnUiThread {
+        try {
+          val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, trimmed)
+            if (subject.isNotBlank()) putExtra(Intent.EXTRA_SUBJECT, subject.trim())
+          }
+          if (safeTargetPkg != null) {
+            sendIntent.setPackage(safeTargetPkg)
+            val canDirectHandle = runCatching {
+              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.resolveActivity(sendIntent, PackageManager.ResolveInfoFlags.of(0)) != null
+              } else {
+                @Suppress("DEPRECATION")
+                packageManager.resolveActivity(sendIntent, 0) != null
+              }
+            }.getOrDefault(false)
+            if (canDirectHandle) {
+              startActivity(sendIntent)
+              return@runOnUiThread
+            }
+            sendIntent.setPackage(null)
+          }
+          startActivity(Intent.createChooser(sendIntent, subject.ifBlank { trimmed }))
+        } catch (_: Throwable) {
+          Toast.makeText(this@MainActivity, "发送失败，请稍后重试", Toast.LENGTH_SHORT).show()
+        }
+      }
+      return true
     }
 
     @JavascriptInterface
