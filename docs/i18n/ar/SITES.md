@@ -39,7 +39,7 @@
 | دراما الذكاء الاصطناعي | 黄豆短剧 · 91短剧 · 黄果短剧 · 肉视频短剧 |
 | تسجيلات | KoreanBJ.club 录播 · SOOP 录播 · PopkonTV 录播 · CamwhoresBay 亚洲录播 |
 | بث مباشر | Stripchat 亚洲直播 · CAM4 · SOOP · XloveCam · SinParty |
-| مجتمعات المبدعين | Pixiv · ريديت · إكس / تويتر · myfans.jp · pixivFANBOX · تيليجرام |
+| مجتمعات المبدعين | Pixiv · ريديت · إكس / تويتر · myfans.jp · pixivFANBOX · تيليجرام · contentnetwork |
 | روايات | Cool18 · Book18 · Canovel · 69story · Literotica · Lush Stories · StoriesOnline · Diyibanzhu |
 | الحانة | Chub AI · Character Tavern · RisuRealm |
 | موارد الألعاب | KUN Galgame · GalgameX · 次元茶馆 · ألعاب Shuishi |

@@ -8,7 +8,7 @@
 
 ## Windows (x64)
 
-- **패키지**: WebView2 기반 단일 포터블 `PulpPark-<version>-windows-x64.exe`(독립 로그인·게임 창 내장). 별도 설치 없이 바로 실행할 수 있습니다.
+- **패키지**: WebView2 기반 단일 포터블 `PulpPark-<version>-windows-x64.exe`(독립 로그인·게임 창 내장). 별도 설치 없이 바로 실행할 수 있습니다. 시스템에 **Microsoft Edge WebView2 런타임**이 필요하며, 누락되거나 시작에 실패하면 원인을 안내하고 Microsoft 공식 다운로드 링크를 제공합니다.
 - **데이터 경로**: 기본 `%LOCALAPPDATA%\PulpPark`(기존 `HentaiPark` 폴더가 있으면 자동으로 이어서 사용). 실행 파일 옆에 빈 `portable.flag`를 두면 포터블 모드(`data/`)로 동작하며 `PULPPARK_DATA_DIR` 환경 변수도 지원합니다.
 
 <a id="linux"></a>

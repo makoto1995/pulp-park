@@ -8,7 +8,7 @@
 
 ## Windows（x64）
 
-- **安装包**：单体便携 `PulpPark-<version>-windows-x64.exe`（内置 WebView2 承载与独立站点登录 / 游戏窗口），下载后直接双击运行，无需额外安装 Node.js 或独立服务端。
+- **安装包**：单体便携 `PulpPark-<version>-windows-x64.exe`（内置 WebView2 承载与独立站点登录 / 游戏窗口），下载后直接双击运行，无需额外安装 Node.js 或独立服务端。系统需已安装 **Microsoft Edge WebView2 运行时**；若缺少组件或启动失败，应用会弹出提示说明原因并提供微软官方下载入口，安装后重新启动即可。
 - **数据目录**：默认存于 `%LOCALAPPDATA%\PulpPark`；若本机已有旧版 `%LOCALAPPDATA%\HentaiPark` 数据目录会自动无损沿用。在 `.exe` 同目录新建空文件 `portable.flag` 可切换为便携模式（数据存于同级 `data/` 目录），亦可通过环境变量 `PULPPARK_DATA_DIR` 指定目录。
 - **备份与迁移**：支持加密 `.parkbak` 与 JSON 导出/恢复；跨端与旧版 `.parkbak` 格式 100% 互通。
 

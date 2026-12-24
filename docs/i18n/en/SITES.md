@@ -37,7 +37,7 @@ When you sign in to PicACG (哔咔漫画) manually, the app keeps a session toke
 | AI dramas | 黄豆短剧 · 91短剧 · 黄果短剧 · 肉视频短剧 |
 | Recordings | KoreanBJ.club 录播 · SOOP 录播 · PopkonTV 录播 · CamwhoresBay 亚洲录播 |
 | Live streams | Stripchat 亚洲直播 · CAM4 · SOOP · XloveCam · SinParty |
-| Creator communities | Pixiv · Reddit · X / Twitter · myfans.jp · pixivFANBOX · Telegram |
+| Creator communities | Pixiv · Reddit · X / Twitter · myfans.jp · pixivFANBOX · Telegram · contentnetwork |
 | Novels | Cool18 · Book18 · Canovel · 69story · Literotica · Lush Stories · StoriesOnline · Diyibanzhu |
 | Tavern | Chub AI · Character Tavern · RisuRealm |
 | Game resources | KUN Galgame · GalgameX · 次元茶馆 · Shuishi Games |

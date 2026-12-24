@@ -768,6 +768,16 @@
       "minAppVersion": "0.9.2"
     },
     {
+      "key": "contentnetwork",
+      "name": "contentnetwork",
+      "version": "0.0.1",
+      "type": "comic",
+      "category": "other",
+      "file": "contentnetwork.js",
+      "description": "Cosplay 创作者媒体归档，支持视频、写真图集与创作者订阅",
+      "minAppVersion": "0.13.6"
+    },
+    {
       "key": "google_lens",
       "name": "谷歌智能镜头",
       "version": "0.0.14",

@@ -10,7 +10,7 @@
 
 ## Windows (x64)
 
-- **الحزمة**: ملف `.exe` محمول ومستقل `PulpPark-<version>-windows-x64.exe` يعتمد على WebView2 مع نوافذ أصلية لتسجيل الدخول والألعاب.
+- **الحزمة**: ملف `.exe` محمول ومستقل `PulpPark-<version>-windows-x64.exe` يعتمد على WebView2 مع نوافذ أصلية لتسجيل الدخول والألعاب. يتطلب وجود **Microsoft Edge WebView2 Runtime** على النظام؛ وعند غيابه أو تعذّر تشغيله يعرض التطبيق تنبيهاً يوضح السبب مع رابط التنزيل الرسمي من Microsoft.
 - **مجلد البيانات**: يُحفظ افتراضيًا في `%LOCALAPPDATA%\PulpPark` (مع الاحتفاظ التلقائي بمجلد `HentaiPark` السابق إن وُجد). ضع ملفًا فارغًا باسم `portable.flag` بجانب التطبيق لتفعيل الوضع المحمول (`data/`) أو اضبط `PULPPARK_DATA_DIR`.
 
 <a id="linux"></a>

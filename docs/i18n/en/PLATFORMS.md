@@ -8,7 +8,7 @@ Check your target platform and package type before downloading. See the [project
 
 ## Windows (x64)
 
-- **Package**: Standalone portable `PulpPark-<version>-windows-x64.exe` powered by WebView2 with dedicated site sign-in and game windows. Download and run directly—no separate runtime required.
+- **Package**: Standalone portable `PulpPark-<version>-windows-x64.exe` powered by WebView2 with dedicated site sign-in and game windows. Download and run directly—no separate Node.js runtime required. Requires **Microsoft Edge WebView2 Runtime** on the system; if it is missing or fails to start, PulpPark shows a native dialog explaining the reason with an official Microsoft download link.
 - **Data directory**: Stored in `%LOCALAPPDATA%\PulpPark` by default (automatically reusing an existing legacy `%LOCALAPPDATA%\HentaiPark` folder if present). Place an empty `portable.flag` beside the `.exe` for portable `data/` storage, or set `PULPPARK_DATA_DIR`.
 
 <a id="linux"></a>

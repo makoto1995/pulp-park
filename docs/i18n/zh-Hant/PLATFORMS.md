@@ -8,7 +8,7 @@
 
 ## Windows（x64）
 
-- **安裝包**：單體可攜 `PulpPark-<version>-windows-x64.exe`（內建 WebView2 承載與獨立站點登入／遊戲視窗），下載即用。
+- **安裝包**：單體可攜 `PulpPark-<version>-windows-x64.exe`（內建 WebView2 承載與獨立站點登入／遊戲視窗），下載即用。系統需安裝 **Microsoft Edge WebView2 執行階段**；若缺少元件或啟動失敗，應用程式會彈出提示說明原因並提供微軟官方下載入口，安裝後重新開啟即可。
 - **資料目錄**：預設存放於 `%LOCALAPPDATA%\PulpPark`；若本機已有舊版 `HentaiPark` 資料目錄會自動無損沿用。同目錄建立空檔 `portable.flag` 可切換為可攜模式（資料置於同層 `data/` 目錄），亦可設定環境變數 `PULPPARK_DATA_DIR`。
 
 <a id="linux"></a>

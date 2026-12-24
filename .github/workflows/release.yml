@@ -97,6 +97,8 @@ jobs:
     if: github.event_name != 'workflow_dispatch' || inputs.ios_only != true
     runs-on: windows-latest
     timeout-minutes: 45
+    outputs:
+      signing_mode: ${{ steps.signing.outputs.mode }}
     steps:
       - uses: actions/checkout@v4
 
@@ -164,6 +166,70 @@ jobs:
             if (-not $ok) { throw 'Windows smoke test timed out' }
           } finally {
             if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+          }
+
+      - name: Detect Windows code signing mode
+        id: signing
+        shell: pwsh
+        env:
+          WINDOWS_SIGN_CERT_BASE64: ${{ secrets.WINDOWS_SIGN_CERT_BASE64 }}
+          WINDOWS_SIGN_CERT_PASSWORD: ${{ secrets.WINDOWS_SIGN_CERT_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:WINDOWS_SIGN_CERT_BASE64 -and $env:WINDOWS_SIGN_CERT_PASSWORD) {
+            $mode = 'pfx'
+          } else {
+            $mode = 'none'
+          }
+          Write-Host "Windows code signing mode: $mode"
+          "mode=$mode" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Sign Windows binary with Authenticode PFX certificate
+        if: steps.signing.outputs.mode == 'pfx'
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          WINDOWS_SIGN_CERT_BASE64: ${{ secrets.WINDOWS_SIGN_CERT_BASE64 }}
+          WINDOWS_SIGN_CERT_PASSWORD: ${{ secrets.WINDOWS_SIGN_CERT_PASSWORD }}
+          WINDOWS_SIGN_TIMESTAMP_URL: ${{ secrets.WINDOWS_SIGN_TIMESTAMP_URL }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $name = "PulpPark-$env:VERSION-windows-x64.exe"
+          $outExe = Join-Path $PWD "test\release-artifacts\$name"
+          $pfxPath = Join-Path $env:RUNNER_TEMP 'pulppark-codesign.pfx'
+          $tsUrl = if ($env:WINDOWS_SIGN_TIMESTAMP_URL) { $env:WINDOWS_SIGN_TIMESTAMP_URL } else { 'http://timestamp.digicert.com' }
+
+          $signtool = Get-ChildItem -Path "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter 'signtool.exe' -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '\\x64\\signtool\.exe$' } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+          if (-not $signtool) { throw 'signtool.exe not found in Windows 10/11 SDK' }
+
+          try {
+            $certBytes = [Convert]::FromBase64String($env:WINDOWS_SIGN_CERT_BASE64.Trim())
+            [System.IO.File]::WriteAllBytes($pfxPath, $certBytes)
+
+            & $signtool.FullName sign `
+              /fd SHA256 `
+              /tr $tsUrl `
+              /td SHA256 `
+              /f $pfxPath `
+              /p $env:WINDOWS_SIGN_CERT_PASSWORD `
+              /d 'PulpPark' `
+              /du 'https://github.com/makoto1995/pulp-park' `
+              $outExe
+            if ($LASTEXITCODE -ne 0) { throw "signtool sign failed with exit code $LASTEXITCODE" }
+
+            $sig = Get-AuthenticodeSignature -FilePath $outExe
+            Write-Host ("PFX signature status: {0}, subject: {1}" -f $sig.Status, $sig.SignerCertificate.Subject)
+            if ($sig.Status -eq 'NotSigned' -or $sig.Status -eq 'HashMismatch') {
+              throw ("Authenticode signature invalid: {0}" -f $sig.Status)
+            }
+
+            $hash = (Get-FileHash -Algorithm SHA256 $outExe).Hash.ToLowerInvariant()
+            "$hash  $name" | Set-Content -Encoding ASCII "$outExe.sha256"
+          } finally {
+            if (Test-Path $pfxPath) { Remove-Item -Force $pfxPath -ErrorAction SilentlyContinue }
           }
 
       - uses: actions/upload-artifact@v4
@@ -478,11 +544,16 @@ jobs:
           TAG: ${{ needs.prepare.outputs.tag }}
           VERSION: ${{ needs.prepare.outputs.version }}
           PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+          WINDOWS_SIGNING_MODE: ${{ needs.build-windows.outputs.signing_mode }}
         run: |
           set -euo pipefail
           ls -lh release-assets/
 
           CHECKSUMS="$(cat release-assets/*.sha256 | sort -k2)"
+          SIGN_NOTE=""
+          if [[ "$WINDOWS_SIGNING_MODE" == "pfx" ]]; then
+            SIGN_NOTE="> **Windows 代码签名 / Windows Code Signing**：本版本 Windows 客户端已附加 Authenticode SHA-256 数字签名与 RFC 3161 时间戳。"$'\n>\n'
+          fi
           IOS_NOTE=""
           if ls release-assets/*.ipa >/dev/null 2>&1; then
             IOS_NOTE="> **iOS 实验性构建说明 / Experimental iOS IPA Notice**：\`PulpPark-${VERSION}-ios-arm64-unsigned.ipa\` 为未签名侧载包（仅验证 CI 打包通过，暂无 iOS 真机测试），请使用 AltStore / SideStore / TrollStore / Sideloadly 等工具自行签名安装并测试。"$'\n>\n'
@@ -493,7 +564,7 @@ jobs:
 
           ---
 
-          ${IOS_NOTE}> **Inspired by [twobirdsfly/Hentai-Park](https://github.com/twobirdsfly/Hentai-Park)**
+          ${SIGN_NOTE}${IOS_NOTE}> **Inspired by [twobirdsfly/Hentai-Park](https://github.com/twobirdsfly/Hentai-Park)**
 
           ### SHA-256 Checksums
 

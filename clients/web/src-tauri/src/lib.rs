@@ -13,6 +13,8 @@ mod routes_reader;
 mod routes_tavern;
 mod routes_webview_windows;
 mod state;
+#[cfg(target_os = "windows")]
+mod webview2_check;
 
 use crate::{
     embedded::{EmbeddedBundledScripts, POLYFILLS_JS, SOURCES_INDEX_JSON},
@@ -436,6 +438,23 @@ pub fn run() {
         return;
     }
 
+    #[cfg(target_os = "windows")]
+    if let Err(kind) = webview2_check::check_runtime() {
+        state.log_detail(
+            "error",
+            "webview2.missing",
+            None,
+            Some("CONFIG"),
+            None,
+            None,
+            None,
+            Some("INITIALIZATION_FAILURE"),
+        );
+        webview2_check::notify_missing_or_failed(&state.support_dir, kind);
+        drop(runtime);
+        std::process::exit(1);
+    }
+
     runtime.spawn(async move {
         let _ = axum::serve(listener, router).await;
     });
@@ -444,7 +463,7 @@ pub fn run() {
     let app_url = format!("http://{}/", local_addr);
     let state_for_setup = state.clone();
 
-    tauri::Builder::default()
+    let run_result = tauri::Builder::default()
         .setup(move |app| {
             if let Ok(mut guard) = state_for_setup.tauri_handle.write() {
                 *guard = Some(app.handle().clone());
@@ -461,8 +480,31 @@ pub fn run() {
                 .build()?;
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running PulpPark Tauri application");
+        .run(tauri::generate_context!());
+
+    if let Err(err) = run_result {
+        eprintln!("[boot] PulpPark Tauri runtime error: {err}");
+        state.log_detail(
+            "error",
+            "webview2.init_failed",
+            None,
+            Some("CONFIG"),
+            None,
+            None,
+            None,
+            Some("INITIALIZATION_FAILURE"),
+        );
+        #[cfg(target_os = "windows")]
+        {
+            let kind = match webview2_check::check_runtime() {
+                Err(k) => k,
+                Ok(_) => webview2_check::WebView2Error::InitFailed,
+            };
+            webview2_check::notify_missing_or_failed(&state.support_dir, kind);
+        }
+        drop(runtime);
+        std::process::exit(1);
+    }
 
     drop(runtime);
 }

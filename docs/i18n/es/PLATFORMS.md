@@ -8,7 +8,7 @@ Comprueba tu plataforma y tipo de paquete antes de descargar. Consulta la [pági
 
 ## Windows (x64)
 
-- **Paquete**: Ejecutable portátil independiente `PulpPark-<version>-windows-x64.exe` basado en WebView2, con ventanas nativas de inicio de sesión y juegos.
+- **Paquete**: Ejecutable portátil independiente `PulpPark-<version>-windows-x64.exe` basado en WebView2, con ventanas nativas de inicio de sesión y juegos. Requiere **Microsoft Edge WebView2 Runtime** en el sistema; si falta o no puede iniciarse, PulpPark muestra un aviso con el motivo y el enlace oficial de descarga de Microsoft.
 - **Directorio de datos**: `%LOCALAPPDATA%\PulpPark` por defecto (reutiliza automáticamente una carpeta previa `HentaiPark` si existe). Coloca un archivo vacío `portable.flag` junto al `.exe` para modo portátil (`data/`), o define `PULPPARK_DATA_DIR`.
 
 <a id="linux"></a>
