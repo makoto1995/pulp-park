@@ -1,11 +1,4 @@
 use std::env;
-#[cfg(windows)]
-use std::os::windows::process::CommandExt;
-#[cfg(windows)]
-use std::process::Command;
-
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// Detects an explicit `WEB_HTTP_PROXY` env var or the active Windows system HTTP proxy from Registry.
 pub fn detect_system_http_proxy() -> String {
@@ -57,62 +50,100 @@ fn normalize_proxy(raw: &str) -> String {
 }
 
 #[cfg(windows)]
-fn read_windows_registry_proxy() -> Option<String> {
-    let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings";
-    let enable_out = Command::new("reg")
-        .args(["query", key, "/v", "ProxyEnable"])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .ok()?;
-    if !enable_out.status.success() {
+fn parse_windows_proxy_server(val: &str) -> Option<String> {
+    let val = val.trim();
+    if val.is_empty() {
         return None;
     }
-    let enable_txt = String::from_utf8_lossy(&enable_out.stdout);
-    let enabled = enable_txt.contains("0x1") || enable_txt.trim_end().ends_with(" 1");
-    if !enabled {
-        return None;
-    }
-    let server_out = Command::new("reg")
-        .args(["query", key, "/v", "ProxyServer"])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .ok()?;
-    if !server_out.status.success() {
-        return None;
-    }
-    let server_txt = String::from_utf8_lossy(&server_out.stdout);
-    for line in server_txt.lines() {
-        if let Some(idx) = line.find("REG_SZ") {
-            let val = line[idx + 6..].trim();
-            if val.is_empty() {
-                continue;
-            }
-            if val.contains('=') {
-                let mut https_val = None;
-                let mut http_val = None;
-                for part in val.split(';') {
-                    if let Some((scheme, addr)) = part.split_once('=') {
-                        let s = scheme.trim().to_ascii_lowercase();
-                        let a = addr.trim();
-                        if a.is_empty() {
-                            continue;
-                        }
-                        if s == "https" {
-                            https_val = Some(a.to_string());
-                        } else if s == "http" {
-                            http_val = Some(a.to_string());
-                        }
-                    }
+    if val.contains('=') {
+        let mut https_val = None;
+        let mut http_val = None;
+        for part in val.split(';') {
+            if let Some((scheme, addr)) = part.split_once('=') {
+                let s = scheme.trim().to_ascii_lowercase();
+                let a = addr.trim();
+                if a.is_empty() {
+                    continue;
                 }
-                if let Some(found) = https_val.or(http_val) {
-                    return Some(normalize_proxy(&found));
+                if s == "https" {
+                    https_val = Some(a.to_string());
+                } else if s == "http" {
+                    http_val = Some(a.to_string());
                 }
-            } else {
-                return Some(normalize_proxy(val));
             }
         }
+        https_val.or(http_val).map(|found| normalize_proxy(&found))
+    } else {
+        Some(normalize_proxy(val))
     }
-    None
+}
+
+#[cfg(windows)]
+fn read_windows_registry_proxy() -> Option<String> {
+    use std::ffi::c_void;
+    use std::iter;
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::System::Registry::{
+        RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
+    };
+
+    let subkey: Vec<u16> = r"Software\Microsoft\Windows\CurrentVersion\Internet Settings"
+        .encode_utf16()
+        .chain(iter::once(0))
+        .collect();
+    let enable_name: Vec<u16> = "ProxyEnable".encode_utf16().chain(iter::once(0)).collect();
+    let mut enabled: u32 = 0;
+    let mut enabled_len: u32 = std::mem::size_of::<u32>() as u32;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            subkey.as_ptr(),
+            enable_name.as_ptr(),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            (&mut enabled as *mut u32).cast::<c_void>(),
+            &mut enabled_len,
+        )
+    };
+    if status != ERROR_SUCCESS || enabled == 0 {
+        return None;
+    }
+
+    let server_name: Vec<u16> = "ProxyServer".encode_utf16().chain(iter::once(0)).collect();
+    let mut byte_len: u32 = 0;
+    let size_status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            subkey.as_ptr(),
+            server_name.as_ptr(),
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut byte_len,
+        )
+    };
+    if size_status != ERROR_SUCCESS || byte_len < 2 || byte_len > 32_768 {
+        return None;
+    }
+    let wide_len = (byte_len as usize).div_ceil(2);
+    let mut buf = vec![0u16; wide_len];
+    let read_status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            subkey.as_ptr(),
+            server_name.as_ptr(),
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            buf.as_mut_ptr().cast::<c_void>(),
+            &mut byte_len,
+        )
+    };
+    if read_status != ERROR_SUCCESS {
+        return None;
+    }
+    let nul_pos = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    let raw = String::from_utf16_lossy(&buf[..nul_pos]);
+    parse_windows_proxy_server(&raw)
 }
 
 /// Loads X.509 DER root certificates from the Windows system `ROOT` certificate store.
@@ -231,4 +262,32 @@ pub fn load_system_root_certs() -> Vec<Vec<u8>> {
 #[cfg(all(not(windows), not(target_os = "android")))]
 pub fn load_system_root_certs() -> Vec<Vec<u8>> {
     Vec::new()
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_windows_proxy_server_formats() {
+        assert_eq!(
+            parse_windows_proxy_server("127.0.0.1:4780").as_deref(),
+            Some("http://127.0.0.1:4780")
+        );
+        assert_eq!(
+            parse_windows_proxy_server("http=127.0.0.1:7890;https=127.0.0.1:7891").as_deref(),
+            Some("http://127.0.0.1:7891")
+        );
+        assert_eq!(
+            parse_windows_proxy_server("http=127.0.0.1:7890").as_deref(),
+            Some("http://127.0.0.1:7890")
+        );
+        assert_eq!(parse_windows_proxy_server("   "), None);
+    }
+
+    #[test]
+    fn reads_windows_registry_proxy_without_spawning_reg_exe() {
+        // Must not panic regardless of whether system proxy is currently enabled.
+        let _ = read_windows_registry_proxy();
+    }
 }

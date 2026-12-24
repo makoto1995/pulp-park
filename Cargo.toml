@@ -7,5 +7,4 @@ uniffi = "0.32.2"
 
 [profile.desktop]
 inherits = "release"
-opt-level = 1
-strip = "debuginfo"
+opt-level = 2
