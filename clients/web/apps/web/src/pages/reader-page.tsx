@@ -701,7 +701,7 @@ export function ReaderContent({
   onPageChange: (page: number) => void;
   onRetry: () => void;
   chapterFooter?: ReactNode;
-  navigate?: (to: string) => void;
+  navigate?: (to: string, replace?: boolean) => void;
   chapterId?: string;
   embedded?: boolean;
   active?: boolean;
@@ -791,7 +791,7 @@ export function ReaderContent({
 
   const goChapter = useCallback(
     (cid: string) => {
-      navFn(watchHref(cid));
+      navFn(watchHref(cid), true);
     },
     [navFn, watchHref],
   );
@@ -1497,7 +1497,7 @@ export function ReaderContent({
                               href={href}
                               aria-current={isCurrent ? 'page' : undefined}
                               className={`media-playlist-row${isCurrent ? ' is-current' : ''}`}
-                              onClick={(e) => navigateClick(e, navFn, href)}
+                              onClick={(e) => navigateClick(e, navFn, href, true)}
                             >
                               <span className="media-playlist-index">
                                 {isCurrent ? (
@@ -1689,7 +1689,7 @@ export function ReaderContent({
                       href={href}
                       aria-current={isCurrent ? 'page' : undefined}
                       className={`media-playlist-row${isCurrent ? ' is-current' : ''}`}
-                      onClick={(e) => navigateClick(e, navFn, href)}
+                      onClick={(e) => navigateClick(e, navFn, href, true)}
                     >
                       <span className="media-playlist-index">
                         {isCurrent ? (
@@ -1781,7 +1781,7 @@ export function ReaderPage({
 }: {
   mode: 'read' | 'watch';
   parts: string[];
-  navigate: (to: string) => void;
+  navigate: (to: string, replace?: boolean) => void;
   embedded?: boolean;
   active?: boolean;
   requestedPage?: number;

@@ -50,7 +50,7 @@ function SettingsSectionIcon({ name }: { name: string }) {
   );
 }
 
-export function SettingsPage({ navigate }: { navigate: (url: string) => void }) {
+export function SettingsPage({ navigate }: { navigate: (url: string, replace?: boolean) => void }) {
   const [protectExport, setProtectExport] = useState(true);
   const [backupPassword, setBackupPassword] = useState('');
   const [repeatPassword, setRepeatPassword] = useState('');
@@ -314,7 +314,8 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
   const link = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
       event.preventDefault();
-      navigate(event.currentTarget.getAttribute('href')!);
+      const desktopSplit = typeof window !== 'undefined' && window.matchMedia('(min-width: 840px)').matches;
+      navigate(event.currentTarget.getAttribute('href')!, desktopSplit || section !== undefined);
     }
   };
 

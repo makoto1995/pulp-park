@@ -24,7 +24,7 @@ export function SubscriptionsPage({ navigate }: { navigate: (href: string, repla
   return <SubscriptionList navigate={navigate} />;
 }
 
-function SubscriptionList({ navigate }: { navigate: (href: string) => void }) {
+function SubscriptionList({ navigate }: { navigate: (href: string, replace?: boolean) => void }) {
   const version = useServerVersion([
     'subscription.updated',
     'subscription.contentSeen',
@@ -255,7 +255,7 @@ function SubscriptionList({ navigate }: { navigate: (href: string) => void }) {
         ariaLabel={t('订阅')}
         value={activeTab}
         onChange={(next) =>
-          navigate(next === 'updates' ? '/subscriptions' : `/subscriptions?view=${next}`)
+          navigate(next === 'updates' ? '/subscriptions' : `/subscriptions?view=${next}`, true)
         }
         items={[
           { value: 'updates', label: t('更新'), badge: snapshot?.unreadCount || undefined },

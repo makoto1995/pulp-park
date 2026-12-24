@@ -15,7 +15,7 @@ export default function ShortVideoPage({
 }: {
   source: string;
   manifest: Record<string, unknown>;
-  navigate: (href: string) => void;
+  navigate: (href: string, replace?: boolean) => void;
   renderReader: (parts: string[], active: boolean) => ReactNode;
 }) {
   const prefs = usePreferences();
@@ -59,20 +59,20 @@ export default function ShortVideoPage({
   const nextPage = () => {
     if (nextCursor) {
       trail.current.push({ cursor, work: items.at(-1)?.workId });
-      navigate(href(undefined, nextCursor));
+      navigate(href(undefined, nextCursor), true);
     }
   };
   const previousPage = () => {
     const prev = trail.current.pop();
-    if (prev) navigate(href(prev.work, prev.cursor ?? null));
+    if (prev) navigate(href(prev.work, prev.cursor ?? null), true);
   };
   const step = (direction: number) => {
     if (listLoading || list.error) return;
     if (direction < 0) {
-      if (previous) navigate(previous);
+      if (previous) navigate(previous, true);
       else previousPage();
     } else if (next) {
-      navigate(next);
+      navigate(next, true);
     } else {
       nextPage();
     }
@@ -162,6 +162,11 @@ export default function ShortVideoPage({
     if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     navigate(event.currentTarget.getAttribute('href')!);
+  };
+  const followReplace = (event: React.MouseEvent<HTMLAnchorElement>) => {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    navigate(event.currentTarget.getAttribute('href')!, true);
   };
 
   const sourceLabel = String(manifest.name ?? source);
@@ -291,6 +296,7 @@ export default function ShortVideoPage({
                     onPrevPage={previousPage}
                     onNextPage={nextPage}
                     onFollow={follow}
+                    onStepFollow={followReplace}
                   />
                 ))
             ) : workId ? (
@@ -311,6 +317,7 @@ export default function ShortVideoPage({
                 onPrevPage={previousPage}
                 onNextPage={nextPage}
                 onFollow={follow}
+                onStepFollow={followReplace}
               />
             ) : null
           ) : null}
@@ -337,6 +344,7 @@ function ShortVideoSlot({
   onPrevPage,
   onNextPage,
   onFollow,
+  onStepFollow,
 }: {
   source: string;
   sourceLabel: string;
@@ -353,6 +361,7 @@ function ShortVideoSlot({
   onPrevPage: () => void;
   onNextPage: () => void;
   onFollow: (event: React.MouseEvent<HTMLAnchorElement>) => void;
+  onStepFollow: (event: React.MouseEvent<HTMLAnchorElement>) => void;
 }) {
   const content = useAsync(
     async (signal) => {
@@ -480,7 +489,7 @@ function ShortVideoSlot({
 
               <div className="short-video-rail-stepper">
                 {previousHref ? (
-                  <a className="short-video-rail-step-btn" aria-label={t('上一条')} href={previousHref} onClick={onFollow}>
+                  <a className="short-video-rail-step-btn" aria-label={t('上一条')} href={previousHref} onClick={onStepFollow}>
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                       <path d="m18 15-6-6-6 6" />
                     </svg>
@@ -500,7 +509,7 @@ function ShortVideoSlot({
                 )}
 
                 {nextHref ? (
-                  <a className="short-video-rail-step-btn" aria-label={t('下一条')} href={nextHref} onClick={onFollow}>
+                  <a className="short-video-rail-step-btn" aria-label={t('下一条')} href={nextHref} onClick={onStepFollow}>
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                       <path d="m6 9 6 6 6-6" />
                     </svg>

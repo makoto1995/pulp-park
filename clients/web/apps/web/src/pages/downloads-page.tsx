@@ -98,7 +98,7 @@ function DownloadLineOptions({ task, close, saved }: { task: DownloadTask; close
 
 const sizeFormatter = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
 
-export function DownloadsPage({ navigate, active }: { navigate: (url: string) => void; active:boolean }) {
+export function DownloadsPage({ navigate, active }: { navigate: (url: string, replace?: boolean) => void; active:boolean }) {
   const prefs = usePreferences();
   const grid = prefs.settings.downloadDisplay === 'grid';
   const version = useServerVersion(['download.statusChanged', 'plugin.installed', 'account.updated', 'backup.restored', 'sync.required']);
@@ -177,7 +177,7 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string) =>
     const next = new URLSearchParams(window.location.search);
     if (value) next.set(name, value);
     else next.delete(name);
-    navigate('/downloads' + (next.size ? '?' + next : ''));
+    navigate('/downloads' + (next.size ? '?' + next : ''), true);
   };
 
   const visible = items.filter(
@@ -335,9 +335,9 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string) =>
         ariaLabel={t('书架视图')}
         value="downloads"
         onChange={(next) => {
-          if (next === 'favorites') navigate('/library');
-          else if (next === 'history') navigate('/history');
-          else if (next === 'downloads') navigate('/downloads');
+          if (next === 'favorites') navigate('/library', true);
+          else if (next === 'history') navigate('/history', true);
+          else if (next === 'downloads') navigate('/downloads', true);
         }}
         items={[
           { value: 'favorites', label: t('收藏') },
@@ -521,7 +521,7 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string) =>
                 type="button"
                 className="chip"
                 onClick={() => {
-                  navigate('/downloads' + (query ? '?q=' + encodeURIComponent(query) : ''));
+                  navigate('/downloads' + (query ? '?q=' + encodeURIComponent(query) : ''), true);
                   setFilterOpen(false);
                 }}
               >

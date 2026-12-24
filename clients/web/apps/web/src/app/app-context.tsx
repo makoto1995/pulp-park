@@ -94,10 +94,15 @@ export function hrefFor(work: Pick<ApiWork, 'source' | 'workId' | 'category' | '
   return '/work/' + encodeURIComponent(work.source) + '/' + encodeURIComponent(work.workId);
 }
 
-export function navigateClick(event: MouseEvent, navigate: (to: string) => void, href: string) {
+export function navigateClick(
+  event: MouseEvent,
+  navigate: (to: string, replace?: boolean) => void,
+  href: string,
+  replace = false,
+) {
   if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
     event.preventDefault();
-    navigate(href);
+    navigate(href, replace);
   }
 }
 

@@ -41,7 +41,7 @@ export function DiscoverPage({
   category,
   sitesOnly = false,
 }: {
-  navigate: (to: string) => void;
+  navigate: (to: string, replace?: boolean) => void;
   category?: string;
   sitesOnly?: boolean;
 }) {
@@ -97,7 +97,7 @@ export function DiscoverPage({
     const nextDimension = name === 'dimension' ? value : dimension;
     const nextMedia = name === 'media' ? value : media;
     const nextCategory = category && categoryInScope(category, nextDimension, nextMedia) ? category : undefined;
-    navigate((sitesOnly ? '/sites' : nextCategory ? domainHref(nextCategory) : '/discover') + (query.size ? '?' + query : ''));
+    navigate((sitesOnly ? '/sites' : nextCategory ? domainHref(nextCategory) : '/discover') + (query.size ? '?' + query : ''), true);
   };
 
   const [retries, setRetries] = useState(0);
@@ -318,7 +318,7 @@ export function DiscoverPage({
         className={!category ? 'active' : ''}
         aria-current={!category ? 'page' : undefined}
         href={destination(undefined, sitesOnly)}
-        onClick={(event) => navigateClick(event, navigate, destination(undefined, sitesOnly))}
+        onClick={(event) => navigateClick(event, navigate, destination(undefined, sitesOnly), true)}
       >
         {t('全部')}
       </a>
@@ -328,7 +328,7 @@ export function DiscoverPage({
           className={category === value ? 'active' : ''}
           aria-current={category === value ? 'page' : undefined}
           href={destination(value)}
-          onClick={(event) => navigateClick(event, navigate, destination(value))}
+          onClick={(event) => navigateClick(event, navigate, destination(value), true)}
         >
           {t(categoryLabels[value] ?? value)}
         </a>
@@ -494,7 +494,7 @@ export function DiscoverPage({
             className={`segmented-tab ${!sitesOnly ? 'active' : ''}`}
             aria-current={!sitesOnly ? 'page' : undefined}
             href={destination(undefined, false)}
-            onClick={(event) => navigateClick(event, navigate, destination(undefined, false))}
+            onClick={(event) => navigateClick(event, navigate, destination(undefined, false), true)}
           >
             {t('推荐')}
           </a>
@@ -502,7 +502,7 @@ export function DiscoverPage({
             className={`segmented-tab ${sitesOnly ? 'active' : ''}`}
             aria-current={sitesOnly ? 'page' : undefined}
             href={destination(undefined, true)}
-            onClick={(event) => navigateClick(event, navigate, destination(undefined, true))}
+            onClick={(event) => navigateClick(event, navigate, destination(undefined, true), true)}
           >
             <span>{t('站点目录')}</span>
             {selectedSources.length ? <span className="segmented-badge">{selectedSources.length}</span> : null}
@@ -550,7 +550,7 @@ export function DiscoverPage({
             className="chip ghost-button"
             onClick={() => {
               void prefs.save({ homeDimension: 'all', homeMedia: 'all' });
-              navigate(sitesOnly ? '/sites' : category ? domainHref(category) : '/discover');
+              navigate(sitesOnly ? '/sites' : category ? domainHref(category) : '/discover', true);
             }}
           >
             {t('清除筛选')}

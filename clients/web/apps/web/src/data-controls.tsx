@@ -802,7 +802,7 @@ export function SubscriptionUpdates({
   onSettingsUpdated,
   onOpenBlockRules,
 }: {
-  navigate: (url: string) => void;
+  navigate: (url: string, replace?: boolean) => void;
   sources?: Source[];
   unreadTotal?: number;
   settings?: Record<string, unknown>;
@@ -849,7 +849,7 @@ export function SubscriptionUpdates({
     const params = new URLSearchParams({ view: 'updates' });
     if (next) params.set('cursor', next);
     if (unread) params.set('unread', '1');
-    navigate('/subscriptions?' + params);
+    navigate('/subscriptions?' + params, true);
   };
 
   const run = async (action: () => Promise<unknown>) => {

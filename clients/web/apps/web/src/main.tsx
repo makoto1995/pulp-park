@@ -783,7 +783,7 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
       // 弹层已经占了一次历史记录。进入目标后，后退应直接抵达打开弹层的页面。
       window.history.replaceState({ hpFrom: currentRoute() }, '', to);
     } else if (replace) {
-      window.history.replaceState({}, '', to);
+      window.history.replaceState(window.history.state ?? {}, '', to);
     } else {
       recordInternalPush();
       window.history.pushState({ hpFrom: currentRoute() }, '', to);
@@ -864,11 +864,11 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
                 <nav>
                   <section className="navigation-group">
                     {primaryNavRoutes.slice(0, 3).map((route) => (
-                      <NavLink key={route.path} route={route} active={active === route.path} navigate={navigate} />
+                      <NavLink key={route.path} route={route} active={active === route.path} navigate={navigate} replace={rootNavigation} />
                     ))}
                   </section>
                   <section className="navigation-group navigation-group-secondary">
-                    <NavLink route={primaryNavRoutes[3]!} active={active === '/settings'} navigate={navigate} />
+                    <NavLink route={primaryNavRoutes[3]!} active={active === '/settings'} navigate={navigate} replace={rootNavigation} />
                   </section>
                 </nav>
                 <div className="sidebar-footer desktop-preferences">
@@ -1138,7 +1138,17 @@ function GlobalStatus({ syncError, navigate }: { syncError: string; navigate: (t
   );
 }
 
-function NavLink({ route, active, navigate }: { route: Route; active: boolean; navigate: (to: string) => void }) {
+function NavLink({
+  route,
+  active,
+  navigate,
+  replace = false,
+}: {
+  route: Route;
+  active: boolean;
+  navigate: (to: string, replace?: boolean) => void;
+  replace?: boolean;
+}) {
   const href = route.href ?? route.path;
   return (
     <a
@@ -1146,7 +1156,7 @@ function NavLink({ route, active, navigate }: { route: Route; active: boolean; n
       className={'nav-link ' + (active ? 'active' : '')}
       title={t(route.label)}
       aria-current={active ? 'page' : undefined}
-      onClick={(event) => navigateClick(event, navigate, href)}
+      onClick={(event) => navigateClick(event, navigate, href, replace)}
     >
       <span aria-hidden="true" className="nav-icon">
         <NavigationIcon name={route.path} />
@@ -1167,7 +1177,7 @@ function MobileNav({
   routes: items,
 }: {
   active: string;
-  navigate: (to: string) => void;
+  navigate: (to: string, replace?: boolean) => void;
   routes: Route[];
 }) {
   return (
@@ -1178,6 +1188,7 @@ function MobileNav({
           route={route}
           active={active === route.path}
           navigate={navigate}
+          replace
         />
       ))}
     </nav>

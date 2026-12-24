@@ -266,7 +266,7 @@ function SourceInlineCategoryBar({
   from: string;
   to: string;
   hasSavedPreset: boolean;
-  navigate: (to: string) => void;
+  navigate: (to: string, replace?: boolean) => void;
   onVerified: () => void;
 }) {
   const currentFilters: Record<string, unknown> = (() => {
@@ -385,7 +385,7 @@ function SourceInlineCategoryBar({
     else if (hasSavedPreset) qs.set('filters', '{}');
     if (from) qs.set('from', from);
     if (to) qs.set('to', to);
-    navigate('/source/' + encodeURIComponent(source) + '?' + qs.toString());
+    navigate('/source/' + encodeURIComponent(source) + '?' + qs.toString(), true);
   };
 
   const activeIndex = options.findIndex((opt) => JSON.stringify(opt.value) === selectedSerialized);
@@ -587,7 +587,7 @@ export function SourceSearchForm(props: SourceFormProps) {
 type SourceFormProps = {
   source: string;
   manifest: Record<string, unknown>;
-  navigate: (to: string) => void;
+  navigate: (to: string, replace?: boolean) => void;
   browse?: boolean;
   results?: boolean;
   onApplied?: () => void;
@@ -756,7 +756,7 @@ function SourceFilterFields({
           const destination = new URLSearchParams(params);
           for (const key of ['cursor', 'filters', 'from', 'to']) destination.delete(key);
           applied.forEach((value,key) => destination.set(key,value));
-          navigate('/search?' + destination.toString());
+          navigate('/search?' + destination.toString(), true);
           return;
         }
         navigate(
@@ -770,6 +770,7 @@ function SourceFilterFields({
                 encodeURIComponent(source) +
                 '&view=grid' +
                 filterQuery,
+          browse,
         );
       }}
     >
@@ -1279,7 +1280,7 @@ export function SourcePage({
   renderEmbeddedReader,
 }: {
   source: string;
-  navigate: (to: string) => void;
+  navigate: (to: string, replace?: boolean) => void;
   renderEmbeddedReader: (parts: string[], active: boolean) => ReactNode;
 }) {
   const prefs = usePreferences();
@@ -1497,7 +1498,7 @@ export function SourcePage({
           value={manageMode ? 'manage' : 'browse'}
           onChange={(next) => {
             const base = '/source/' + encodeURIComponent(source);
-            navigate(next === 'manage' ? base + '?tab=manage' : base);
+            navigate(next === 'manage' ? base + '?tab=manage' : base, true);
           }}
           items={[
             { value: 'browse', label: t('站点主页') },
@@ -1590,7 +1591,7 @@ export function SourcePage({
                     className={activeFeed === item.key ? 'active' : ''}
                     aria-current={activeFeed === item.key ? 'page' : undefined}
                     href={href}
-                    onClick={(event) => navigateClick(event, navigate, href)}
+                    onClick={(event) => navigateClick(event, navigate, href, true)}
                   >
                     {pluginText(manifest, item.label)}
                   </a>

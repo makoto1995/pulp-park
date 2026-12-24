@@ -612,7 +612,7 @@ export function SearchPage({
   initialLimit: number;
   initialView: 'grid' | 'list' | 'grouped';
   initialFilters: string;
-  navigate: (to: string) => void;
+  navigate: (to: string, replace?: boolean) => void;
 }) {
   const shared = useSharedState();
   const sourceCatalog = useContext(SourceCatalog);
@@ -954,7 +954,7 @@ export function SearchPage({
         /* ignore */
       }
     }
-    navigate(submitUrl(''));
+    navigate(submitUrl(''), true);
   };
 
   const restore = () => {
@@ -987,7 +987,7 @@ export function SearchPage({
 
   const setViewInUrl = (next: 'grid' | 'list' | 'grouped') => {
     setView(next);
-    navigate(submitUrl(initialQuery, initialScope, initialSource, initialCursor, initialLimit, next));
+    navigate(submitUrl(initialQuery, initialScope, initialSource, initialCursor, initialLimit, next), true);
   };
 
   const scopeHref = (scope: string) => submitUrl(initialQuery, scope);
@@ -1134,7 +1134,7 @@ export function SearchPage({
               className="chip"
               href={submitUrl(initialQuery, initialScope, initialSource, '', initialLimit, view, '')}
               onClick={(event) =>
-                navigateClick(event, navigate, submitUrl(initialQuery, initialScope, initialSource, '', initialLimit, view, ''))
+                navigateClick(event, navigate, submitUrl(initialQuery, initialScope, initialSource, '', initialLimit, view, ''), true)
               }
             >
               {t('清除来源筛选')}
@@ -1143,14 +1143,14 @@ export function SearchPage({
           <a
             href={scopeHref('all')}
             className={'chip ' + (initialScope === 'all' ? 'active' : '')}
-            onClick={(event) => navigateClick(event, navigate, scopeHref('all'))}
+            onClick={(event) => navigateClick(event, navigate, scopeHref('all'), true)}
           >
             {t('全部内容')}
           </a>
           <a
             href={scopeHref('title')}
             className={'chip ' + (initialScope === 'title' ? 'active' : '')}
-            onClick={(event) => navigateClick(event, navigate, scopeHref('title'))}
+            onClick={(event) => navigateClick(event, navigate, scopeHref('title'), true)}
           >
             {t('标题')}
           </a>
@@ -1166,7 +1166,7 @@ export function SearchPage({
               key={scope}
               className={'chip ' + (initialScope === scope ? 'active' : '')}
               href={scopeHref(scope)}
-              onClick={(event) => navigateClick(event, navigate, scopeHref(scope))}
+              onClick={(event) => navigateClick(event, navigate, scopeHref(scope), true)}
             >
               {label}
             </a>
@@ -1261,12 +1261,12 @@ export function SearchPage({
 
       <nav className="action-row" aria-label={t('搜索分页')}>
         {initialCursor ? (
-          <a className="chip" href={firstHref} onClick={(event) => navigateClick(event, navigate, firstHref)}>
+          <a className="chip" href={firstHref} onClick={(event) => navigateClick(event, navigate, firstHref, true)}>
             {t('返回首页')}
           </a>
         ) : null}
         {!loading && !cancelled && !error && nextHref ? (
-          <a className="chip" href={nextHref} onClick={(event) => navigateClick(event, navigate, nextHref)}>
+          <a className="chip" href={nextHref} onClick={(event) => navigateClick(event, navigate, nextHref, true)}>
             {t('下一页')}
           </a>
         ) : null}

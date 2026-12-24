@@ -591,7 +591,7 @@ export function ChannelPage({
   source: string;
   target?: string;
   kind?: string;
-  navigate?: (href: string) => void;
+  navigate?: (href: string, replace?: boolean) => void;
 }) {
   const [target, setTarget] = useState(initialTarget);
   const [draft, setDraft] = useState(initialTarget);
@@ -711,7 +711,7 @@ export function ChannelPage({
   const open = (id: string) => {
     setTarget(id);
     const href = '/channel/' + enc(source) + '?target=' + enc(id);
-    if (navigate) navigate(href);
+    if (navigate) navigate(href, true);
     else window.history.replaceState(null, '', href);
   };
   const save = async () => {

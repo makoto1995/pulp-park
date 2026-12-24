@@ -47,7 +47,7 @@ function jump(event: React.MouseEvent, href: string, navigate: (to: string) => v
   }
 }
 
-export function RankingsPage({ search, navigate }: { search: string; navigate: (to: string) => void }) {
+export function RankingsPage({ search, navigate }: { search: string; navigate: (to: string, replace?: boolean) => void }) {
   const params = new URLSearchParams(search);
   const categoryFilter = params.get('category') ?? '';
   const source = params.get('source') ?? '';
@@ -224,6 +224,7 @@ export function RankingsPage({ search, navigate }: { search: string; navigate: (
               encodeURIComponent(draftBoard) +
               (draftCategory ? '&category=' + encodeURIComponent(draftCategory) : '') +
               (Object.keys(selected).length ? '&options=' + encodeURIComponent(JSON.stringify(selected)) : ''),
+            true,
           );
         }}
       >

@@ -23,7 +23,7 @@ export function LibraryPage({
   view,
   category,
 }: {
-  navigate: (to: string) => void;
+  navigate: (to: string, replace?: boolean) => void;
   view: 'favorites' | 'history' | 'continue' | 'recent';
   category: string;
 }) {
@@ -377,9 +377,9 @@ export function LibraryPage({
         ariaLabel={t('书架视图')}
         value={historyMode ? 'history' : 'favorites'}
         onChange={(next) => {
-          if (next === 'favorites') navigate('/library');
-          else if (next === 'history') navigate('/history');
-          else if (next === 'downloads') navigate('/downloads');
+          if (next === 'favorites') navigate('/library', true);
+          else if (next === 'history') navigate('/history', true);
+          else if (next === 'downloads') navigate('/downloads', true);
         }}
         items={[
           { value: 'favorites', label: t('收藏') },
@@ -429,14 +429,14 @@ export function LibraryPage({
           aria-label={t(historyMode ? '搜索' : '查找收藏')}
           placeholder={t(historyMode ? '搜索' : '查找收藏')}
           value={filter}
-          onChange={(event) => navigate(url({ q: event.target.value, page: '' }))}
+          onChange={(event) => navigate(url({ q: event.target.value, page: '' }), true)}
         />
         {historyMode ? (
           <button
             type="button"
             className={`chip ${view === 'continue' ? 'active' : ''}`}
             aria-pressed={view === 'continue'}
-            onClick={() => navigate(url({ mode: view === 'continue' ? '' : 'continue', page: '' }))}
+            onClick={() => navigate(url({ mode: view === 'continue' ? '' : 'continue', page: '' }), true)}
           >
             {t('继续阅读')}
           </button>
@@ -484,6 +484,7 @@ export function LibraryPage({
                         source: '',
                         page: '',
                       }),
+                      true,
                     )
                   }
                 >
@@ -507,7 +508,7 @@ export function LibraryPage({
             {historyMode && (
               <label>
                 {t('筛选站点')}
-                <select value={historySource} onChange={(event) => navigate(url({ source: event.target.value, page: '' }))}>
+                <select value={historySource} onChange={(event) => navigate(url({ source: event.target.value, page: '' }), true)}>
                   <option value="">{t('全部站点')}</option>
                   {[...new Set([historySource, ...(data?.history ?? []).map((entry) => entry.source)].filter(Boolean))]
                     .sort()
@@ -526,8 +527,8 @@ export function LibraryPage({
                 value={sort}
                 onChange={(event) => {
                   const value = event.target.value;
-                  if (historyMode) navigate(url({ sort: value, page: '' }));
-                  else void prefs.save({ librarySort: value }).then(() => navigate(url({ sort: value, page: '' })));
+                  if (historyMode) navigate(url({ sort: value, page: '' }), true);
+                  else void prefs.save({ librarySort: value }).then(() => navigate(url({ sort: value, page: '' }), true));
                 }}
               >
                 {!historyMode && <option value="added">{t('收藏时间')}</option>}
@@ -545,7 +546,7 @@ export function LibraryPage({
                   const value = event.target.value;
                   void prefs
                     .save({ [historyMode ? 'historyDisplay' : 'libraryDisplay']: value })
-                    .then(() => navigate(url({ display: value })));
+                    .then(() => navigate(url({ display: value }), true));
                 }}
               >
                 <option value="grid">{t('网格')}</option>
@@ -603,7 +604,7 @@ export function LibraryPage({
           <button
             type="button"
             className={`chip ${!category ? 'active' : ''}`}
-            onClick={() => navigate(url({ category: '', page: '' }))}
+            onClick={() => navigate(url({ category: '', page: '' }), true)}
           >
             {t('全部收藏')}
           </button>
@@ -612,7 +613,7 @@ export function LibraryPage({
               key={id}
               type="button"
               className={`chip ${category === id ? 'active' : ''}`}
-              onClick={() => navigate(url({ category: id, page: '' }))}
+              onClick={() => navigate(url({ category: id, page: '' }), true)}
             >
               {categoryNames[id] ?? id}
             </button>
@@ -741,12 +742,12 @@ export function LibraryPage({
             {t(' 页')}
           </span>
           {page > 1 ? (
-            <a className="chip" href={url({ page: String(page - 1) })} onClick={(event) => navigateClick(event, navigate, url({ page: String(page - 1) }))}>
+            <a className="chip" href={url({ page: String(page - 1) })} onClick={(event) => navigateClick(event, navigate, url({ page: String(page - 1) }), true)}>
               {t('上一页')}
             </a>
           ) : null}
           {page * pageSize < total ? (
-            <a className="chip" href={url({ page: String(page + 1) })} onClick={(event) => navigateClick(event, navigate, url({ page: String(page + 1) }))}>
+            <a className="chip" href={url({ page: String(page + 1) })} onClick={(event) => navigateClick(event, navigate, url({ page: String(page + 1) }), true)}>
               {t('下一页')}
             </a>
           ) : null}

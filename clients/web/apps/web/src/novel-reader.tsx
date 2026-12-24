@@ -30,7 +30,7 @@ interface NovelReaderProps {
   };
   initialOffset: number;
   onOffsetChange: (offset: number) => void;
-  navigate?: (to: string) => void;
+  navigate?: (to: string, replace?: boolean) => void;
   workHref?: string;
 }
 interface Note {
@@ -355,7 +355,7 @@ export function NovelReader({ reader, initialOffset, onOffsetChange, navigate, w
       window.setTimeout(() => {
         chapterSwitching.current = false;
       }, 1200);
-      if (navigate) navigate(targetHref);
+      if (navigate) navigate(targetHref, true);
       else window.location.assign(targetHref);
       return true;
     },
@@ -880,7 +880,7 @@ export function NovelReader({ reader, initialOffset, onOffsetChange, navigate, w
         href={href}
         title={titleText}
         onClick={(event) => {
-          if (navigate) navigateClick(event, navigate, href);
+          if (navigate) navigateClick(event, navigate, href, true);
         }}
       >
         {label}
@@ -1153,7 +1153,7 @@ export function NovelReader({ reader, initialOffset, onOffsetChange, navigate, w
                     aria-current={item.chapterId === reader.chapterId ? 'page' : undefined}
                     onClick={(event) => {
                       directoryDialog.current?.close();
-                      if (navigate) navigateClick(event, navigate, targetHref);
+                      if (navigate) navigateClick(event, navigate, targetHref, true);
                     }}
                   >
                     {item.title}

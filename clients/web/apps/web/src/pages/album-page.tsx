@@ -18,7 +18,7 @@ export function AlbumPage({
 }: {
   source: string;
   search: string;
-  navigate: (to: string) => void;
+  navigate: (to: string, replace?: boolean) => void;
 }) {
   const [lightbox, setLightbox] = useState<{ items: LightboxMediaItem[]; index: number; title: string }>();
   const prefs = usePreferences();
@@ -153,7 +153,7 @@ export function AlbumPage({
                     '?scope=' +
                     encodeURIComponent(JSON.stringify({ feed: feed.key, options: {} }));
                   return (
-                    <a className="chip" key={feed.key} href={href} onClick={(event) => navigateClick(event, navigate, href)}>
+                    <a className="chip" key={feed.key} href={href} onClick={(event) => navigateClick(event, navigate, href, true)}>
                       {feed.label}
                       {t('相册')}
                     </a>
@@ -169,6 +169,7 @@ export function AlbumPage({
                         encodeURIComponent(source) +
                         '?scope=' +
                         encodeURIComponent(JSON.stringify({ target: target.trim() })),
+                      true,
                     );
                   }}
                 >
