@@ -15,7 +15,7 @@
   if(!r.ok)throw Park.error('BLOCKED','访问受限，请在原站检查权限');
   return r.json().body;
  }
- async function postInfo(source,id){const p=(await api(source,BASE+'/post.info',{postId:id}))?.post;if(!p||String(p.id)!==String(id))throw Park.error('PARSE','站点接口已变化，请稍后重试');return p;}
+ async function postInfo(source,id){const b=await api(source,BASE+'/post.info',{postId:id});const p=b?.post||(b?.id?b:null);if(!p||String(p.id)!==String(id))throw Park.error('PARSE','站点接口已变化，请稍后重试');return p;}
  Park.register({
   previewContent: true,
  i18n:{
@@ -27,7 +27,7 @@
   "ru":{"创作者目录订阅，支持公开预览与登录后查看已支持内容":"Подписки на авторов: публичные превью и материалы для спонсоров после входа","支持公开目录与封面预览；登录 pixivFANBOX 后可读取已支持创作者的正文与原图。":"Доступны публичные каталоги и обложки; войдите, чтобы читать посты и оригиналы поддерживаемых авторов.","pixivFANBOX 账号":"Аккаунт pixivFANBOX","登录后可查看已支持与关注创作者的正文与原图；Cookie 仅保存在本机。":"Войдите для просмотра постов и оригинальных изображений поддерживаемых авторов. Cookie хранятся только на устройстве.","粘贴 pixivFANBOX 的 FANBOXSESSID 值":"Вставьте значение FANBOXSESSID pixivFANBOX","请登录 pixivFANBOX；Cookie 可能已过期，请重新登录":"Войдите в pixivFANBOX. Возможно, срок действия Cookie истёк","pixivFANBOX Cookie 格式无效":"Некорректный формат Cookie pixivFANBOX","pixivFANBOX 请求失败，请检查网络后重试":"Запрос pixivFANBOX не удался. Проверьте сеть и повторите"},
   "ar":{"创作者目录订阅，支持公开预览与登录后查看已支持内容":"اشتراكات المبدعين مع معاينات عامة ومحتوى الداعمين بعد تسجيل الدخول","支持公开目录与封面预览；登录 pixivFANBOX 后可读取已支持创作者的正文与原图。":"يدعم القوائم والمعاينات العامة؛ سجّل الدخول لقراءة منشورات وصور المبدعين الذين تدعمهم.","pixivFANBOX 账号":"حساب pixivFANBOX","登录后可查看已支持与关注创作者的正文与原图；Cookie 仅保存在本机。":"سجّل الدخول لعرض منشورات وصور المبدعين الذين تدعمهم أو تتابعهم. تُحفظ ملفات Cookie على الجهاز فقط.","粘贴 pixivFANBOX 的 FANBOXSESSID 值":"الصق قيمة FANBOXSESSID من pixivFANBOX","请登录 pixivFANBOX；Cookie 可能已过期，请重新登录":"سجّل الدخول إلى pixivFANBOX. قد تكون صلاحية Cookie قد انتهت","pixivFANBOX Cookie 格式无效":"تنسيق Cookie الخاص بـ pixivFANBOX غير صالح","pixivFANBOX 请求失败，请检查网络后重试":"فشل طلب pixivFANBOX. تحقّق من الشبكة وحاول مجدداً"}
  },
- key:'fanbox',name:'pixivFANBOX',version:'0.0.11',minAppVersion:'0.13.6',type:'comic',category:'other',homepage:HOME,domains:['fanbox.cc','pixiv.pximg.net'],imageHeaders:{Referer:HOME+'/'},network:{vpnHint:true},description:'创作者目录订阅，支持公开预览与登录后查看已支持内容',idExample:'rosuuri',
+ key:'fanbox',name:'pixivFANBOX',version:'0.0.12',minAppVersion:'0.13.6',type:'comic',category:'other',homepage:HOME,domains:['fanbox.cc','pixiv.pximg.net'],imageHeaders:{Referer:HOME+'/'},network:{vpnHint:true},description:'创作者目录订阅，支持公开预览与登录后查看已支持内容',idExample:'rosuuri',
  account:{
   type:'cookies',title:'pixivFANBOX 账号',required:false,
   hint:'登录后可查看已支持与关注创作者的正文与原图；Cookie 仅保存在本机。',
@@ -122,22 +122,28 @@
     api(this,BASE+'/creator.listFollowing',undefined,true),
    ]);
    if(supRes.status==='rejected'&&folRes.status==='rejected')throw supRes.reason;
-   const seen=new Set(),targets=[];
+   const byId=new Map(),targets=[];
    const push=(raw)=>{
-    const list=Array.isArray(raw)?raw:(Array.isArray(raw?.items)?raw.items:(Array.isArray(raw?.creators)?raw.creators:[]));
+    const list=Array.isArray(raw)?raw:(Array.isArray(raw?.plans)?raw.plans:(Array.isArray(raw?.supportingPlans)?raw.supportingPlans:(Array.isArray(raw?.creators)?raw.creators:(Array.isArray(raw?.items)?raw.items:[]))));
     for(const row of list){
-     const cid=String(row?.creatorId||'').trim();
-     if(!cid||seen.has(cid))continue;
-     seen.add(cid);
-     const name=String(row?.user?.name||row?.creator?.name||'').trim();
-     targets.push({id:cid,label:name?name+' (@'+cid+')':cid,kind:'creator'});
+     const cid=String(row?.creatorId||row?.plan?.creatorId||row?.creator?.creatorId||'').trim();
+     if(!cid)continue;
+     const name=String(row?.user?.name||row?.creator?.name||row?.creator?.user?.name||row?.plan?.user?.name||'').trim();
+     const existing=byId.get(cid);
+     if(existing){
+      if(name&&existing.label===cid)existing.label=name+' (@'+cid+')';
+      continue;
+     }
+     const entry={id:cid,label:name?name+' (@'+cid+')':cid,kind:'creator'};
+     byId.set(cid,entry);
+     targets.push(entry);
     }
    };
    if(supRes.status==='fulfilled')push(supRes.value);
    if(folRes.status==='fulfilled')push(folRes.value);
    return {targets,hasNext:false,queryApplied:false};
   },
-  async posts(input,options){const t=normalize(input);const d=await api(this,BASE+'/post.paginateCreator',{creatorId:t.id});const urls=d.pageUrls||[];const index=Number(options?.cursor||0);if(!Number.isInteger(index)||index<0||index>100000)throw Park.error('CONFIG','分页参数无效');if(index>=urls.length)return {items:[],hasNext:false};const u=new URL(urls[index]);if(u.origin!==BASE||u.pathname!=='/post.listCreator'||u.searchParams.get('creatorId')!==t.id)throw Park.error('PARSE','站点接口已变化，请稍后重试');const page=await api(this,u.href);return {items:(page.posts||[]).map(p=>({id:p.id,title:p.title||'',text:p.excerpt||'',date:p.publishedDatetime||'',url:`https://${t.id}.fanbox.cc/posts/${p.id}`,locked:p.isRestricted===true,media:p.cover?.url?[{type:'image',url:p.cover.url,preview:p.cover.url,previewOnly:true}]:[]})),cursor:String(index+1),hasNext:index+1<urls.length};},
+  async posts(input,options){const t=normalize(input);const d=await api(this,BASE+'/post.paginateCreator',{creatorId:t.id});const urls=Array.isArray(d)?d:(Array.isArray(d?.pageUrls)?d.pageUrls:[]);const index=Number(options?.cursor||0);if(!Number.isInteger(index)||index<0||index>100000)throw Park.error('CONFIG','分页参数无效');if(index>=urls.length)return {items:[],hasNext:false};const u=new URL(urls[index]);if(u.origin!==BASE||u.pathname!=='/post.listCreator'||u.searchParams.get('creatorId')!==t.id)throw Park.error('PARSE','站点接口已变化，请稍后重试');const page=await api(this,u.href);const rows=Array.isArray(page)?page:(Array.isArray(page?.posts)?page.posts:[]);return {items:rows.map(p=>({id:p.id,title:p.title||'',text:p.excerpt||'',date:p.publishedDatetime||'',url:`https://${t.id}.fanbox.cc/posts/${p.id}`,locked:p.isRestricted===true,media:p.cover?.url?[{type:'image',url:p.cover.url,preview:p.cover.url,previewOnly:true}]:[]})),cursor:String(index+1),hasNext:index+1<urls.length};},
   async media(scope,options={}){
    const target=normalize(scope.target),result=await this.subscription.posts.call(this,target.id,options);
    const items=await Park.utils.mapLimit(result.items,3,async summary=>{
