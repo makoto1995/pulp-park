@@ -1,11 +1,14 @@
 name: Publish official sources
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
     paths:
       - 'assets/sources/**'
       - 'assets/runtime/park_runtime.js'
+      - 'assets/public-contract.json'
+      - 'tools/publish_common.mjs'
       - 'tools/publish_sources.mjs'
       - '.github/workflows/publish-sources.yml'
 
@@ -20,7 +23,7 @@ jobs:
     strategy:
       matrix:
         channel: [sources, reverse-search, metadata]
-    if: github.repository_id == '1413906275' && github.ref == 'refs/heads/main' && github.event.repository.default_branch == 'main'
+    if: github.repository_id == '1501675106' && github.ref == 'refs/heads/main' && github.event.repository.default_branch == 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

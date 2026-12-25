@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 
 const { officialRepositories } = JSON.parse(await readFile(new URL('../assets/public-contract.json', import.meta.url), 'utf8'));
-// 旧版客户端只识别改名前的索引条目前缀。新客户端在校验后使用当前仓库下载。
-const rawBase = officialRepositories.legacyBase;
+// 官方索引条目指向本仓库固定源码提交，客户端同时兼容旧前缀识别。
+const rawBase = officialRepositories.base;
 const matches = (pattern, value) => typeof value === 'string' && pattern.exec(value)?.[0] === value;
 export const isSourceKey = value => matches(/^[A-Za-z0-9_-]+$/, value) && value.length <= 100 && value !== '_app';
 export const isSha256 = value => matches(/^[a-fA-F0-9]{64}$/, value);

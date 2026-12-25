@@ -1,15 +1,9 @@
 ## 中文
 
 ### 修复
-- 修复移动端与安卓端全屏图片灯箱遇到长标题时横向溢出并导致画面与进度圆点整体向左偏移裁切的问题，同时优化窄屏顶栏间距。
-
-### 插件更新
-- pixivFANBOX 0.0.13：补全已赞助与公开帖子的频道流和单帖详情正文、全套原图及附件信息展示，兼容图片、文章、文件与视频等多种帖子类型。
+- 将官方插件与标签词包的内置更新源及自动发布渠道切换至当前仓库，修复应用内检查插件更新无法拉取本仓库最新插件版本的问题，同时保留对旧安装记录的兼容识别。
 
 ## English
 
 ### Fixes
-- Fixed mobile and Android fullscreen media lightbox horizontal overflow on long titles that pushed the image and progress dots off to the left edge, and tightened narrow-screen top bar spacing.
-
-### Plugin updates
-- pixivFANBOX 0.0.13: Loaded full post text, original images, and attachment details for unlocked and supporter posts in both channel feeds and single-post detail views across image, article, file, and video post types.
+- Switched built-in official plugin and tag-pack update channels and automated publishing workflows to this repository so in-app plugin updates fetch the latest releases here while staying compatible with existing installs.
