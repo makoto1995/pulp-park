@@ -500,10 +500,21 @@ class MainActivity : TauriActivity() {
     @JavascriptInterface
     fun openExternalUrl(url: String): Boolean {
       val trimmed = url.trim()
-      if (!trimmed.startsWith("https://")) return false
+      if (!(trimmed.startsWith("https://") || trimmed.startsWith("http://"))) return false
       return try {
         val uri = Uri.parse(trimmed)
-        if (uri.scheme != "https" || uri.host.isNullOrBlank()) return false
+        val scheme = uri.scheme?.lowercase()
+        val host = uri.host?.lowercase().orEmpty()
+        if ((scheme != "https" && scheme != "http") ||
+          host.isBlank() ||
+          host == "localhost" ||
+          host == "127.0.0.1" ||
+          host.endsWith(".localhost") ||
+          host.endsWith(".local") ||
+          !uri.userInfo.isNullOrEmpty()
+        ) {
+          return false
+        }
         runOnUiThread {
           try {
             val intent = Intent(Intent.ACTION_VIEW, uri).apply {

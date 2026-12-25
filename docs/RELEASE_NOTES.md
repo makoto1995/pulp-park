@@ -1,17 +1,25 @@
 ## 中文
 
+### 新增
+- 帖子正文自动识别 `http(s)://` 链接并渲染为可点击外链，在安卓、Windows、Linux 与 Web 端点击均可直接拉起系统浏览器打开。
+
 ### 修复
-- 支持浏览器网络层在同站声明子域之间发起带凭证的 CORS 请求（例如 `www.fanbox.cc` → `api.fanbox.cc`），同时严格保留公网 HTTPS、声明域白名单与同站隔离边界，解决原生 TLS 指纹被 Cloudflare 拦截返回 403 时无法回退浏览器会话的问题。
-- 同步修复安卓 WebView 与桌面端无头浏览器在跨子域请求时的空文档来源、Cookie 凭证模式及 CORS 预检处理。
+- 安卓端浏览器网络层改用本地拦截的真实 HTTPS 空文档路径（`/.park-read`）替代 `loadDataWithBaseURL`，确保同站 CORS 与带 Cookie 的同源资源请求正确携带 `Origin`、`SiteForCookies` 与站点会话。
+- 为浏览器图片桥接显式禁用主文档导航，避免拉取图片域名时误请求站点首页。
+- 覆盖升级安装包时，同步升级此前经应用内热更新过的旧版官方插件到安装包内置的更高版本；并修正含摘要文本但仅有预览图的帖子缓存判定，确保进入详情页时重新拉取完整正文与原图。
 
 ### 插件更新
-- pixivFANBOX 0.0.16：保留同域 Cookie Jar 与防护 Cookie，原生接口遇到 403/429 或 Cloudflare 拦截时自动切换至同站浏览器会话请求并沿用该模式，遇持续拦截时引导站点验证而非误报无权限。
+- pixivFANBOX 0.0.17：为 `downloads.fanbox.cc` 启用带凭证的同源浏览器图片通道以加载已赞助纯图片帖原图，并在解析正文超链接时优先使用真实目标地址替换防爬展示文本。
 
 ## English
 
+### Added
+- Automatically linkifies `http(s)://` URLs inside post text so clicking any link opens cleanly in the system browser across Android, Windows, Linux, and Web.
+
 ### Fixes
-- Added same-site declared-subdomain support for browser-mode CORS requests (e.g. `www.fanbox.cc` → `api.fanbox.cc`) while strictly preserving public HTTPS, declared-domain allowlists, and same-site isolation, allowing authenticated API calls blocked by Cloudflare TLS checks to fall back seamlessly to the browser session.
-- Updated Android WebView and desktop CDP fetch execution to use the declared origin document, include same-site credentials, sanitize forbidden fetch headers, and pass through CORS preflight responses cleanly.
+- Switched Android browser blank-document setup from `loadDataWithBaseURL` to a locally intercepted HTTPS virtual path (`/.park-read`) so same-site CORS and credentialed same-origin fetches preserve first-party `Origin`, `SiteForCookies`, and site cookies.
+- Explicitly disabled document navigation in the browser image bridge so image-host fetches do not attempt to load an HTML homepage.
+- Upgraded older in-app hot-updated official plugins automatically when a newer bundled version ships in an app update, and fixed partial-cache detection for unlocked posts that only have preview-only media.
 
 ### Plugin updates
-- pixivFANBOX 0.0.16: Preserves the site cookie jar and protection cookies, automatically switches to same-site browser requests on 403/429 or Cloudflare interception, and prompts for site verification instead of reporting a misleading permission error.
+- pixivFANBOX 0.0.17: Added credentialed same-origin browser image fetching for `downloads.fanbox.cc` to load supporter-only image posts, and replaced decoy link display text with real target URLs from `block.links`.

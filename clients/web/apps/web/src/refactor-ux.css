@@ -4541,6 +4541,21 @@
     overflow-wrap: anywhere;
   }
 
+  .editorial-post-link {
+    color: var(--control-accent, var(--browse-text));
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    text-decoration-thickness: 1px;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .editorial-post-link:hover {
+      opacity: 0.78;
+    }
+  }
+
   .editorial-post-text.is-clamped {
     display: -webkit-box;
     -webkit-line-clamp: 6;

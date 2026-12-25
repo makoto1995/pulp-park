@@ -1,5 +1,5 @@
 import { uuid } from './uuid.js';
-import { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { confirmAction, showToast } from '@hentai-park/design-system';
 import { api, ApiError, request, type MediaTokenRequest, type Subscription } from './api.js';
 import { AppNavigate, SourceNames, navigateClick } from './app/app-context.js';
@@ -12,6 +12,7 @@ import {
   downloadAndroidFile,
   isAndroidTauri,
   isTauriTavernInstalled,
+  openExternalUrl,
   sendAndroidFileToTauriTavern,
   sendAndroidUrlToTauriTavern,
   shareAndroidTextFile,
@@ -24,6 +25,76 @@ import { useOpenedSubscription } from './subscription-navigation.js';
 type Row = Record<string, unknown>;
 const enc = encodeURIComponent;
 const errorText = (e: unknown) => (e instanceof Error ? e.message : t('请求未能完成。'));
+
+const POST_URL_RE = /https?:\/\/[^\s<>"'`\u3000\u3002\uff0c\u3001\uff1b\uff1a\uff01\uff1f\uff09\u3011\u300b\u300d\u300f\u201d\u2019]+/gi;
+
+function trimMatchedUrl(raw: string): { url: string; trailing: string } {
+  let end = raw.length;
+  while (end > 0) {
+    const ch = raw[end - 1]!;
+    if (/[.,;:!?]/.test(ch)) {
+      end--;
+      continue;
+    }
+    if (ch === ')' || ch === ']') {
+      const open = ch === ')' ? '(' : '[';
+      const slice = raw.slice(0, end);
+      const opens = slice.split(open).length - 1;
+      const closes = slice.split(ch).length - 1;
+      if (closes > opens) {
+        end--;
+        continue;
+      }
+    }
+    break;
+  }
+  return { url: raw.slice(0, end), trailing: raw.slice(end) };
+}
+
+function renderLinkedText(text: string): ReactNode {
+  POST_URL_RE.lastIndex = 0;
+  const parts: ReactNode[] = [];
+  let cursor = 0;
+  let match: RegExpExecArray | null;
+  let idx = 0;
+  while ((match = POST_URL_RE.exec(text)) !== null) {
+    const start = match.index;
+    if (start > cursor) parts.push(text.slice(cursor, start));
+    const { url, trailing } = trimMatchedUrl(match[0]);
+    let validHref = '';
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') validHref = parsed.href;
+    } catch {
+      validHref = '';
+    }
+    if (validHref) {
+      const href = validHref;
+      parts.push(
+        <a
+          key={`url-${idx++}`}
+          className="editorial-post-link"
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            void openExternalUrl(href);
+          }}
+        >
+          {url}
+        </a>,
+      );
+      if (trailing) parts.push(trailing);
+    } else {
+      parts.push(match[0]);
+    }
+    cursor = start + match[0].length;
+  }
+  if (cursor < text.length) parts.push(text.slice(cursor));
+  return parts.length > 0 ? parts : text;
+}
 
 function usePage<T>(path: string) {
   const [data, setData] = useState<T>();
@@ -415,7 +486,9 @@ function PostCard({
 
       {postText ? (
         <div className="editorial-post-text-wrap">
-          <p className={`editorial-post-text${isLongText && !expandedText ? ' is-clamped' : ''}`}>{postText}</p>
+          <p className={`editorial-post-text${isLongText && !expandedText ? ' is-clamped' : ''}`}>
+            {renderLinkedText(postText)}
+          </p>
           {isLongText ? (
             <button
               type="button"

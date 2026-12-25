@@ -378,6 +378,7 @@ impl BrowserMediaBridge {
             "headers": safe_headers,
             "credentials": credentials,
             "redirect": redirect,
+            "allowDocument": false,
             "cookies": cookies,
             "maxBytes": limit,
             "timeoutMs": 35_000,

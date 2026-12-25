@@ -43,6 +43,7 @@ import java.util.concurrent.atomic.AtomicLong
 
 private const val BRIDGE_TOKEN_HEADER = "X-Park-Bridge-Token"
 private const val BRIDGE_HANDSHAKE_FILENAME = "android-browser-bridge.json"
+private const val BLANK_DOCUMENT_PATH = "/.park-read"
 
 internal fun sanitizeAndroidBrowserUserAgent(raw: String): String {
   return raw
@@ -198,7 +199,7 @@ internal class AndroidSourceBrowser(
     val documentStatuses: ConcurrentHashMap<String, Int> = ConcurrentHashMap(),
     var documentConsumed: Boolean = false,
     var documentDomains: JSONArray? = null,
-    var blankDocument: Boolean = false,
+    @Volatile var blankDocument: Boolean = false,
     var inFlight: Int = 0,
     var lastUsedAt: Long = SystemClock.elapsedRealtime(),
     val waiting: MutableList<PageTask> = mutableListOf(),
@@ -721,13 +722,24 @@ internal class AndroidSourceBrowser(
     task: PageTask,
     blankDocument: Boolean = false,
   ) {
+    val resolvedTarget = if (blankDocument) {
+      val uri = runCatching { Uri.parse(targetUrl) }.getOrNull()
+      val host = uri?.host
+      if (uri != null && uri.scheme.equals("https", true) && !host.isNullOrBlank()) {
+        "https://$host$BLANK_DOCUMENT_PATH"
+      } else {
+        targetUrl
+      }
+    } else {
+      targetUrl
+    }
     val switching = entry.origin != null
     entry.mediaReadyGeneration = -1
-    entry.origin = targetUrl
-    entry.documentRequest = targetUrl
-    entry.navigationUrl = targetUrl
+    entry.origin = resolvedTarget
+    entry.documentRequest = resolvedTarget
+    entry.navigationUrl = resolvedTarget
     entry.documentStatus = 200
-    entry.documentStatuses.remove(documentKey(targetUrl))
+    entry.documentStatuses.remove(documentKey(resolvedTarget))
     entry.documentConsumed = false
     entry.blankDocument = blankDocument
     entry.refreshing = false
@@ -735,12 +747,10 @@ internal class AndroidSourceBrowser(
     entry.loading = true
     entry.waiting += task
     if (switching) entry.view.stopLoading()
-    if (blankDocument) {
-      // Pass targetUrl as historyUrl too so Android WebView reports the origin URL instead of about:blank.
-      entry.view.loadDataWithBaseURL(targetUrl, "<html><body></body></html>", "text/html", "UTF-8", targetUrl)
-    } else {
-      entry.view.loadUrl(targetUrl)
-    }
+    // Use a real HTTPS virtual document (/.park-read intercepted locally in shouldInterceptRequest)
+    // instead of loadDataWithBaseURL so Chromium assigns a true first-party Origin & SiteForCookies
+    // for same-site CORS and credentialed same-origin fetches.
+    entry.view.loadUrl(resolvedTarget)
   }
 
   private fun drainWaiting(entry: Entry, failCode: String? = null) {
@@ -866,7 +876,23 @@ internal class AndroidSourceBrowser(
         request: WebResourceRequest,
       ): WebResourceResponse? {
         if (request.isForMainFrame) {
-          entry.documentStatuses.remove(documentKey(request.url.toString()))
+          val reqUri = request.url
+          entry.documentStatuses.remove(documentKey(reqUri.toString()))
+          if (entry.blankDocument &&
+            reqUri.scheme.equals("https", true) &&
+            reqUri.path == BLANK_DOCUMENT_PATH &&
+            reqUri.query == null
+          ) {
+            val html = "<!doctype html><html><head><meta charset=\"utf-8\"><title></title></head><body></body></html>"
+            return WebResourceResponse(
+              "text/html",
+              "UTF-8",
+              200,
+              "OK",
+              mapOf("Cache-Control" to "no-store"),
+              html.toByteArray(Charsets.UTF_8).inputStream(),
+            )
+          }
         }
         return null
       }

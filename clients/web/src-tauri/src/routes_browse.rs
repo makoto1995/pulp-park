@@ -2806,7 +2806,6 @@ fn is_partial_cached_post(cached: &Value) -> bool {
         return true;
     }
     cached["locked"].as_bool() != Some(true)
-        && cached["text"].as_str().unwrap_or("").trim().is_empty()
         && cached["media"].as_array().is_some_and(|arr| {
             !arr.is_empty() && arr.iter().all(|m| m["previewOnly"].as_bool() == Some(true))
         })

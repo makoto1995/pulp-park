@@ -998,21 +998,31 @@ async fn check_app_update(
 }
 
 fn is_allowed_external_url(raw: &str) -> bool {
-    let Ok(parsed) = Url::parse(raw.trim()) else {
-        return false;
-    };
-    if parsed.scheme() != "https" || !parsed.username().is_empty() || parsed.password().is_some() {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 8192 || trimmed.chars().any(char::is_control) {
         return false;
     }
-    let Some(host) = parsed.host_str().map(|h| h.to_ascii_lowercase()) else {
+    let Ok(parsed) = Url::parse(trimmed) else {
         return false;
     };
-    if host == "github.com" {
-        let p = parsed.path();
-        return p.starts_with("/makoto1995/pulp-park")
-            || p.starts_with("/twobirdsfly/Hentai-Park");
+    if !matches!(parsed.scheme(), "https" | "http")
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+    {
+        return false;
     }
-    host == "objects.githubusercontent.com" || host == "release-assets.githubusercontent.com"
+    match parsed.host() {
+        Some(url::Host::Domain(domain)) => {
+            let lower = domain.trim_end_matches('.').to_ascii_lowercase();
+            lower.contains('.')
+                && !lower.eq("localhost")
+                && !lower.ends_with(".localhost")
+                && !lower.ends_with(".local")
+        }
+        Some(url::Host::Ipv4(ip)) => park_net::public_address(ip.into()),
+        Some(url::Host::Ipv6(ip)) => park_net::public_address(ip.into()),
+        None => false,
+    }
 }
 
 async fn open_external_url(

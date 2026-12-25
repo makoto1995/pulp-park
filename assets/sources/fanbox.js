@@ -169,8 +169,40 @@
       if(block.embedId)usedEmbed.add(String(block.embedId));
       addEmbed(p.body.embedMap?.[block.embedId]||block);
      }else if(block.text){
-      textParts.push(String(block.text));
-      if(Array.isArray(block.links))for(const lk of block.links)if(lk?.url)addEmbed({url:lk.url});
+      let line=String(block.text);
+      const links=Array.isArray(block.links)?block.links.filter(lk=>lk&&typeof lk.url==='string'&&lk.url.trim()):[];
+      if(links.length){
+       const ranged=links
+        .filter(lk=>Number.isInteger(lk.offset)&&Number.isInteger(lk.length)&&lk.offset>=0&&lk.length>0&&lk.offset+lk.length<=line.length)
+        .sort((a,b)=>a.offset-b.offset);
+       if(ranged.length){
+        let rebuilt='',pos=0;
+        for(const lk of ranged){
+         if(lk.offset<pos)continue;
+         const target=lk.url.trim();
+         const label=line.slice(lk.offset,lk.offset+lk.length);
+         rebuilt+=line.slice(pos,lk.offset);
+         if(/^https?:\/\//i.test(label.trim())){
+          rebuilt+=target;
+         }else if(label.includes(target)){
+          rebuilt+=label;
+         }else{
+          rebuilt+=label+' ('+target+')';
+         }
+         seenEmbed.add(target);
+         pos=lk.offset+lk.length;
+        }
+        rebuilt+=line.slice(pos);
+        line=rebuilt;
+       }
+       textParts.push(line);
+       for(const lk of links){
+        const target=lk.url.trim();
+        if(target&&!line.includes(target))addEmbed({url:target});
+       }
+      }else{
+       textParts.push(line);
+      }
      }
     }
     if(Array.isArray(p.body.images))for(let i=0;i<p.body.images.length;i++)addImage(p.body.images[i],'i'+i);
@@ -222,7 +254,7 @@
   "ru":{"创作者目录订阅，支持公开预览与登录后查看已支持内容":"Подписки на авторов: публичные превью и материалы для спонсоров после входа","支持公开目录与封面预览；登录 pixivFANBOX 后可读取已支持创作者的正文与原图。":"Доступны публичные каталоги и обложки; войдите, чтобы читать посты и оригиналы поддерживаемых авторов.","pixivFANBOX 账号":"Аккаунт pixivFANBOX","登录后可查看已支持与关注创作者的正文与原图；Cookie 仅保存在本机。":"Войдите для просмотра постов и оригинальных изображений поддерживаемых авторов. Cookie хранятся только на устройстве.","粘贴 pixivFANBOX 的 FANBOXSESSID 值":"Вставьте значение FANBOXSESSID pixivFANBOX","请登录 pixivFANBOX；Cookie 可能已过期，请重新登录":"Войдите в pixivFANBOX. Возможно, срок действия Cookie истёк","pixivFANBOX Cookie 格式无效":"Некорректный формат Cookie pixivFANBOX","pixivFANBOX 请求失败，请检查网络后重试":"Запрос pixivFANBOX не удался. Проверьте сеть и повторите"},
   "ar":{"创作者目录订阅，支持公开预览与登录后查看已支持内容":"اشتراكات المبدعين مع معاينات عامة ومحتوى الداعمين بعد تسجيل الدخول","支持公开目录与封面预览；登录 pixivFANBOX 后可读取已支持创作者的正文与原图。":"يدعم القوائم والمعاينات العامة؛ سجّل الدخول لقراءة منشورات وصور المبدعين الذين تدعمهم.","pixivFANBOX 账号":"حساب pixivFANBOX","登录后可查看已支持与关注创作者的正文与原图；Cookie 仅保存在本机。":"سجّل الدخول لعرض منشورات وصور المبدعين الذين تدعمهم أو تتابعهم. تُحفظ ملفات Cookie على الجهاز فقط.","粘贴 pixivFANBOX 的 FANBOXSESSID 值":"الصق قيمة FANBOXSESSID من pixivFANBOX","请登录 pixivFANBOX；Cookie 可能已过期，请重新登录":"سجّل الدخول إلى pixivFANBOX. قد تكون صلاحية Cookie قد انتهت","pixivFANBOX Cookie 格式无效":"تنسيق Cookie الخاص بـ pixivFANBOX غير صالح","pixivFANBOX 请求失败，请检查网络后重试":"فشل طلب pixivFANBOX. تحقّق من الشبكة وحاول مجدداً"}
  },
- key:'fanbox',name:'pixivFANBOX',version:'0.0.16',minAppVersion:'0.13.6',type:'comic',category:'other',homepage:HOME,domains:['fanbox.cc','pixiv.pximg.net'],imageHeaders:{Referer:HOME+'/'},network:{vpnHint:true},description:'创作者目录订阅，支持公开预览与登录后查看已支持内容',idExample:'rosuuri',
+ key:'fanbox',name:'pixivFANBOX',version:'0.0.17',minAppVersion:'0.13.6',type:'comic',category:'other',homepage:HOME,domains:['fanbox.cc','pixiv.pximg.net'],imageHeaders:{Referer:HOME+'/'},imageNetwork:{mode:'browser',origin:'https://downloads.fanbox.cc/',domains:['downloads.fanbox.cc']},network:{vpnHint:true},description:'创作者目录订阅，支持公开预览与登录后查看已支持内容',idExample:'rosuuri',
  account:{
   type:'cookies',title:'pixivFANBOX 账号',required:false,
   hint:'登录后可查看已支持与关注创作者的正文与原图；Cookie 仅保存在本机。',

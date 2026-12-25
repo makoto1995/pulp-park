@@ -121,10 +121,10 @@ export function sendAndroidUrlToTauriTavern(url: string, subject = ''): boolean 
   }
 }
 
-/** Opens an official HTTPS release/download URL in the system browser across Android, desktop Tauri, and Web. */
+/** Opens a public HTTP(S) external URL in the system browser across Android, desktop Tauri, and Web. */
 export async function openExternalUrl(url: string): Promise<boolean> {
   const trimmed = url.trim();
-  if (!trimmed.startsWith('https://')) return false;
+  if (!/^https?:\/\//i.test(trimmed)) return false;
   const bridge = getAndroidBridge();
   if (bridge?.openExternalUrl) {
     try {
@@ -148,8 +148,11 @@ export async function openExternalUrl(url: string): Promise<boolean> {
   }
   const win = window.open(trimmed, '_blank', 'noopener,noreferrer');
   if (win) return true;
-  window.location.assign(trimmed);
-  return true;
+  if (!isTauriEnvironment()) {
+    window.location.assign(trimmed);
+    return true;
+  }
+  return false;
 }
 
 /** Detects whether the frontend is running inside a Tauri v2 desktop/mobile webview. */

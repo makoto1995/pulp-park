@@ -175,8 +175,8 @@ fn semver_gt(candidate: &str, current: &str) -> bool {
     }
 }
 
-/// 升级已登记且 `origin == "builtin"` 的内置插件到安装包中的更高版本；
-/// 保留原有启用状态、排序、自定义分类、账号状态与 Cookie，不动用户卸载或手动安装的插件。
+/// 升级已登记且属于官方来源（`builtin` 或 `official` 热更新）的插件到安装包中的更高版本；
+/// 保留原有启用状态、排序、自定义分类、账号状态与 Cookie，不动用户卸载或第三方手动安装的插件。
 pub fn upgrade_builtin(
     root: &Path,
     index: &Value,
@@ -206,7 +206,7 @@ pub fn upgrade_builtin(
         let Some(mut row) = existing else {
             continue;
         };
-        if row["origin"].as_str() != Some("builtin") {
+        if !is_official(&row) {
             continue;
         }
         let current_ver = row["version"].as_str().unwrap_or("0.0.0");
