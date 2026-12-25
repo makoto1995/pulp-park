@@ -10,21 +10,26 @@
   const session=await sessionCookie(source);
   if(session)headers.Cookie='FANBOXSESSID='+session;
   else if(requireAuth)throw Park.error('LOGIN_REQUIRED',LOGIN);
-  const r=await source.http.get(url,{params,headers});
+  let r=await source.http.get(url,{params,headers});
+  if(r.status===429||(r.status>=500&&r.status<600)){
+   await new Promise(resolve=>setTimeout(resolve,600));
+   r=await source.http.get(url,{params,headers});
+  }
   if(r.status===401||(requireAuth&&[400,401,403].includes(r.status))||(r.status===400&&!session))throw Park.error('LOGIN_REQUIRED',LOGIN);
   if(!r.ok)throw Park.error('BLOCKED','访问受限，请在原站检查权限');
   return r.json().body;
  }
  async function postInfo(source,id){const b=await api(source,BASE+'/post.info',{postId:id});const p=b?.post||(b?.id?b:null);if(!p||String(p.id)!==String(id))throw Park.error('PARSE','站点接口已变化，请稍后重试');return p;}
- const IMG_EXT=/^(jpe?g|png|webp|gif|avif)$/i;
+ const IMG_EXT=/^(jpe?g|png|webp|gif|avif|bmp)$/i;
  function formatSize(bytes){const n=Number(bytes);if(!Number.isFinite(n)||n<=0)return '';if(n>=1048576)return (n/1048576).toFixed(1)+' MB';if(n>=1024)return Math.round(n/1024)+' KB';return n+' B';}
  function buildPost(p,creatorId,summary){
   const id=String(p.id||summary?.id||'');
   const cid=String(p.creatorId||creatorId||'').trim();
-  const locked=p.isRestricted===true;
+  const hasBody=p.body!=null&&(typeof p.body==='string'?p.body.trim().length>0:typeof p.body==='object');
+  const locked=p.isRestricted===true||(!hasBody&&Number(p.feeRequired)>0);
   const coverUrl=String(p.coverImageUrl||p.cover?.url||summary?.coverUrl||'').trim();
   const media=[],textParts=[],attachments=[];
-  const seenUrl=new Set();
+  const seenUrl=new Set(),seenFileUrl=new Set(),seenEmbed=new Set();
   const addImage=(img,mid)=>{
    const url=String(img?.originalUrl||img?.url||'').trim();
    if(!url||seenUrl.has(url))return;
@@ -38,45 +43,62 @@
    const ext=String(file.extension||'').replace(/^\./,'');
    const name=String(file.name||file.id||'file')+(ext?'.'+ext:'');
    if(url&&IMG_EXT.test(ext)){addImage({originalUrl:url,thumbnailUrl:url},fid);return;}
+   const dedupeKey=url||name;
+   if(seenFileUrl.has(dedupeKey))return;
+   seenFileUrl.add(dedupeKey);
    const size=formatSize(file.size);
    attachments.push(url?`[附件] ${name}${size?' ('+size+')':''}\n${url}`:`[附件] ${name}${size?' ('+size+')':''}`);
   };
-  if(!locked&&p.body){
-   if(p.type==='image'){
-    for(let i=0;i<(p.body.images||[]).length;i++)addImage(p.body.images[i],String(i));
-    if(p.body.text)textParts.push(String(p.body.text));
-   }else if(p.type==='article'){
-    const usedImg=new Set(),usedFile=new Set();
+  const addEmbed=(emb)=>{
+   if(!emb)return;
+   const u=String(emb.url||emb.contentId||'').trim();
+   if(!u||seenEmbed.has(u))return;
+   seenEmbed.add(u);
+   const label=emb.serviceProvider&&emb.contentId&&!emb.url?`${emb.serviceProvider}: ${emb.contentId}`:u;
+   textParts.push(label);
+  };
+  if(!locked&&hasBody){
+   if(typeof p.body==='string'){
+    textParts.push(p.body);
+   }else{
+    const usedImg=new Set(),usedFile=new Set(),usedUrlEmbed=new Set(),usedEmbed=new Set();
     const blocks=Array.isArray(p.body.blocks)?p.body.blocks:[];
     for(let i=0;i<blocks.length;i++){
      const block=blocks[i];
      if(!block)continue;
      if(block.type==='image'){
       if(block.imageId)usedImg.add(String(block.imageId));
-      addImage(p.body.imageMap?.[block.imageId],String(i));
+      addImage(p.body.imageMap?.[block.imageId]||block.image||block,'b'+i);
      }else if(block.type==='file'){
       if(block.fileId)usedFile.add(String(block.fileId));
-      addFile(p.body.fileMap?.[block.fileId],'f'+i);
+      addFile(p.body.fileMap?.[block.fileId]||block.file||block,'bf'+i);
      }else if(block.type==='url_embed'){
-      const u=p.body.urlEmbedMap?.[block.urlEmbedId]?.url;
-      if(u)textParts.push(String(u));
+      if(block.urlEmbedId)usedUrlEmbed.add(String(block.urlEmbedId));
+      addEmbed(p.body.urlEmbedMap?.[block.urlEmbedId]||block);
+     }else if(block.type==='embed'){
+      if(block.embedId)usedEmbed.add(String(block.embedId));
+      addEmbed(p.body.embedMap?.[block.embedId]||block);
      }else if(block.text){
       textParts.push(String(block.text));
+      if(Array.isArray(block.links))for(const lk of block.links)if(lk?.url)addEmbed({url:lk.url});
      }
     }
+    if(Array.isArray(p.body.images))for(let i=0;i<p.body.images.length;i++)addImage(p.body.images[i],'i'+i);
     for(const [k,img] of Object.entries(p.body.imageMap||{}))if(!usedImg.has(String(k)))addImage(img,'im_'+k);
+    if(Array.isArray(p.body.files))for(let i=0;i<p.body.files.length;i++)addFile(p.body.files[i],'f'+i);
     for(const [k,file] of Object.entries(p.body.fileMap||{}))if(!usedFile.has(String(k)))addFile(file,'fm_'+k);
-   }else if(p.type==='file'){
-    for(let i=0;i<(p.body.files||[]).length;i++)addFile(p.body.files[i],'f'+i);
-    if(p.body.text)textParts.push(String(p.body.text));
-   }else{
-    if(p.body.text)textParts.push(String(p.body.text));
-    if(p.body.video?.serviceProvider&&p.body.video?.videoId)textParts.push(`${p.body.video.serviceProvider}: ${p.body.video.videoId}`);
+    for(const [k,emb] of Object.entries(p.body.urlEmbedMap||{}))if(!usedUrlEmbed.has(String(k)))addEmbed(emb);
+    for(const [k,emb] of Object.entries(p.body.embedMap||{}))if(!usedEmbed.has(String(k)))addEmbed(emb);
+    if(typeof p.body.text==='string'&&p.body.text.trim()){
+     const bodyText=p.body.text.trim();
+     if(!textParts.includes(bodyText))textParts.push(bodyText);
+    }
+    if(p.body.video?.serviceProvider&&p.body.video?.videoId)addEmbed({serviceProvider:p.body.video.serviceProvider,contentId:p.body.video.videoId});
    }
    if(attachments.length)textParts.push(attachments.join('\n'));
    if(!media.length&&coverUrl)media.push({id:'cover',type:'image',url:coverUrl,preview:coverUrl});
   }else if(coverUrl){
-   media.push({id:'cover',type:'image',url:coverUrl,preview:coverUrl,previewOnly:true});
+   media.push({id:'cover',type:'image',url:coverUrl,preview:coverUrl,previewOnly:locked});
   }
   const text=textParts.join('\n').trim()||String(p.excerpt||summary?.text||'').trim();
   const first=media[0];
@@ -110,7 +132,7 @@
   "ru":{"创作者目录订阅，支持公开预览与登录后查看已支持内容":"Подписки на авторов: публичные превью и материалы для спонсоров после входа","支持公开目录与封面预览；登录 pixivFANBOX 后可读取已支持创作者的正文与原图。":"Доступны публичные каталоги и обложки; войдите, чтобы читать посты и оригиналы поддерживаемых авторов.","pixivFANBOX 账号":"Аккаунт pixivFANBOX","登录后可查看已支持与关注创作者的正文与原图；Cookie 仅保存在本机。":"Войдите для просмотра постов и оригинальных изображений поддерживаемых авторов. Cookie хранятся только на устройстве.","粘贴 pixivFANBOX 的 FANBOXSESSID 值":"Вставьте значение FANBOXSESSID pixivFANBOX","请登录 pixivFANBOX；Cookie 可能已过期，请重新登录":"Войдите в pixivFANBOX. Возможно, срок действия Cookie истёк","pixivFANBOX Cookie 格式无效":"Некорректный формат Cookie pixivFANBOX","pixivFANBOX 请求失败，请检查网络后重试":"Запрос pixivFANBOX не удался. Проверьте сеть и повторите"},
   "ar":{"创作者目录订阅，支持公开预览与登录后查看已支持内容":"اشتراكات المبدعين مع معاينات عامة ومحتوى الداعمين بعد تسجيل الدخول","支持公开目录与封面预览；登录 pixivFANBOX 后可读取已支持创作者的正文与原图。":"يدعم القوائم والمعاينات العامة؛ سجّل الدخول لقراءة منشورات وصور المبدعين الذين تدعمهم.","pixivFANBOX 账号":"حساب pixivFANBOX","登录后可查看已支持与关注创作者的正文与原图；Cookie 仅保存在本机。":"سجّل الدخول لعرض منشورات وصور المبدعين الذين تدعمهم أو تتابعهم. تُحفظ ملفات Cookie على الجهاز فقط.","粘贴 pixivFANBOX 的 FANBOXSESSID 值":"الصق قيمة FANBOXSESSID من pixivFANBOX","请登录 pixivFANBOX；Cookie 可能已过期，请重新登录":"سجّل الدخول إلى pixivFANBOX. قد تكون صلاحية Cookie قد انتهت","pixivFANBOX Cookie 格式无效":"تنسيق Cookie الخاص بـ pixivFANBOX غير صالح","pixivFANBOX 请求失败，请检查网络后重试":"فشل طلب pixivFANBOX. تحقّق من الشبكة وحاول مجدداً"}
  },
- key:'fanbox',name:'pixivFANBOX',version:'0.0.13',minAppVersion:'0.13.6',type:'comic',category:'other',homepage:HOME,domains:['fanbox.cc','pixiv.pximg.net'],imageHeaders:{Referer:HOME+'/'},network:{vpnHint:true},description:'创作者目录订阅，支持公开预览与登录后查看已支持内容',idExample:'rosuuri',
+ key:'fanbox',name:'pixivFANBOX',version:'0.0.14',minAppVersion:'0.13.6',type:'comic',category:'other',homepage:HOME,domains:['fanbox.cc','pixiv.pximg.net'],imageHeaders:{Referer:HOME+'/'},network:{vpnHint:true},description:'创作者目录订阅，支持公开预览与登录后查看已支持内容',idExample:'rosuuri',
  account:{
   type:'cookies',title:'pixivFANBOX 账号',required:false,
   hint:'登录后可查看已支持与关注创作者的正文与原图；Cookie 仅保存在本机。',
@@ -243,7 +265,7 @@
    if(u.origin!==BASE||u.pathname!=='/post.listCreator'||String(u.searchParams.get('creatorId')||'').toLowerCase()!==t.id.toLowerCase())throw Park.error('PARSE','站点接口已变化，请稍后重试');
    const page=await api(this,u.href);
    const rows=Array.isArray(page)?page:(Array.isArray(page?.posts)?page.posts:[]);
-   const items=await Park.utils.mapLimit(rows,4,async p=>{
+   const items=await Park.utils.mapLimit(rows,2,async p=>{
     const coverUrl=String(p.cover?.url||p.coverImageUrl||'').trim();
     const summary={
      id:String(p.id),
@@ -262,7 +284,7 @@
      const full=await postInfo(this,summary.id);
      return buildPost(full,t.id,summary);
     }catch(_){
-     return summary;
+     return {...summary,partial:true};
     }
    });
    return {items,cursor:String(index+1),hasNext:index+1<urls.length};

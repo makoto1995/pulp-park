@@ -2656,16 +2656,30 @@ async fn channel_remove(
     Ok(Json(out))
 }
 
+fn is_partial_cached_post(cached: &Value) -> bool {
+    if cached["partial"].as_bool() == Some(true) {
+        return true;
+    }
+    cached["locked"].as_bool() != Some(true)
+        && cached["text"].as_str().unwrap_or("").trim().is_empty()
+        && cached["media"].as_array().is_some_and(|arr| {
+            !arr.is_empty() && arr.iter().all(|m| m["previewOnly"].as_bool() == Some(true))
+        })
+}
+
 fn load_or_reload_post_sync(
     st: &AppState,
     source: &str,
     work_id: &str,
 ) -> Result<Value, ApiError> {
-    if let Some(cached) = st.get_cached_post(source, work_id) {
-        return Ok(cached);
+    let cached_fallback = st.get_cached_post(source, work_id);
+    if let Some(ref cached) = cached_fallback {
+        if !is_partial_cached_post(cached) {
+            return Ok(cached.clone());
+        }
     }
     let manifest = st.manifest_value(source)?;
-    // 1. Direct single-post reload via plugin detail() (supported by X, Reddit, etc.)
+    // 1. Direct single-post reload via plugin detail() (supported by X, Reddit, FANBOX, etc.)
     if manifest["capabilities"]["detail"] == true {
         match st.browse_value(source, BrowseMethod::Detail, json!([work_id])) {
             Ok(raw) => return Ok(raw),
@@ -2680,6 +2694,9 @@ fn load_or_reload_post_sync(
             }
             Err(_) => {}
         }
+    }
+    if let Some(cached) = cached_fallback {
+        return Ok(cached);
     }
     // 2. Reload via subscription.posts using the subscription target recorded for this event or saved channels
     if manifest["capabilities"]["subscription"] == true {
