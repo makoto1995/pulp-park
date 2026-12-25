@@ -404,6 +404,20 @@ export function DiscoverPage({
             </span>
           ) : null}
         </button>
+        {!sitesOnly ? (
+          <button
+            type="button"
+            className={`chip ${prefs.settings.discoverPreferLatest === true ? 'active' : ''}`}
+            aria-pressed={prefs.settings.discoverPreferLatest === true}
+            title={t('优先在发现页展示支持「最新」分区的站点最新内容')}
+            onClick={() => {
+              const next = prefs.settings.discoverPreferLatest !== true;
+              void prefs.save({ discoverPreferLatest: next });
+            }}
+          >
+            <span>{t('优先最新')}</span>
+          </button>
+        ) : null}
         {hasMoreActions ? (
           <div className="popover-anchor-wrap">
             <button

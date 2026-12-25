@@ -13,6 +13,7 @@ import {
   allPages,
   // 聚合搜索和单站重试共用请求入口。
   api,
+  request,
   // 搜索结果与访问缓存使用同一种作品结构。
   type ApiWork,
   // 按反搜服务归类图片匹配结果。
@@ -709,8 +710,33 @@ export function SearchPage({
     const current = ++generation.current;
     const parsedSelection = JSON.parse(selection) as { sources?: string[]; mediaKind?: string; category?: string };
 
+function normalizeSourceLanguage(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const code = raw.trim().toLowerCase();
+  if (!code || code === 'multi' || code === 'all') return undefined;
+  if (code === 'zh' || code === 'zh-cn' || code === 'zh-hans') return 'zh-Hans';
+  if (code === 'zh-tw' || code === 'zh-hk' || code === 'zh-hant') return 'zh-Hant';
+  if (['en', 'ja', 'ko', 'es', 'ru', 'ar'].includes(code)) return code;
+  return undefined;
+}
+
+function detectQueryLanguage(text: string): string | undefined {
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.length < 2 || trimmed.length > 120) return undefined;
+  if (/^https?:\/\//i.test(trimmed)) return undefined;
+  if (/^[\d\s\-_./:#@]+$/.test(trimmed)) return undefined;
+  if (/^(?:[A-Za-z]{1,6}[-_\s]?\d{2,8}|RJ\d{5,8}|FC2[-_\s]?PPV[-_\s]?\d+)$/i.test(trimmed)) return undefined;
+  if (/[\u3040-\u30ff]/.test(trimmed)) return 'ja';
+  if (/[\uac00-\ud7af]/.test(trimmed)) return 'ko';
+  if (/[\u0400-\u04ff]/.test(trimmed)) return 'ru';
+  if (/[\u0600-\u06ff]/.test(trimmed)) return 'ar';
+  if (/[\u4e00-\u9fff]/.test(trimmed)) return 'zh-Hans';
+  if (/[A-Za-z]{2,}/.test(trimmed)) return 'en';
+  return undefined;
+}
+
     /* Concurrent per-source streaming fan-out when aggregating across multiple sites in grouped mode! */
-    const eligibleMultiSources =
+    const eligibleMultiSourceItems =
       grouped && prefs.ready && sourceCatalog.data?.length
         ? sourceCatalog.data
             .filter((item) => {
@@ -726,8 +752,8 @@ export function SearchPage({
               if (parsedSelection.category && item.manifest?.category !== parsedSelection.category) return false;
               return true;
             })
-            .map((item) => item.source)
         : [];
+    const eligibleMultiSources = eligibleMultiSourceItems.map((item) => item.source);
 
     if (eligibleMultiSources.length) {
       setLoading(true);
@@ -736,40 +762,78 @@ export function SearchPage({
       const accumulatedSources: SearchStatus[] = [];
       let idx = 0;
       let done = 0;
-      const runWorker = async () => {
-        while (idx < eligibleMultiSources.length && !controller.signal.aborted) {
-          const src = eligibleMultiSources[idx++]!;
-          try {
-            const batch = await queryGroup(
-              src,
-              {
-                query: initialQuery,
-                keywords,
-                filters,
-                scope: initialScope,
-                ...parsedSelection,
-                requestGeneration: current,
-              },
-              controller.signal,
-            );
-            if (controller.signal.aborted || current !== generation.current) return;
-            accumulatedItems.push(...batch.items);
-            accumulatedSources.push(...batch.sources);
-            groupBatches.current.set(src, batch);
-          } catch (err) {
-            if (controller.signal.aborted || current !== generation.current) return;
-            accumulatedSources.push(...failedSources(err, src));
-          } finally {
-            done++;
-            if (!controller.signal.aborted && current === generation.current) {
-              setStreamingProgress({ done, total: eligibleMultiSources.length });
-              setResults([...accumulatedItems]);
-              setSourceResults([...accumulatedSources]);
+      const sourceLangMap = new Map<string, string>();
+      for (const item of eligibleMultiSourceItems) {
+        const lang = normalizeSourceLanguage((item.manifest as { language?: unknown } | undefined)?.language);
+        if (lang) sourceLangMap.set(item.source, lang);
+      }
+      void (async () => {
+        const translatedByLang = new Map<string, string>();
+        const detected = !keywords && shared.incognito !== true &&
+          prefs.settings.autoTranslateSearch !== false &&
+          prefs.settings.contentTranslationEnabled === true
+          ? detectQueryLanguage(initialQuery)
+          : undefined;
+        if (detected) {
+          const targetLocales = [...new Set(sourceLangMap.values())].filter(
+            (lang) => lang !== detected && !(detected === 'zh-Hans' && lang === 'zh-Hant'),
+          ).slice(0, 8);
+          if (targetLocales.length) {
+            try {
+              const res = await request<{ translations?: Record<string, string> }>('/api/v1/search/translate', {
+                method: 'POST',
+                body: JSON.stringify({ text: initialQuery.trim(), locales: targetLocales, confirmed: true }),
+                signal: controller.signal,
+              });
+              for (const [locale, value] of Object.entries(res.translations ?? {})) {
+                const clean = String(value ?? '').trim();
+                if (clean && clean.toLowerCase() !== initialQuery.trim().toLowerCase()) {
+                  translatedByLang.set(locale, clean);
+                }
+              }
+            } catch {
+              /* 翻译不可用或取消时静默回退原词，不阻塞搜索 */
             }
           }
         }
-      };
-      void Promise.all(Array.from({ length: Math.min(4, eligibleMultiSources.length) }, () => runWorker())).finally(() => {
+        const runWorker = async () => {
+          while (idx < eligibleMultiSources.length && !controller.signal.aborted) {
+            const src = eligibleMultiSources[idx++]!;
+            try {
+              const srcLang = sourceLangMap.get(src);
+              const translated = srcLang ? translatedByLang.get(srcLang) : undefined;
+              const effectiveKeywords = keywords ?? (translated ? [initialQuery.trim(), translated] : undefined);
+              const batch = await queryGroup(
+                src,
+                {
+                  query: initialQuery,
+                  keywords: effectiveKeywords,
+                  filters,
+                  scope: initialScope,
+                  ...parsedSelection,
+                  requestGeneration: current,
+                },
+                controller.signal,
+              );
+              if (controller.signal.aborted || current !== generation.current) return;
+              accumulatedItems.push(...batch.items);
+              accumulatedSources.push(...batch.sources);
+              groupBatches.current.set(src, batch);
+            } catch (err) {
+              if (controller.signal.aborted || current !== generation.current) return;
+              accumulatedSources.push(...failedSources(err, src));
+            } finally {
+              done++;
+              if (!controller.signal.aborted && current === generation.current) {
+                setStreamingProgress({ done, total: eligibleMultiSources.length });
+                setResults([...accumulatedItems]);
+                setSourceResults([...accumulatedSources]);
+              }
+            }
+          }
+        };
+        await Promise.all(Array.from({ length: Math.min(4, eligibleMultiSources.length) }, () => runWorker()));
+      })().finally(() => {
         if (!controller.signal.aborted && current === generation.current) {
           saveVisit(searchKey, { items: accumulatedItems, sources: accumulatedSources, groups: groupBatches.current });
           setLoading(false);
@@ -1175,7 +1239,7 @@ export function SearchPage({
       </details>
 
       {cancelled ? <StatusMessage title={t('搜索已取消')}>{t('可以重新提交当前关键词。')}</StatusMessage> : null}
-      {[...searchFailures(sourceResults)].map(([source, errors]) => (
+      {!results.length ? [...searchFailures(sourceResults)].map(([source, errors]) => (
           <StatusMessage
             key={source}
             tone="warning"
@@ -1195,7 +1259,7 @@ export function SearchPage({
               error={sourceResults.find(status => status.source === source && status.status === 'error' && verificationIdOf(status))}
               onRetry={() => void retrySource(source, true)} />
           </StatusMessage>
-        ))}
+        )) : null}
 
       {error ? (
         <button className="chip" onClick={repeatSearch}>
@@ -1210,7 +1274,8 @@ export function SearchPage({
         emptyDetail={t('没有匹配结果，可修改关键词或筛选条件后重试。')}
       >
         {view === 'grouped'
-          ? [...new Set(results.map((work) => work.source))].map((src) => {
+          ? <>
+            {[...new Set(results.map((work) => work.source))].map((src) => {
               const groupItems = results.filter((work) => work.source === src);
               const batch = groupBatches.current.get(src);
               const fullSourceHref = submitUrl(initialQuery, initialScope, src, '', batch ? 12 : initialLimit, 'grid', initialFilters)
@@ -1255,9 +1320,56 @@ export function SearchPage({
                   />
                 </section>
               );
-            })
+            })}
+            {(() => {
+              const resultSources = new Set(results.map((w) => w.source));
+              const failedSet = new Set(searchFailures(sourceResults).keys());
+              const emptySources = [...new Set(sourceResults.map((s) => s.source))].filter(
+                (src) => !resultSources.has(src) && !failedSet.has(src),
+              );
+              if (!emptySources.length) return null;
+              return (
+                <details className="browse-tools" style={{ marginTop: 16 }}>
+                  <summary>{t('无匹配结果的站点')} ({emptySources.length})</summary>
+                  <div className="tag-row" style={{ marginTop: 8 }}>
+                    {emptySources.map((src) => (
+                      <a
+                        key={src}
+                        className="chip"
+                        href={'/source/' + encodeURIComponent(src)}
+                        onClick={(event) => navigateClick(event, navigate, '/source/' + encodeURIComponent(src))}
+                      >
+                        {sourceLabel(src)}
+                      </a>
+                    ))}
+                  </div>
+                </details>
+              );
+            })()}
+          </>
           : <WorkGrid items={results} view={view} navigate={navigate} />}
       </StateView>
+      {results.length > 0 ? [...searchFailures(sourceResults)].map(([source, errors]) => (
+          <StatusMessage
+            key={source}
+            tone="warning"
+            title={sourceLabel(source) + ' · ' + t('站点查询失败')}
+          >
+            {[...errors].map(message => <span key={message}>{message}</span>)}
+            <a
+              href={'/source/' + encodeURIComponent(source)}
+              onClick={(event) => navigateClick(event, navigate, '/source/' + encodeURIComponent(source))}
+            >
+              {t('查看站点')}
+            </a>
+            <button className="chip" disabled={loading} onClick={() => void retrySource(source)}>
+              {t('重新查询')}
+            </button>
+            <ReadVerification source={source} disabled={loading || cancelled}
+              error={sourceResults.find(status => status.source === source && status.status === 'error' && verificationIdOf(status))}
+              onRetry={() => void retrySource(source, true)} />
+          </StatusMessage>
+        )) : null}
 
       <nav className="action-row" aria-label={t('搜索分页')}>
         {initialCursor ? (

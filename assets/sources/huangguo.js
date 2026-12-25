@@ -15,15 +15,15 @@ Park.register({
   },
   key: 'huangguo',
   name: '黄果短剧',
-  version: '0.0.18', minAppVersion: '0.13.6',
+  version: '0.0.19', minAppVersion: '0.13.6',
   type: 'video',
   category: 'aiDrama',
   color: '#F2AD24',
   description: 'AI短剧与漫剧，支持分类、排行、搜索和分集播放',
   homepage: 'https://huangguoai.com',
-  domains: ['huangguoai.com'],
+  domains: ['huangguoai.com', 'huangguoai.io', 'huangguodrama.io', 'gcnvuvpqf.cc', 'tzxlhplk.cc'],
   language: 'zh',
-  linkPatterns: ['huangguoai\\.com/(?:video|detail)/(\\d+)(?:/|[?#]|$)'],
+  linkPatterns: ['(?:huangguoai\\.com|huangguoai\\.io|huangguodrama\\.io|[a-z0-9-]+\\.(?:gcnvuvpqf|tzxlhplk)\\.cc)/(?:video|detail)/(\\d+)(?:/|[?#]|$)'],
   idPattern: '^(\\d+)$',
   imageHeaders: { Referer: 'https://huangguoai.com/' },
   imageDecrypt: {
@@ -63,6 +63,7 @@ Park.register({
     },
   },
   media: {mode: 'native', scope: 'session', origin: 'https://huangguoai.com',
+    referrerDomains: ['huangguoai.io', 'huangguodrama.io', 'gcnvuvpqf.cc', 'tzxlhplk.cc'],
     requestHeaders: {'x-cdn-auth': {scope: 'playback-origin'}, 'x-cdn-app': {scope: 'playback-origin'}}},
   defaultFeed: 'recommend',
   feeds: [
@@ -96,8 +97,30 @@ Park.register({
   ],
   searchHint: '搜索作品名、标签或作者',
 
-  BASE: 'https://huangguoai.com',
   COVER_ASPECT: 374 / 420,
+  mirrorOrigins: [
+    'https://huangguoai.io', 'https://huangguodrama.io',
+    'https://f17d8.gcnvuvpqf.cc', 'https://xr6w.gcnvuvpqf.cc',
+    'https://huangguoai.com',
+  ],
+  _resolver: null,
+  _ensureResolver() {
+    if (!this._resolver) {
+      const origins = this.mirrorOrigins;
+      this._resolver = Park.createDomainResolver({
+        initialOrigin: origins[0],
+        accept: origin => origins.includes(origin),
+        async discover() { return origins; },
+        verify(body) {
+          if (typeof body !== 'string' || body.length > 2 * 1024 * 1024) return false;
+          const doc = Park.html.parse(body);
+          return !!doc.querySelector('.hg-drama-card');
+        },
+      });
+    }
+    return this._resolver;
+  },
+  get BASE() { return this._ensureResolver().current(this); },
 
   absolute(value) {
     if (!value || typeof value !== 'string') return '';
@@ -147,8 +170,8 @@ Park.register({
   },
 
   async request(path, params) {
-    const res = await this.http.get(this.BASE + path, {
-      params, headers: { Referer: this.BASE + '/', 'Cache-Control': 'no-cache' },
+    const {response: res} = await this._ensureResolver().request(this, path, {
+      method: 'GET', params, timeout: 20000, headers: { 'Cache-Control': 'no-cache' },
     });
     if (res.status === 401) throw Park.error('LOGIN_REQUIRED', '黄果短剧需要登录后访问');
     if (res.status === 403) throw Park.error('BLOCKED', '黄果短剧访问受限');
@@ -262,7 +285,7 @@ Park.register({
     const page = this.pageNumber(req.page);
     const keyword = String(req.keyword || '').trim();
     if (!keyword) return { items: [], page, totalPages: 0, hasNext: false };
-    return this.parseList(await this.document('/search/', { keyword, page }), page);
+    return this.parseList(await this.document('/search/video/' + encodeURIComponent(keyword) + '/' + (page > 1 ? page + '/' : '')), page);
   },
 
   initialData(doc, id) {

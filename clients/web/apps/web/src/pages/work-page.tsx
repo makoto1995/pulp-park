@@ -1,5 +1,6 @@
 // 读取作品详情和章节。验证完成后按当前作品及失败阶段恢复读取，避免重复加载已成功的内容。
 import { CombinedTagSearch, DetailTag, DetailTagActions } from './detail-tag-actions.js';
+import { WorkHeading } from './work-heading.js';
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { EmptyState, StatusMessage, showToast } from '@hentai-park/design-system';
 import { workIdentityKey, type WorkTag } from '@hentai-park/domain-model';
@@ -296,6 +297,16 @@ export function WorkPage({
             <span>{sourceNames[source] ?? source}</span>
           </a>
           <div className="article-work-topbar-actions">
+            <button
+              type="button"
+              className="chip"
+              title={t('跳到底部')}
+              onClick={() => {
+                document.querySelector('.article-work-footer')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }}
+            >
+              {t('跳到底部')}
+            </button>
             <FavoriteButton key={workIdentityKey({ source, id })} work={work} className="chip media-fav-btn" navigate={navigate} disabled={busy} />
             {canDownload ? (
               <MediaDownloadButton
@@ -425,34 +436,48 @@ export function WorkPage({
                     allowUnblur
                   />
                 ) : null}
+                {playback && primaryChapter ? (
+                  <a
+                    className="detail-cover-play"
+                    href={chapterHref(primaryChapter)}
+                    aria-label={resumeChapter ? t('继续播放') : t('开始播放')}
+                    title={resumeChapter ? t('继续播放') : t('开始播放')}
+                    onClick={(event) => navigateClick(event, navigate, chapterHref(primaryChapter))}
+                  >
+                    <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                      <path d="M8 5.14v14l11-7-11-7z" />
+                    </svg>
+                  </a>
+                ) : null}
                 <span className="cover-kind">
                   {t(work.capabilities.metadataOnly ? '资料' : mediaLabels[kind ?? ''] ?? kind ?? '')}
                 </span>
               </div>
 
               <div className="work-overview-content">
-                <h1>{work.title}</h1>
-                <div className="work-identity-strip">
-                  <a
-                    className="work-source-pill"
-                    href={'/source/' + encodeURIComponent(work.source)}
-                    onClick={(event) => navigateClick(event, navigate, '/source/' + encodeURIComponent(work.source))}
-                  >
-                    <SourceAvatar
-                      sourceKey={work.source}
-                      name={sourceNames[work.source] ?? work.source}
-                      category={String(sourceRecord?.manifest?.category ?? work.category ?? '')}
-                      brandColor={sourceRecord?.manifest?.color}
-                      size="sm"
-                    />
-                    <span>{sourceNames[work.source] ?? work.source}</span>
-                  </a>
-                  {(() => {
-                    const code = typeof work.workCode === 'string' && work.workCode ? work.workCode : work.workId;
-                    if (!code || /^https?:\/\//i.test(code) || code.length > 28) return null;
-                    return <span className="work-code-pill">{code}</span>;
-                  })()}
-                </div>
+                <WorkHeading title={work.title} subtitle={typeof work.subtitle === 'string' ? work.subtitle : undefined}>
+                  <div className="work-identity-strip">
+                    <a
+                      className="work-source-pill"
+                      href={'/source/' + encodeURIComponent(work.source)}
+                      onClick={(event) => navigateClick(event, navigate, '/source/' + encodeURIComponent(work.source))}
+                    >
+                      <SourceAvatar
+                        sourceKey={work.source}
+                        name={sourceNames[work.source] ?? work.source}
+                        category={String(sourceRecord?.manifest?.category ?? work.category ?? '')}
+                        brandColor={sourceRecord?.manifest?.color}
+                        size="sm"
+                      />
+                      <span>{sourceNames[work.source] ?? work.source}</span>
+                    </a>
+                    {(() => {
+                      const code = typeof work.workCode === 'string' && work.workCode ? work.workCode : work.workId;
+                      if (!code || /^https?:\/\//i.test(code) || code.length > 28) return null;
+                      return <span className="work-code-pill">{code}</span>;
+                    })()}
+                  </div>
+                </WorkHeading>
                 {Array.isArray(work.actors) && work.actors.length ? (
                   <p>
                     {t('出演：')}

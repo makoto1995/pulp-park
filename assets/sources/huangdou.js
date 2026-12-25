@@ -3,11 +3,15 @@
   'use strict';
   const INITIAL_ORIGIN = 'https://a0de7.sezbfidww.cc';
   const PUBLISH_URL = 'https://huangdoudj.pages.dev/publish.js';
-  const ALLOWED_HOST = /^(?:aihuangdou\.com|[a-z0-9]{1,16}\.(?:sezbfidww|fqbsvqpl|mcdkghtu)\.cc)$/i;
+  const ALLOWED_HOST = /^(?:aihuangdou\.com|huangdougw\.com|huangtaod\.com|[a-z0-9]{1,16}\.(?:sezbfidww|hdgssoxkt|fqbsvqpl|mcdkghtu|mtgmgdcw)\.cc)$/i;
   const BUILTIN_ORIGINS = [
     'https://a0de7.sezbfidww.cc',
+    'https://drby.sezbfidww.cc',
+    'https://grnqo.sezbfidww.cc',
     'https://thu.fqbsvqpl.cc',
+    'https://pku.mcdkghtu.cc',
     'https://thu.mcdkghtu.cc',
+    'https://fdu.mtgmgdcw.cc',
     'https://t1ls31.sezbfidww.cc',
     'https://aihuangdou.com',
   ];
@@ -46,13 +50,13 @@
       "ru": {"高分推荐": "С высоким рейтингом", "黄豆短剧": "Короткие сериалы Huangdou"},
       "ar": {"高分推荐": "الأعلى تقييمًا", "黄豆短剧": "مسلسلات Huangdou القصيرة"},
     },
-    key: 'huangdou', name: '黄豆短剧', version: '0.0.15', minAppVersion: '0.13.6',
+    key: 'huangdou', name: '黄豆短剧', version: '0.0.16', minAppVersion: '0.13.6',
     type: 'video', category: 'aiDrama', color: '#FFC857',
     description: 'AI短剧与漫剧，支持分类、排行、搜索和分集播放',
     homepage: 'https://aihuangdou.com',
-    domains: ['aihuangdou.com', 'sezbfidww.cc', 'fqbsvqpl.cc', 'mcdkghtu.cc'],
+    domains: ['aihuangdou.com', 'sezbfidww.cc', 'hdgssoxkt.cc', 'fqbsvqpl.cc', 'mcdkghtu.cc', 'mtgmgdcw.cc', 'huangdougw.com', 'huangtaod.com'],
     language: 'zh',
-    linkPatterns: ['(?:aihuangdou\\.com|[a-z0-9-]+\\.(?:sezbfidww|fqbsvqpl|mcdkghtu)\\.cc)/(?:drama|video)/(\\d+)(?:/|[?#]|$)'],
+    linkPatterns: ['(?:aihuangdou\\.com|huangdougw\\.com|huangtaod\\.com|[a-z0-9-]+\\.(?:sezbfidww|hdgssoxkt|fqbsvqpl|mcdkghtu|mtgmgdcw)\\.cc)/(?:drama|video)/(\\d+)(?:/|[?#]|$)'],
     idPattern: '^([1-9]\\d*)$',
     imageHeaders: { Referer: 'https://aihuangdou.com/' },
     imageDecrypt: {
@@ -93,7 +97,7 @@
     },
     media: {
       mode: 'native', scope: 'session', origin: 'https://aihuangdou.com',
-      referrerDomains: ['sezbfidww.cc', 'fqbsvqpl.cc', 'mcdkghtu.cc'],
+      referrerDomains: ['sezbfidww.cc', 'hdgssoxkt.cc', 'fqbsvqpl.cc', 'mcdkghtu.cc', 'mtgmgdcw.cc', 'huangdougw.com', 'huangtaod.com'],
       requestHeaders: {'x-cdn-auth': {scope: 'playback-origin'}, 'x-cdn-app': {scope: 'playback-origin'}},
     },
     defaultFeed: 'recommend',

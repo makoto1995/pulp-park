@@ -110,7 +110,7 @@
     {
       "key": "eroasmr",
       "name": "EroASMR",
-      "version": "0.0.4",
+      "version": "0.0.5",
       "minAppVersion": "0.13.6",
       "type": "video",
       "category": "asmr",
@@ -130,7 +130,7 @@
     {
       "key": "feedheiliao",
       "name": "黑料网",
-      "version": "0.0.14",
+      "version": "0.0.15",
       "type": "article",
       "category": "feed",
       "file": "feedheiliao.js",
@@ -140,7 +140,7 @@
     {
       "key": "feedmrds",
       "name": "每日大赛",
-      "version": "0.0.14",
+      "version": "0.0.15",
       "type": "article",
       "category": "feed",
       "file": "feedmrds.js",
@@ -150,7 +150,7 @@
     {
       "key": "feed51cg",
       "name": "51吃瓜网",
-      "version": "0.0.14",
+      "version": "0.0.15",
       "type": "article",
       "category": "feed",
       "file": "feed51cg.js",
@@ -180,7 +180,7 @@
     {
       "key": "pornpics",
       "name": "PornPics",
-      "version": "0.0.13",
+      "version": "0.0.14",
       "type": "comic",
       "category": "gallery",
       "file": "pornpics.js",
@@ -300,7 +300,7 @@
     {
       "key": "hanime1",
       "name": "Hanime1",
-      "version": "0.0.14",
+      "version": "0.0.15",
       "type": "video",
       "category": "anime",
       "file": "hanime1.js",
@@ -320,7 +320,7 @@
     {
       "key": "rule34video",
       "name": "Rule34Video",
-      "version": "0.0.14",
+      "version": "0.0.15",
       "type": "video",
       "category": "anime",
       "file": "rule34video.js",
@@ -390,7 +390,7 @@
     {
       "key": "pornhub",
       "name": "Pornhub",
-      "version": "0.0.15",
+      "version": "0.0.16",
       "type": "video",
       "category": "adult",
       "file": "pornhub.js",
@@ -400,7 +400,7 @@
     {
       "key": "xvideos",
       "name": "XVideos",
-      "version": "0.0.14",
+      "version": "0.0.15",
       "type": "video",
       "category": "adult",
       "file": "xvideos.js",
@@ -440,7 +440,7 @@
     {
       "key": "eporner",
       "name": "Eporner",
-      "version": "0.0.13",
+      "version": "0.0.14",
       "type": "video",
       "category": "adult",
       "file": "eporner.js",
@@ -486,6 +486,16 @@
       "file": "rouvideo.js",
       "description": "成人视频库，支持分类、搜索与原生 HLS 播放",
       "minAppVersion": "0.9.2"
+    },
+    {
+      "key": "tangxinvlog",
+      "name": "糖心Vlog",
+      "version": "0.0.1",
+      "type": "video",
+      "category": "adult",
+      "file": "tangxinvlog.js",
+      "description": "糖心Vlog 原创成人视频，支持精选推荐、搜索与 HLS 播放",
+      "minAppVersion": "0.13.6"
     },
     {
       "key": "jiuse",
@@ -580,7 +590,7 @@
     {
       "key": "huangdou",
       "name": "黄豆短剧",
-      "version": "0.0.15",
+      "version": "0.0.16",
       "type": "video",
       "category": "aiDrama",
       "file": "huangdou.js",
@@ -590,7 +600,7 @@
     {
       "key": "drama91",
       "name": "91短剧",
-      "version": "0.0.15",
+      "version": "0.0.16",
       "type": "video",
       "category": "aiDrama",
       "file": "drama91.js",
@@ -600,7 +610,7 @@
     {
       "key": "huangguo",
       "name": "黄果短剧",
-      "version": "0.0.18",
+      "version": "0.0.19",
       "type": "video",
       "category": "aiDrama",
       "file": "huangguo.js",
@@ -610,12 +620,22 @@
     {
       "key": "rouvideo-drama",
       "name": "肉视频短剧",
-      "version": "0.0.4",
+      "version": "0.0.5",
       "type": "video",
       "category": "aiDrama",
       "file": "rouvideo-drama.js",
       "description": "AI短剧，支持推荐、搜索和分集播放",
       "minAppVersion": "0.9.2"
+    },
+    {
+      "key": "2048ai",
+      "name": "2048AI短剧",
+      "version": "0.0.1",
+      "type": "video",
+      "category": "aiDrama",
+      "file": "2048ai.js",
+      "description": "AI成人短剧，支持推荐、榜单、搜索和分集播放",
+      "minAppVersion": "0.17.5"
     },
     {
       "key": "koreanbj_recording",
@@ -650,7 +670,7 @@
     {
       "key": "camwhoresbay_recording",
       "name": "CamwhoresBay 亚洲录播",
-      "version": "0.0.8",
+      "version": "0.0.9",
       "type": "video",
       "category": "recording",
       "file": "camwhoresbay_recording.js",
@@ -730,7 +750,7 @@
     {
       "key": "x",
       "name": "推特（X）",
-      "version": "0.0.31",
+      "version": "0.0.32",
       "type": "video",
       "category": "other",
       "file": "x.js",
@@ -879,7 +899,7 @@
       "key": "book18",
       "name": "色文网",
       "description": "中文长篇与短篇小说，支持推荐、搜索、目录和正文阅读",
-      "version": "0.0.12",
+      "version": "0.0.13",
       "type": "novel",
       "category": "novel",
       "file": "book18.js",
@@ -948,7 +968,7 @@
     {
       "key": "itchio",
       "name": "itch.io",
-      "version": "0.0.6",
+      "version": "0.0.7",
       "type": "game",
       "category": "onlineGame",
       "file": "itchio.js",
@@ -958,7 +978,7 @@
     {
       "key": "gamcore",
       "name": "Gamcore",
-      "version": "0.0.4",
+      "version": "0.0.5",
       "type": "game",
       "category": "onlineGame",
       "file": "gamcore.js",

@@ -83,6 +83,8 @@ export function MediaSurface({
   const [hoveringControls, setHoveringControls] = useState(false);
   const [native, setNative] = useState(false);
   const [target, setTarget] = useState<number | null>(null);
+  const [captionTracks, setCaptionTracks] = useState<Array<{ index: number; label: string }>>([]);
+  const [activeCaption, setActiveCaption] = useState(-1);
 
   const idle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const badgeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -94,6 +96,11 @@ export function MediaSurface({
     setAwake(true);
     clearTimeout(idle.current);
     idle.current = setTimeout(() => setAwake(false), 3000);
+  }, []);
+
+  const hideSoon = useCallback(() => {
+    clearTimeout(idle.current);
+    idle.current = setTimeout(() => setAwake(false), 600);
   }, []);
 
   useEffect(() => {
@@ -210,6 +217,19 @@ export function MediaSurface({
       'ratechange',
       'emptied',
     ];
+    const syncTracks = () => {
+      const list = Array.from(element.textTracks);
+      const nextTracks = list.map((track, index) => ({
+        index,
+        label: track.label || track.language || String(index + 1),
+      }));
+      const showing = list.findIndex((track) => track.mode === 'showing');
+      setCaptionTracks(nextTracks);
+      setActiveCaption(showing);
+    };
+    element.textTracks.addEventListener('addtrack', syncTracks);
+    element.textTracks.addEventListener('removetrack', syncTracks);
+    element.textTracks.addEventListener('change', syncTracks);
     events.forEach((name) => element.addEventListener(name, update));
     element.addEventListener('waiting', onWaiting);
     element.addEventListener('stalled', onWaiting);
@@ -221,7 +241,11 @@ export function MediaSurface({
     element.addEventListener('seeked', settled);
     element.addEventListener('error', failed);
     update();
+    syncTracks();
     return () => {
+      element.textTracks.removeEventListener('addtrack', syncTracks);
+      element.textTracks.removeEventListener('removetrack', syncTracks);
+      element.textTracks.removeEventListener('change', syncTracks);
       events.forEach((name) => element.removeEventListener(name, update));
       element.removeEventListener('waiting', onWaiting);
       element.removeEventListener('stalled', onWaiting);
@@ -470,6 +494,23 @@ export function MediaSurface({
     </div>
   ) : null;
 
+  const selectCaption = useCallback(
+    (index: number) => {
+      if (!media) return;
+      Array.from(media.textTracks).forEach((track, i) => {
+        track.mode = i === index ? 'showing' : 'disabled';
+      });
+      setActiveCaption(index);
+    },
+    [media],
+  );
+
+  const cycleCaption = useCallback(() => {
+    if (!captionTracks.length) return;
+    const next = activeCaption + 1 >= captionTracks.length ? -1 : activeCaption + 1;
+    selectCaption(next);
+  }, [captionTracks.length, activeCaption, selectCaption]);
+
   const controlsVisible = shortVideo || audio || awake || !playing || open || focused || hoveringControls || dragging;
 
   return (
@@ -485,6 +526,12 @@ export function MediaSurface({
       data-controls-visible={controlsVisible}
       data-portrait={ratio !== undefined && ratio < 1}
       onPointerMove={reveal}
+      onPointerLeave={(event) => {
+        if (event.pointerType === 'mouse' && playing && !open && !dragging && !audio && !shortVideo) {
+          setHoveringControls(false);
+          hideSoon();
+        }
+      }}
       onFocusCapture={(event) => {
         setFocused(event.target.matches(':focus-visible'));
         reveal();
@@ -848,6 +895,22 @@ export function MediaSurface({
                   </span>
                 </div>
                 <div className="media-actions-right">
+                  {captionTracks.length > 0 ? (
+                    <button
+                      type="button"
+                      className={`media-rate-pill${activeCaption >= 0 ? ' is-active' : ''}`}
+                      aria-label={t('字幕')}
+                      aria-pressed={activeCaption >= 0}
+                      title={
+                        activeCaption >= 0
+                          ? `${t('字幕')}: ${captionTracks[activeCaption]?.label ?? ''}`
+                          : t('开启字幕')
+                      }
+                      onClick={cycleCaption}
+                    >
+                      CC
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     className="media-rate-pill"
@@ -924,21 +987,17 @@ export function MediaSurface({
             </select>
           </label>
         )}
-        {media?.textTracks.length ? (
+        {captionTracks.length > 0 ? (
           <label>
             {t('字幕')}
             <select
-              defaultValue="-1"
-              onChange={(event) =>
-                Array.from(media.textTracks).forEach((track, index) => {
-                  track.mode = index === Number(event.target.value) ? 'showing' : 'disabled';
-                })
-              }
+              value={String(activeCaption)}
+              onChange={(event) => selectCaption(Number(event.target.value))}
             >
               <option value="-1">{t('关闭')}</option>
-              {Array.from(media.textTracks).map((track, index) => (
-                <option key={index} value={index}>
-                  {track.label || track.language || String(index + 1)}
+              {captionTracks.map((track) => (
+                <option key={track.index} value={String(track.index)}>
+                  {track.label}
                 </option>
               ))}
             </select>

@@ -2229,5 +2229,7 @@
   "确认应用锁 PIN": "Confirmar PIN de bloqueo",
   "应用锁需要设置 PIN": "Configura primero un PIN de bloqueo",
   "后台自动锁定（秒）": "Bloqueo automático en segundo plano (segundos)",
-  "PIN 不正确": "PIN incorrecto"
+  "PIN 不正确": "PIN incorrecto",
+  "Google 翻译（微软备用）": "Google Traductor (Microsoft como alternativa)",
+  "内置翻译会将所选标题、简介、标签、评论、正文、字幕、弹幕及搜索词发送至 Google 翻译。若遇限流或连接故障，相关文字会发送至微软翻译。命中当前语言词包的内容、账号凭据、Cookie 和阅读记录不会发送。": "La traducción integrada envía los títulos, descripciones, etiquetas, comentarios, textos, subtítulos, mensajes en directo y búsquedas seleccionados a Google Traductor. Si Google limita las solicitudes o falla la conexión, el texto se envía a Microsoft Translator. Se excluyen las coincidencias del diccionario actual, las credenciales, las cookies y el historial de lectura."
 }

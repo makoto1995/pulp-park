@@ -1,37 +1,57 @@
 /* 由 tools/build_feed_sources.mjs 生成；请修改模板与站点配置。 */
 (function () {
   'use strict';
-  const SITE = {"key":"feed51cg","name":"51吃瓜网","names":{"zh-Hant":"51吃瓜網","en":"51CG","ja":"51吃瓜網","ko":"51CG","es":"51CG","ru":"51CG","ar":"51CG"},"home":"https://51cg1.com","domain":"51cg1.com","hostPattern":"^(?:www\\.)?51cg[0-9]+\\.com$","linkPattern":"(?:www\\.)?51cg[0-9]+\\.com"};
+  const SITE = {"key":"feed51cg","name":"51吃瓜网","names":{"zh-Hant":"51吃瓜網","en":"51CG","ja":"51吃瓜網","ko":"51CG","es":"51CG","ru":"51CG","ar":"51CG"},"home":"https://51cg1.com","domain":"51cg1.com","domains":["51cg1.com","cg51.com"],"release":"https://cg51.com/","releaseSelector":"a[data-entry-key][href]","hostPattern":"^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,}$","linkPattern":"(?:www\\.)?51cg[0-9]+\\.com"};
   const catalogCache = new Map();
   const option = (key, label) => ({key, label, type: 'multi', default: [], dynamic: true, values: []});
   const text = node => Park.html.text(node);
+  const hostPattern = new RegExp(SITE.hostPattern);
+  const releaseSelectors = Array.isArray(SITE.releaseSelector) ? SITE.releaseSelector : [SITE.releaseSelector];
+  const releaseEntries = SITE.release
+    ? (Array.isArray(SITE.release) ? SITE.release : [SITE.release]).map(entry => typeof entry === 'string' ? {url: entry} : entry)
+    : [];
   const resolver = SITE.release ? Park.createDomainResolver({
     initialOrigin: SITE.home,
-    accept: origin => new RegExp(SITE.hostPattern).test(new URL(origin).hostname),
+    accept: origin => hostPattern.test(new URL(origin).hostname),
     async discover(http) {
-      const response = await http.get(SITE.release, {mode: 'native', followRedirects: false, timeout: 15000});
-      http.ensureOk(response);
-      if (response.url !== SITE.release || typeof response.body !== 'string' || response.body.length > 2097152) {
-        throw Park.error('PARSE', '加载失败');
-      }
-      let html = response.body;
-      if (SITE.encodedRelease) {
-        const encoded = /document\.write\(Base64\.decode\(['"]([A-Za-z0-9+/=]+)['"]\)\)/.exec(html)?.[1];
-        if (!encoded || encoded.length > 2097152) throw Park.error('PARSE', '加载失败');
+      let lastError;
+      for (const entry of releaseEntries) {
+        const release = entry.url;
         try {
-          html = decodeURIComponent([...atob(encoded)].map(char => '%' + char.charCodeAt(0).toString(16).padStart(2, '0')).join(''));
-        } catch (_) { throw Park.error('PARSE', '加载失败'); }
+          const response = await http.get(release, {mode: 'native', followRedirects: false, timeout: 15000});
+          http.ensureOk(response);
+          if (response.url !== release || typeof response.body !== 'string' || response.body.length > 2097152) {
+            throw Park.error('PARSE', '加载失败');
+          }
+          let html = response.body;
+          if (entry.encoded ?? SITE.encodedRelease) {
+            const encoded = /document\.write\(Base64\.decode\(['"]([A-Za-z0-9+/=]+)['"]\)\)/.exec(html)?.[1];
+            if (encoded) {
+              if (encoded.length > 2097152) throw Park.error('PARSE', '加载失败');
+              try {
+                html = decodeURIComponent([...atob(encoded)].map(char => '%' + char.charCodeAt(0).toString(16).padStart(2, '0')).join(''));
+              } catch (_) { throw Park.error('PARSE', '加载失败'); }
+            }
+          }
+          const doc = Park.html.parse(html), result = [];
+          for (const selector of entry.selectors || releaseSelectors) {
+            for (const node of doc.querySelectorAll(selector)) {
+              try {
+                const candidate = new URL(node.getAttribute('href'), release);
+                if (candidate.protocol === 'https:' && !candidate.username && !candidate.password && !candidate.port &&
+                    candidate.pathname === '/' && !candidate.search && !candidate.hash &&
+                    hostPattern.test(candidate.hostname)) result.push(candidate.origin);
+              } catch (_) { /* Ignore unrelated links on the publication page. */ }
+            }
+          }
+          if (result.length) return [...new Set(result)];
+          lastError = Park.error('PARSE', '加载失败');
+        } catch (error) {
+          if (error?.code === 'CANCELLED') throw error;
+          lastError = error;
+        }
       }
-      const doc = Park.html.parse(html), result = [];
-      for (const node of doc.querySelectorAll(SITE.releaseSelector)) {
-        try {
-          const candidate = new URL(node.getAttribute('href'), SITE.release);
-          if (candidate.protocol === 'https:' && !candidate.username && !candidate.password && !candidate.port &&
-              candidate.pathname === '/' && !candidate.search && !candidate.hash &&
-              new RegExp(SITE.hostPattern).test(candidate.hostname)) result.push(candidate.origin);
-        } catch (_) { /* Ignore unrelated links on the publication page. */ }
-      }
-      return [...new Set(result)];
+      throw lastError || Park.error('PARSE', '加载失败');
     },
     verify(body) {
       if (typeof body !== 'string' || body.length > 2097152) return false;
@@ -45,11 +65,10 @@
     try {
       if (!value) return '';
       const url = new URL(String(value || ''), base);
-      if (SITE.archive && url.origin === SITE.home && base !== SITE.home && !url.username && !url.password) {
-        const line = new URL(base);
-        if (line.protocol === 'https:' && !line.port && new RegExp(SITE.hostPattern).test(line.hostname)) {
-          url.hostname = line.hostname;
-        }
+      const origin = new URL(base).origin, home = new URL(SITE.home);
+      if (SITE.archive && origin !== home.origin && url.protocol === 'https:' &&
+          (url.hostname === home.hostname || url.hostname === SITE.domain)) {
+        url.hostname = new URL(origin).hostname;
       }
       return Park.url.parse(url.href, base, [url.hostname])?.href || '';
     } catch (_) { return ''; }
@@ -58,6 +77,19 @@
     const id = String(value || '');
     if (!/^[1-9]\d{0,14}$/.test(id)) throw Park.error('NOT_FOUND', '内容不存在');
     return id;
+  }
+  function validTagPath(pathname) {
+    if (typeof pathname !== 'string' || !/^\/tag\/[^/]+\/$/.test(pathname)) return false;
+    try {
+      const name = decodeURIComponent(pathname.slice(5, -1));
+      return !!name && name.length <= 200 && !/[\/\\\x00-\x1f\x7f]/.test(name);
+    } catch (_) { return false; }
+  }
+  function tagDocumentPath(value, page) {
+    if (typeof value !== 'string' || !/^https:\/\//i.test(value)) return null;
+    const parsed = Park.url.parse(value, SITE.home, SITE.domains || [SITE.domain]);
+    if (!parsed || parsed.search || String(value).includes('#') || !validTagPath(parsed.pathname)) return null;
+    return parsed.pathname + (page === 1 ? '' : (SITE.archive ? 'page/' : '') + page + '/');
   }
   const articlePath = id => '/archives/' + id + '/';
   function pageValue(value) {
@@ -173,7 +205,7 @@
     return {root, blocks, videos};
   }
   Park.register({
-    key: SITE.key, name: SITE.name, version: '0.0.14', minAppVersion: '0.13.6',
+    key: SITE.key, name: SITE.name, version: '0.0.15', minAppVersion: '0.13.6',
     type: 'article', category: 'feed', color: '#488A7B', language: 'zh',
     description: '吃瓜图文，支持分类、标签、搜索与视频',
     i18n: {
@@ -237,7 +269,7 @@
       }
       return this.catalog(request.filter, request.filter === 'tag' ? pageValue(request.values.tagPage) : 1);
     },
-    cards(doc, page, search = false) {
+    cards(doc, page, allowEmpty = false) {
       const items = [], seen = new Set(), base = doc.__feedOrigin;
       if (SITE.archive) {
         for (const card of doc.querySelectorAll('.video-item, a.result-item[href*="/archives/"]')) {
@@ -248,8 +280,7 @@
           seen.add(id);
           items.push({id, title, cover: image(card.querySelector('img'), base), mediaKind: 'article'});
         }
-        if (!items.length && !doc.querySelector('.pagination, .tag-main-list, .video-list') &&
-            !(search && doc.querySelector('a.category-nav__link, .search-empty, .empty-result'))) throw Park.error('PARSE', '加载失败');
+        if (!items.length && !allowEmpty && !doc.querySelector('.pagination, .tag-main-list, .video-list')) throw Park.error('PARSE', '加载失败');
         return {items, page, hasNext: !!doc.querySelector('link[rel="next"], .pagination a.next, a[rel="next"]')};
       }
       for (const card of doc.querySelectorAll('article .post-card')) {
@@ -306,8 +337,13 @@
       path = page === 1 ? path : path === '/' ? '/page/' + page + '/' : path + (SITE.archive ? 'page/' : '') + page + '/';
       return this.cards(await this.document(path), page);
     },
-    async search({keyword, page = 1} = {}) {
+    async search({keyword, page = 1, filters = {}} = {}) {
       page = pageValue(page);
+      if (SITE.tagSubscriptions && filters && typeof filters === 'object' && Object.prototype.hasOwnProperty.call(filters, 'tag')) {
+        const path = tagDocumentPath(filters.tag, page);
+        if (!path) throw Park.error('CONFIG', '访问受限');
+        return this.cards(await this.document(path), page);
+      }
       const value = String(keyword || '').trim();
       if (!value || value.length > 200) throw Park.error('CONFIG', '访问受限');
       if (SITE.archive) {
@@ -325,13 +361,22 @@
       const {root, blocks: content} = articleBody(doc);
       if (!title || !content.length) throw Park.error('PARSE', '加载失败');
       const tagLinks = [];
-      for (const node of root.querySelectorAll('.tags a[href*="/tag/"]')) {
+      const nodes = SITE.articleTags
+        ? doc.querySelectorAll('.tags a[href*="/tag/"], .article-tag-list a[href], .keywords a[href], article a[rel=tag][href]')
+        : root.querySelectorAll('.tags a[href*="/tag/"]');
+      const seenPaths = new Set(), seenNames = new Set();
+      for (const node of nodes) {
+        const href = node.getAttribute('href'), name = text(node);
+        if (!href || !name || name.length > 256 || /[\x00-\x1f\x7f]/.test(name)) continue;
         try {
-          const tag = new URL(node.getAttribute('href'), base), name = text(node);
-          if (tag.origin === base && /^\/tag\/[^/]+\/$/.test(tag.pathname) && name &&
-              !tagLinks.some(item => item.url.endsWith(tag.pathname))) {
-            tagLinks.push({name, url: SITE.home + tag.pathname});
-          }
+          const tag = new URL(href, base);
+          if (tag.protocol !== 'https:' || tag.origin !== base || tag.username || tag.password ||
+              tag.port || tag.search || tag.hash || !validTagPath(tag.pathname)) continue;
+          const nameKey = name.toLowerCase();
+          if (seenPaths.has(tag.pathname) || seenNames.has(nameKey)) continue;
+          seenPaths.add(tag.pathname);
+          seenNames.add(nameKey);
+          tagLinks.push({name, url: SITE.home + tag.pathname});
         } catch (_) { /* Ignore malformed tag links. */ }
       }
       const standardCover = imageUrl(doc.querySelector('meta[itemprop="image"]')?.getAttribute('content'), base);
@@ -343,9 +388,8 @@
     },
     async searchLink(value, {page = 1} = {}) {
       page = pageValue(page);
-      const parsed = Park.url.parse(value, SITE.home, [SITE.domain]);
-      if (!parsed || parsed.search || !/^\/tag\/[^/]+\/$/.test(parsed.pathname)) throw Park.error('CONFIG', '访问受限');
-      const path = parsed.pathname + (page === 1 ? '' : (SITE.archive ? 'page/' : '') + page + '/');
+      const path = tagDocumentPath(value, page);
+      if (!path) throw Park.error('CONFIG', '访问受限');
       return this.cards(await this.document(path), page);
     },
     async videos(value, episodeId) {
@@ -358,4 +402,9 @@
         ...(doc.__feedOrigin === SITE.home ? {headers: {Referer: SITE.home + articlePath(id)}} : {})}];
     },
   });
+  if (SITE.tagSubscriptions) {
+    Park.enableUpdateSubscriptions(Park.__pending, {dimensions: [
+      {key: 'filter', label: '标签或作者筛选', hint: '从详情页标签菜单添加'},
+    ]});
+  }
 })();

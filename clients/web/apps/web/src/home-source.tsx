@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import { contrastInkForHex } from '@hentai-park/design-system';
 import { sourceProtocol } from '@hentai-park/domain-model';
 import { ApiError, type ApiWork, type Source, type DiscoveryShelf } from './api.js';
-import { Arrow, ContentShelf, computeBatchAspect, shelfAspectClass } from './browse-ui.js';
+import { Arrow, ContentShelf, computeBatchAspect, shelfAspectClass, shelfAspectStyle } from './browse-ui.js';
 import { errorMessage } from './page-ui.js';
 import { t, pluginText } from './i18n.js';
 
@@ -215,7 +215,11 @@ export function HomeSource({ source, visible, directory, hiddenWorks = false, sa
   }, []);
   const manifest = source.manifest ?? {};
   const feeds = manifest.feeds as Array<{key:string;label?:string;options?:Array<{key:string;default?:unknown}>}> | undefined;
-  const feed = String(manifest.defaultFeed ?? feeds?.[0]?.key ?? '');
+  const defaultFeed = String(manifest.defaultFeed ?? feeds?.[0]?.key ?? '');
+  const latestFeed = prefs.settings.discoverPreferLatest === true
+    ? feeds?.find((item) => /^(?:latest|recent|new|newest|updates)$/i.test(String(item.key)))?.key
+    : undefined;
+  const feed = String(latestFeed ?? defaultFeed);
   const filters = JSON.stringify(Object.fromEntries((feeds?.find(item => item.key === feed)?.options ?? []).filter(option => option.default !== undefined).map(option => [option.key,option.default])));
   const privateMode = !prefs.ready || prefs.settings.incognito === true;
   const identity = JSON.stringify([privateMode,source.homeScope,source.source,source.updatedAt,source.enabled,source.installed,source.manifest,feed,filters]);
@@ -225,7 +229,7 @@ export function HomeSource({ source, visible, directory, hiddenWorks = false, sa
   const hasPages = pages.length > 0;
   const canLoad = prefs.ready && !directory && !hiddenWorks && (manifest.capabilities as Record<string,unknown> | undefined)?.feed === true && !!feed;
   const name = pluginText(manifest, String(manifest.name ?? source.source));
-  const href = '/source/' + encodeURIComponent(source.source);
+  const href = '/source/' + encodeURIComponent(source.source) + (latestFeed && latestFeed !== defaultFeed ? '?feed=' + encodeURIComponent(latestFeed) : '');
   const albumHref = feed && (manifest.capabilities as Record<string, unknown> | undefined)?.album === true
     ? '/album/' + encodeURIComponent(source.source) + '?scope=' + encodeURIComponent(JSON.stringify({ feed, options: JSON.parse(filters) }))
     : undefined;
@@ -365,7 +369,7 @@ function HomeShelfSkeleton({ manifest, aspect }: { manifest: Record<string, unkn
   const mediaKind = sourceProtocol.types.find(type => type === manifest.type) ?? (manifest.isPlayable === true ? 'video' : 'comic');
   return <div className="content-shelf shelf-carousel home-skeleton-carousel" role="status" aria-label={t('正在加载')}>
     <button className="shelf-side shelf-side-start" disabled aria-label={t('向前浏览')}><Arrow previous full /></button>
-    <div className={'shelf-track home-skeleton-strip ' + shelfAspectClass(aspect) + ' shelf-' + mediaKind} data-media-kind={mediaKind} aria-hidden="true">
+    <div className={'shelf-track home-skeleton-strip ' + shelfAspectClass(aspect) + ' shelf-' + mediaKind} style={shelfAspectStyle(aspect)} data-media-kind={mediaKind} aria-hidden="true">
       {[0, 1, 2, 3].map((slot) => (
         <div className="shelf-item" key={slot}>
           <div className={'work-card browse-cover-card media-' + mediaKind}>

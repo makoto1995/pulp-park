@@ -62,6 +62,10 @@ const CODE_TO_MIME: Record<number, string> = {
   3: 'image/webp',
   4: 'image/gif',
 };
+const MISREPORTED_HLS_MIME = 'text/vnd.trolltech.linguist';
+function isMisreportedHlsMime(type: string) {
+  return type.split(';', 1)[0]!.trim().toLowerCase() === MISREPORTED_HLS_MIME;
+}
 
 export class MediaProxy {
   imageConcurrency = () => 16;
@@ -854,7 +858,7 @@ export class MediaProxy {
             isKnownPlaylist ? 2_000_000 : 32 * 1024 * 1024,
             Boolean(resourceId && !isKnownPlaylist),
           );
-    const type = (decodedResponse.headers.get('content-type') ?? '').replace(
+    let type = (decodedResponse.headers.get('content-type') ?? '').replace(
       /^binary\/octet-stream\b/i,
       'application/octet-stream',
     );
@@ -866,8 +870,13 @@ export class MediaProxy {
         type,
       )
     ) {
-      await decodedResponse.body?.cancel();
-      throw Object.assign(new Error('media content type blocked'), { statusCode: 502 });
+      if (grant.playlist === true && resourceId && isMisreportedHlsMime(type)) {
+        // 仅兼容已确认的 CDN 误报 MIME（TS 文件被映射为 Qt 翻译类型），且只用于 HLS 清单授权的子资源。
+        type = 'application/octet-stream';
+      } else {
+        await decodedResponse.body?.cancel();
+        throw Object.assign(new Error('media content type blocked'), { statusCode: 502 });
+      }
     }
     const outHeaders = new Headers(decodedResponse.headers);
     if (type) outHeaders.set('content-type', type);

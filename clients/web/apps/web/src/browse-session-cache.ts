@@ -109,8 +109,11 @@ function ordered(page: FeedPage) {
 function previewPage(page: FeedPage): FeedPage {
   const seen = new Set<string>();
   const items = ordered(page).filter(w => !w.blocked && !seen.has(w.workId) && seen.add(w.workId)).slice(0,40)
-    .map(({source,workId,title,category,mediaKind,coverAspect,duration,version,updatedAt,capabilities}) => ({
-      source,workId,title,category,mediaKind,coverAspect,duration,version,updatedAt,sourceUrl:'',
+    .map(({source,workId,title,category,mediaKind,coverAspect,coverBlurred,authors,duration,version,updatedAt,capabilities}) => ({
+      source,workId,title,category,mediaKind,coverAspect,coverBlurred,duration,version,updatedAt,sourceUrl:'',
+      authors: Array.isArray(authors)
+        ? authors.map(a => typeof a === 'string' ? a : a?.name ?? a?.label ?? '').filter(Boolean)
+        : undefined,
       capabilities:{metadataOnly:capabilities?.metadataOnly} as typeof capabilities,
     }));
   return {items,page:{limit:40,nextCursor:null},requestId:''};

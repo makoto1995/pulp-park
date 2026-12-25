@@ -436,11 +436,13 @@
       throw new ParkError(ErrorCode.NETWORK, '访问受限');
     }
     function recoverable(error) {
+      if (error?.code === 'CANCELLED' || error?.code === 'CONFIG') return false;
       if (error?.code === 'TIMEOUT') return true;
+      // 网络层失败（含不带 diagnostics.reason 的降级场景）均允许切换到下一条可用镜像。
+      if (error?.code === 'NETWORK') return true;
       if (error?.code === 'CLOUDFLARE' && error.status === 403) return true;
       if (error?.code === 'BLOCKED' && error.diagnostics?.reason === 'FIREWALL_BLOCKED') return true;
-      return error?.code === 'NETWORK' &&
-        ['DNS', 'CONNECTION', 'CONNECT_TIMEOUT', 'RECEIVE_TIMEOUT', 'SEND_TIMEOUT', 'NETWORK'].includes(error.diagnostics?.reason);
+      return false;
     }
     async function refresh(source, failed) {
       return (async () => {

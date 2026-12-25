@@ -1,5 +1,5 @@
 use super::*;
-use http::header::{HeaderValue, ACCEPT, ACCEPT_LANGUAGE, USER_AGENT};
+use http::header::{HeaderValue, ACCEPT, ACCEPT_LANGUAGE, CONTENT_TYPE, USER_AGENT};
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
 use std::sync::Weak;
@@ -12,7 +12,7 @@ type TranslationKey = (String, String);
 pub(super) struct TranslationState {
     ready: VecDeque<(TranslationKey, String)>,
     pending: HashMap<TranslationKey, Weak<Mutex<()>>>,
-    limited_until: Option<Instant>,
+    built_in: Arc<BuiltIn>,
 }
 
 impl TranslationState {
@@ -22,12 +22,6 @@ impl TranslationState {
             let text = entry.1.clone();
             self.ready.push_back(entry);
             return Ok(Some(text));
-        }
-        if self
-            .limited_until
-            .is_some_and(|deadline| deadline > Instant::now())
-        {
-            return Err(SourceFailure::Limit);
         }
         Ok(None)
     }
@@ -43,49 +37,11 @@ impl TranslationState {
     }
 }
 
-const TRANSLATION_UA: &str =
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct TranslationEndpoint {
-    host: &'static str,
-    path: &'static str,
-    client: &'static str,
-    include_dt: bool,
-}
-
-const TRANSLATION_ENDPOINTS: &[TranslationEndpoint] = &[
-    TranslationEndpoint {
-        host: "translate.googleapis.com",
-        path: "/translate_a/t",
-        client: "gtx",
-        include_dt: true,
-    },
-    TranslationEndpoint {
-        host: "translate.googleapis.com",
-        path: "/translate_a/single",
-        client: "dict-chrome-ex",
-        include_dt: true,
-    },
-    TranslationEndpoint {
-        host: "clients5.google.com",
-        path: "/translate_a/t",
-        client: "dict-chrome-ex",
-        include_dt: false,
-    },
-    TranslationEndpoint {
-        host: "translate.google.com",
-        path: "/translate_a/single",
-        client: "dict-chrome-ex",
-        include_dt: true,
-    },
-    TranslationEndpoint {
-        host: "translate.googleapis.com",
-        path: "/translate_a/single",
-        client: "gtx",
-        include_dt: true,
-    },
-];
+const GOOGLE_WEB: &str = "translate.google.com";
+const TRANSLATE_RPC: &str = "MkEWBc";
+const BING: &str = "www.bing.com";
+const BING_PAGE: &str = "https://www.bing.com/translator";
+const MAX_REPLY: usize = 512_000;
 
 fn normalize_translation_target(raw: &str) -> String {
     match raw.trim() {
@@ -95,72 +51,322 @@ fn normalize_translation_target(raw: &str) -> String {
     }
 }
 
-// Preserve the original 12-second budget across translation endpoints.
-// If an endpoint hits 429 or transient 5xx/network errors, fall back to the next endpoint.
-// Never replay a cancelled, blocked, or TLS-failed request.
-fn translation_response(
-    mut send: impl FnMut(TranslationEndpoint, Duration) -> std::result::Result<park_net::Response, park_net::Error>,
-) -> Result<park_net::Response> {
-    let deadline = Instant::now() + Duration::from_secs(12);
-    let mut last_rate_limited: Option<park_net::Response> = None;
-    for &endpoint in TRANSLATION_ENDPOINTS {
-        let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
-            return last_rate_limited.map(Ok).unwrap_or(Err(SourceFailure::Timeout));
-        };
-        match send(endpoint, remaining) {
-            Ok(reply) if reply.status.as_u16() == 429 => {
-                last_rate_limited = Some(reply);
-                continue;
-            }
-            Ok(reply) if matches!(reply.status.as_u16(), 500 | 502 | 503 | 504) => continue,
-            Ok(reply) => return Ok(reply),
-            Err(park_net::Error::Dns | park_net::Error::Connection | park_net::Error::Timeout) => {
-                continue
-            }
-            Err(park_net::Error::Cancelled) => return Err(SourceFailure::Cancelled),
-            Err(_) => return Err(SourceFailure::Unavailable),
-        }
+fn translation_request(url: Url, body: Option<String>) -> park_net::Request {
+    let mut headers = http::HeaderMap::new();
+    headers.insert(USER_AGENT, HeaderValue::from_static("PulpPark"));
+    let method = if body.is_some() {
+        headers.insert(
+            CONTENT_TYPE,
+            HeaderValue::from_static("application/x-www-form-urlencoded"),
+        );
+        headers.insert(
+            ACCEPT,
+            HeaderValue::from_static("application/json,text/plain,*/*"),
+        );
+        http::Method::POST
+    } else {
+        http::Method::GET
+    };
+    park_net::Request {
+        url,
+        method,
+        headers,
+        body: body.map(Into::into),
+        connect_address: None,
+        follow_redirects: false,
     }
-    if let Some(reply) = last_rate_limited {
-        return Ok(reply);
-    }
-    Err(SourceFailure::Unavailable)
 }
 
-fn translation_text(bytes: &[u8]) -> Result<String> {
-    let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
-    let bytes = bytes.strip_prefix(b")]}'").unwrap_or(bytes);
-    let body: Value = serde_json::from_slice(bytes).map_err(|_| SourceFailure::Unavailable)?;
-    let mut text = String::new();
-    if let Some(rows) = body[0].as_array() {
-        // Handle both translate_a/t ([["trans","en"]]) and translate_a/single ([[["trans","orig",...]]])
-        if let Some(part) = rows.first().and_then(Value::as_str) {
-            text.push_str(part);
-        } else {
-            for row in rows {
-                if let Some(part) = row[0].as_str() {
-                    text.push_str(part);
+fn google_request(text: &str, target: &str) -> park_net::Request {
+    let args = json!([[text, "auto", target, true], [null]]).to_string();
+    let batch = json!([[[TRANSLATE_RPC, args, null, "generic"]]]).to_string();
+    let form = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("f.req", &batch)
+        .finish();
+    let url = Url::parse(&format!(
+        "https://{GOOGLE_WEB}/_/TranslateWebserverUi/data/batchexecute?rpcids={TRANSLATE_RPC}"
+    ))
+    .unwrap();
+    let mut request = translation_request(url, Some(form));
+    if let Ok(language) = HeaderValue::from_str(target) {
+        request.headers.insert(ACCEPT_LANGUAGE, language);
+    }
+    request
+}
+
+// A translation form belongs to this service only. Never persist its fields or
+// attach a source cookie jar. Only the POST contains any user text.
+struct BingForm {
+    ig: String,
+    iid: String,
+    key: String,
+    token: String,
+    expires: Instant,
+    sequence: u64,
+}
+
+impl BingForm {
+    fn parse(bytes: &[u8]) -> Result<Self> {
+        let html = std::str::from_utf8(bytes).map_err(|_| SourceFailure::Parse)?;
+        let capture = |pattern: &str| {
+            regex::Regex::new(pattern)
+                .unwrap()
+                .captures(html)
+                .and_then(|c| c.get(1))
+                .map(|m| m.as_str())
+                .ok_or(SourceFailure::Parse)
+        };
+        let fields: Value =
+            serde_json::from_str(capture(r"params_AbusePreventionHelper\s*=\s*(\[[^\]]+\])")?)
+                .map_err(|_| SourceFailure::Parse)?;
+        let ttl = fields[2].as_u64().unwrap_or(300_000).min(600_000);
+        Ok(Self {
+            ig: capture(r#"\bIG\s*:\s*"([A-Fa-f0-9]{1,128})""#)?.into(),
+            iid: capture(r#"data-iid="(translator[\w.-]{1,100})""#)?.into(),
+            key: fields[0].as_u64().ok_or(SourceFailure::Parse)?.to_string(),
+            token: fields[1]
+                .as_str()
+                .filter(|s| !s.is_empty() && s.len() <= 4096)
+                .ok_or(SourceFailure::Parse)?
+                .into(),
+            expires: Instant::now() + Duration::from_millis(ttl),
+            sequence: 0,
+        })
+    }
+
+    fn request(&mut self, text: &str, target: &str) -> park_net::Request {
+        self.sequence += 1;
+        let mut url = Url::parse("https://www.bing.com/ttranslatev3").unwrap();
+        url.query_pairs_mut().extend_pairs([
+            ("isVertical", "1"),
+            ("IG", self.ig.as_str()),
+            ("IID", &format!("{}.{}", self.iid, self.sequence)),
+        ]);
+        let body = url::form_urlencoded::Serializer::new(String::new())
+            .extend_pairs([
+                ("fromLang", "auto-detect"),
+                ("to", target),
+                ("text", text),
+                ("key", &self.key),
+                ("token", &self.token),
+            ])
+            .finish();
+        let mut req = translation_request(url, Some(body));
+        req.headers
+            .insert(http::header::REFERER, HeaderValue::from_static(BING_PAGE));
+        req.headers.insert(
+            http::header::ORIGIN,
+            HeaderValue::from_static("https://www.bing.com"),
+        );
+        req
+    }
+}
+
+fn bing_target(target: &str) -> &str {
+    match target {
+        "zh-CN" => "zh-Hans",
+        "zh-TW" => "zh-Hant",
+        _ => target,
+    }
+}
+
+// Bing can collapse blank lines. Only restore them if every nonblank line maps
+// to one translated line, so no sentence is dropped or duplicated.
+fn restore_lines(source: &str, translated: &str) -> String {
+    if !source.contains('\n') {
+        return translated.to_owned();
+    }
+    let mut lines = translated.lines().filter(|s| !s.trim().is_empty());
+    let mut out = String::new();
+    for line in source.split_inclusive('\n') {
+        if line.trim().is_empty() {
+            out.push_str(line);
+            continue;
+        }
+        let Some(next) = lines.next() else {
+            return translated.to_owned();
+        };
+        out.push_str(next.trim_end());
+        if line.ends_with("\r\n") {
+            out.push_str("\r\n");
+        } else if line.ends_with('\n') {
+            out.push('\n');
+        }
+    }
+    if lines.next().is_some() {
+        translated.to_owned()
+    } else {
+        out
+    }
+}
+
+#[derive(Default)]
+struct Cooldown(std::sync::Mutex<Option<Instant>>);
+
+impl Cooldown {
+    fn active(&self) -> Result<bool> {
+        Ok(self
+            .0
+            .lock()
+            .map_err(|_| SourceFailure::Unavailable)?
+            .is_some_and(|t| t > Instant::now()))
+    }
+
+    fn limit(&self, seconds: u64) -> SourceFailure {
+        let until = Instant::now() + Duration::from_secs(seconds.clamp(30, 86400));
+        if let Ok(mut state) = self.0.lock() {
+            *state = Some(state.map_or(until, |old| old.max(until)));
+        }
+        SourceFailure::Limit
+    }
+
+    fn check(
+        &self,
+        result: std::result::Result<park_net::Response, park_net::Error>,
+    ) -> Result<park_net::Response> {
+        use park_net::Error;
+        let response = result.map_err(|error| match error {
+            Error::Cancelled => SourceFailure::Cancelled,
+            Error::Dns | Error::Connection | Error::Timeout => SourceFailure::Network,
+            _ => SourceFailure::Unavailable,
+        })?;
+        match response.status.as_u16() {
+            200..=299 => Ok(response),
+            429 => Err(self.limit(
+                response
+                    .headers
+                    .get("retry-after")
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|v| v.trim().parse().ok())
+                    .unwrap_or(30),
+            )),
+            404 | 405 | 408 | 410 | 500 | 502 | 503 | 504 => Err(SourceFailure::Network),
+            _ => Err(SourceFailure::Unavailable),
+        }
+    }
+}
+
+#[derive(Default)]
+struct BuiltIn {
+    google: Cooldown,
+    microsoft: Cooldown,
+    form: Mutex<Option<BingForm>>,
+}
+
+impl BuiltIn {
+    async fn translate<F, Fut>(&self, text: &str, target: &str, send: F) -> Result<String>
+    where
+        F: Fn(&'static str, park_net::Request, usize, Duration) -> Fut,
+        Fut: std::future::Future<Output = std::result::Result<park_net::Response, park_net::Error>>,
+    {
+        if !self.google.active()? {
+            let primary = send(
+                GOOGLE_WEB,
+                google_request(text, target),
+                MAX_REPLY,
+                Duration::from_secs(8),
+            )
+            .await;
+            match self.google.check(primary) {
+                Ok(reply) => return web_translation(&reply.body),
+                Err(SourceFailure::Network | SourceFailure::Limit) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        if self.microsoft.active()? {
+            return Err(SourceFailure::Limit);
+        }
+        let to = bing_target(target);
+        tokio::time::timeout(Duration::from_secs(12), async {
+            let (request, version) = {
+                let mut guard = self.form.lock().await;
+                if self.microsoft.active()? {
+                    return Err(SourceFailure::Limit);
+                }
+                if guard.as_ref().is_none_or(|f| f.expires <= Instant::now()) {
+                    let page = translation_request(Url::parse(BING_PAGE).unwrap(), None);
+                    let reply = self
+                        .microsoft
+                        .check(send(BING, page, 1024 * 1024, Duration::from_secs(6)).await)?;
+                    *guard = Some(BingForm::parse(&reply.body)?);
+                }
+                let form = guard.as_mut().ok_or(SourceFailure::Parse)?;
+                (form.request(text, to), form.expires)
+            };
+            let response = self
+                .microsoft
+                .check(send(BING, request, MAX_REPLY, Duration::from_secs(12)).await);
+            let result = response.and_then(|reply| {
+                let data: Value =
+                    serde_json::from_slice(&reply.body).map_err(|_| SourceFailure::Parse)?;
+                if data["statusCode"] == 429 {
+                    return Err(self.microsoft.limit(30));
+                }
+                let pair = &data[0]["translations"][0];
+                if pair["to"] != to {
+                    return Err(SourceFailure::Parse);
+                }
+                let out = pair["text"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or(SourceFailure::Parse)?;
+                Ok(restore_lines(text, out))
+            });
+            if matches!(
+                result,
+                Err(SourceFailure::Parse | SourceFailure::Unavailable)
+            ) {
+                let mut guard = self.form.lock().await;
+                if guard.as_ref().is_some_and(|f| f.expires == version) {
+                    *guard = None;
                 }
             }
+            result
+        })
+        .await
+        .map_err(|_| SourceFailure::Timeout)?
+    }
+}
+
+fn web_translation(bytes: &[u8]) -> Result<String> {
+    let body = std::str::from_utf8(bytes).map_err(|_| SourceFailure::Unavailable)?;
+    // batchexecute may prefix each JSON line with its byte count.
+    for line in body
+        .trim_start_matches('\u{feff}')
+        .trim_start_matches(")]}'")
+        .lines()
+    {
+        let line = line.trim();
+        if line.is_empty() || line.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
         }
-    } else if let Some(arr) = body.as_array() {
-        for item in arr {
-            if let Some(part) = item.as_str() {
-                text.push_str(part);
-            }
-        }
-    } else if let Some(rows) = body["sentences"].as_array() {
+        let rows: Vec<Value> =
+            serde_json::from_str(line).map_err(|_| SourceFailure::Unavailable)?;
         for row in rows {
-            if let Some(part) = row["trans"].as_str() {
-                text.push_str(part);
+            if row[0] != "wrb.fr" || row[1] != TRANSLATE_RPC {
+                continue;
+            }
+            let data: Value =
+                serde_json::from_str(row[2].as_str().ok_or(SourceFailure::Unavailable)?)
+                    .map_err(|_| SourceFailure::Unavailable)?;
+            let parts = data[1][0][0][5]
+                .as_array()
+                .ok_or(SourceFailure::Unavailable)?;
+            let mut text = String::new();
+            for part in parts {
+                let sentence = part[0].as_str().ok_or(SourceFailure::Unavailable)?;
+                if part[2] == true && !text.is_empty() {
+                    text.push(' ');
+                }
+                text.push_str(sentence);
+            }
+            if !text.trim().is_empty() {
+                return Ok(text.trim().to_owned());
             }
         }
     }
-    let text = text.trim();
-    if text.is_empty() {
-        return Err(SourceFailure::Unavailable);
-    }
-    Ok(text.to_owned())
+    Err(SourceFailure::Unavailable)
 }
 
 fn finalize_translation(target: &str, translated: String) -> String {
@@ -195,12 +401,12 @@ impl SourceService {
                 .lock()
                 .map_err(|_| SourceFailure::Unavailable)
         };
-        let gate = {
+        let (gate, built_in) = {
             let mut cache = state()?;
             if let Some(hit) = cache.lookup(&key)? {
                 return Ok(hit);
             }
-            cache.gate(&key)
+            (cache.gate(&key), cache.built_in.clone())
         };
         // The next caller can take over immediately if the one doing the network read is cancelled.
         let _leader = self.routes.runtime.block_on(async {
@@ -219,69 +425,22 @@ impl SourceService {
             .sessions
             .partition("_translation", Purpose::Translation)
             .map_err(|_| SourceFailure::Storage)?;
-        let response = translation_response(|endpoint, remaining| {
-            let mut url =
-                Url::parse(&format!("https://{}{}", endpoint.host, endpoint.path)).unwrap();
-            {
-                let mut pairs = url.query_pairs_mut();
-                pairs.extend_pairs([
-                    ("client", endpoint.client),
-                    ("sl", "auto"),
-                    ("tl", target.as_str()),
-                ]);
-                if endpoint.include_dt {
-                    pairs.append_pair("dt", "t");
+        let raw = self.routes.runtime.block_on(built_in.translate(
+            text,
+            target,
+            |host, req, limit, timeout| {
+                let transport = self.routes.transport.clone();
+                let session = session.clone();
+                let cancel = request.cancelled.clone();
+                async move {
+                    let hosts = [host.to_owned()];
+                    transport
+                        .execute(&session, &hosts, req, limit, timeout, &cancel)
+                        .await
                 }
-                pairs.append_pair("q", text.as_str());
-            }
-            self.routes.runtime.block_on(self.routes.transport.execute(
-                &session,
-                &[endpoint.host.to_owned()],
-                park_net::Request {
-                    url,
-                    method: "GET".parse().unwrap(),
-                    headers: {
-                        let mut headers = http::HeaderMap::new();
-                        headers.insert(USER_AGENT, HeaderValue::from_static(TRANSLATION_UA));
-                        headers.insert(
-                            ACCEPT,
-                            HeaderValue::from_static("application/json,text/plain,*/*"),
-                        );
-                        if let Ok(language) = HeaderValue::from_str(target) {
-                            headers.insert(ACCEPT_LANGUAGE, language);
-                        }
-                        headers
-                    },
-                    body: None,
-                    connect_address: None,
-                    follow_redirects: false,
-                },
-                512_000,
-                remaining,
-                &request.cancelled,
-            ))
-        })?;
-        if response.status.as_u16() == 429 {
-            let wait = response
-                .headers
-                .get("retry-after")
-                .and_then(|header| header.to_str().ok())
-                .and_then(|text| text.trim().parse::<u64>().ok())
-                .unwrap_or(15)
-                .clamp(15, 120);
-            let mut cache = state()?;
-            let deadline = Instant::now() + Duration::from_secs(wait);
-            cache.limited_until = Some(
-                cache
-                    .limited_until
-                    .map_or(deadline, |old| old.max(deadline)),
-            );
-            return Err(SourceFailure::Limit);
-        }
-        if !response.status.is_success() {
-            return Err(SourceFailure::Unavailable);
-        }
-        let translated = finalize_translation(target, translation_text(&response.body)?);
+            },
+        ))?;
+        let translated = finalize_translation(target, raw);
         if translated.len() <= 16_384 {
             let mut cache = state()?;
             cache.ready.push_back((key, translated.clone()));
@@ -306,76 +465,124 @@ mod tests {
         }
     }
 
+    fn bing_reply(req: &park_net::Request) -> park_net::Response {
+        let mut res = reply(200);
+        if req.method == http::Method::GET {
+            res.body = r#"<div data-iid="translator.5023"></div><script>IG:"ABCDEF0123",params_AbusePreventionHelper=[1700000000000,"tok_123",300000]</script>"#
+                .as_bytes()
+                .to_vec()
+                .into();
+        } else {
+            res.body = json!([{"translations":[{"text":"你好\n世界","to":"zh-Hans"}]}])
+                .to_string()
+                .into();
+        }
+        res
+    }
+
     #[test]
-    fn translation_parses_google_sentences_and_rejects_error_pages() {
-        let array = br#"[[["Good ","a"],[null,null],["morning","b"]]]"#;
-        assert_eq!(translation_text(array).unwrap(), "Good morning");
-        let clients5 = br#"[["\u5d29\u574f:\u661f\u8f68","en"]]"#;
-        assert_eq!(translation_text(clients5).unwrap(), "崩坏:星轨");
-        let flat = "[[\"你好\",\"en\"]]".as_bytes();
-        assert_eq!(translation_text(flat).unwrap(), "你好");
+    fn parses_google_batchexecute_and_normalizes_zh_cn() {
+        let payload = json!([null, [[[null, null, null, null, null, [["Good", null, false], ["morning", null, true]]]]]]).to_string();
+        let frame = format!(")]}}'\n123\n{}", json!([["wrb.fr", TRANSLATE_RPC, payload]]));
+        assert_eq!(web_translation(frame.as_bytes()).unwrap(), "Good morning");
         assert_eq!(
             finalize_translation("zh-CN", "繁體中文小說閱讀".into()),
             "繁体中文小说阅读"
         );
-        let object = b"\xef\xbb\xbf)]}'\n{\"sentences\":[{\"trans\":\"Hi\"},{\"trans\":\"!\"}]}";
-        assert_eq!(translation_text(object).unwrap(), "Hi!");
-        for invalid in ["", "[]", "{}", "<html>error</html>", "[[[null]]]"] {
-            assert!(translation_text(invalid.as_bytes()).is_err());
+        for invalid in ["", "[]", "{}", "<html>error</html>"] {
+            assert!(web_translation(invalid.as_bytes()).is_err());
         }
     }
 
-    #[test]
-    fn translation_retries_transient_errors_and_rate_limit_fallback() {
-        for status in [403, 400, 301] {
-            let mut calls = 0;
-            let result = translation_response(|_, _| {
-                calls += 1;
-                Ok(reply(status))
+    #[tokio::test]
+    async fn translation_falls_back_on_limits_and_restores_google() {
+        use std::cell::Cell;
+        let providers = BuiltIn::default();
+        let calls = Cell::new(0);
+        let forms = Cell::new(0);
+        let send = |host, req: park_net::Request, _, _| {
+            let response = if host == GOOGLE_WEB {
+                calls.set(calls.get() + 1);
+                reply(429)
+            } else {
+                assert_eq!(host, BING);
+                if req.method == http::Method::GET {
+                    forms.set(forms.get() + 1);
+                }
+                bing_reply(&req)
+            };
+            std::future::ready(Ok(response))
+        };
+        for _ in 0..2 {
+            assert_eq!(
+                providers
+                    .translate("Hello\n\nworld", "zh-CN", send)
+                    .await
+                    .unwrap(),
+                "你好\n\n世界"
+            );
+        }
+        assert_eq!((calls.get(), forms.get()), (1, 1));
+        providers.microsoft.limit(30);
+        assert!(matches!(
+            providers.translate("Hello", "en", send).await,
+            Err(SourceFailure::Limit)
+        ));
+        *providers.google.0.lock().unwrap() = Some(Instant::now());
+        let result = providers
+            .translate("Hello", "zh-TW", |host, _, _, _| {
+                assert_eq!(host, GOOGLE_WEB);
+                let mut res = reply(200);
+                let data = json!([null, [[[null, null, null, null, null, [["歡迎"]]]]]]);
+                res.body = json!([["wrb.fr", TRANSLATE_RPC, data.to_string()]])
+                    .to_string()
+                    .into();
+                std::future::ready(Ok(res))
             })
+            .await
             .unwrap();
-            assert_eq!(result.status.as_u16(), status);
-            assert_eq!(calls, 1);
-        }
-        // 429 falls back across alternate endpoints before reporting 429.
-        let mut calls = 0;
-        let result = translation_response(|_, _| {
-            calls += 1;
-            if calls == 1 {
-                Ok(reply(429))
-            } else {
-                Ok(reply(200))
-            }
-        })
-        .unwrap();
-        assert_eq!(result.status.as_u16(), 200);
-        assert_eq!(calls, 2);
+        assert_eq!(result, "歡迎");
+        assert_eq!(bing_target("zh-TW"), "zh-Hant");
+        assert_eq!(finalize_translation("zh-CN", "繁體問候".into()), "繁体问候");
+    }
+
+    #[tokio::test]
+    async fn translation_never_switches_on_denial_tls_or_cancellation() {
         for error in [
-            park_net::Error::Tls,
-            park_net::Error::Blocked,
-            park_net::Error::Cancelled,
+            Ok(reply(403)),
+            Ok(reply(301)),
+            Ok(reply(400)),
+            Err(park_net::Error::Tls),
+            Err(park_net::Error::Blocked),
+            Err(park_net::Error::Cancelled),
         ] {
-            let mut calls = 0;
-            let result = translation_response(|_, _| {
-                calls += 1;
-                Err(error)
-            });
+            let result = BuiltIn::default()
+                .translate("Hello", "ja", |host, _, _, _| {
+                    assert_eq!(host, GOOGLE_WEB);
+                    std::future::ready(match &error {
+                        Ok(r) => Ok(reply(r.status.as_u16())),
+                        Err(e) => Err(*e),
+                    })
+                })
+                .await;
             assert!(result.is_err());
-            assert_eq!(calls, 1);
         }
-        let mut calls = Vec::new();
-        let result = translation_response(|host, remaining| {
-            calls.push((host.to_owned(), remaining));
-            if calls.len() == 1 {
-                Err(park_net::Error::Connection)
-            } else {
-                Ok(reply(200))
-            }
-        })
-        .unwrap();
-        assert!(result.status.is_success());
-        assert_eq!(calls.len(), 2);
-        assert_ne!(calls[0].0, calls[1].0);
-        assert!(calls[1].1 <= calls[0].1);
+        for error in [
+            park_net::Error::Connection,
+            park_net::Error::Dns,
+            park_net::Error::Timeout,
+        ] {
+            let text = BuiltIn::default()
+                .translate("Hello\n\nworld", "zh-CN", |host, req, _, _| {
+                    std::future::ready(if host == GOOGLE_WEB {
+                        Err(error)
+                    } else {
+                        Ok(bing_reply(&req))
+                    })
+                })
+                .await
+                .unwrap();
+            assert_eq!(text, "你好\n\n世界");
+        }
     }
 }

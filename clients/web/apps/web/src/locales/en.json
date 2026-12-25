@@ -2484,5 +2484,20 @@
   "JAV / 番号": "JAV / Codes",
   "在 JAV 站点搜番号：": "Search JAV sites for: ",
   "正在发送到 TauriTavern": "Sending to TauriTavern",
-  "一键导入 TauriTavern": "Import to TauriTavern"
+  "一键导入 TauriTavern": "Import to TauriTavern",
+  "手动或自动翻译时，文字会发送至 Google 翻译。若遇限流或连接故障，文字会发送至微软翻译。原文始终保留。": "Manual and automatic translation send text to Google Translate. If Google limits requests or the connection fails, the text goes to Microsoft Translator. The original is kept.",
+  "点击翻译后，关键词会发送至 Google 翻译。若遇限流或连接故障，关键词会发送至微软翻译。原词和筛选条件会保留。": "When you select Translate, keywords go to Google Translate. If Google limits requests or the connection fails, they go to Microsoft Translator. Your original keywords and filters are kept.",
+  "开启字幕": "Enable subtitles",
+  "优先在发现页展示支持「最新」分区的站点最新内容": "Prefer showing the latest feed on Discover for sites that support it",
+  "优先最新": "Prefer latest",
+  "无匹配结果的站点": "Sites with no matches",
+  "批量操作": "Batch actions",
+  "已启用所选站点": "Selected sites enabled",
+  "已停用所选站点": "Selected sites disabled",
+  "跳到底部": "Jump to bottom",
+  "搜索站点": "Search sites",
+  "没有找到": "Not found",
+  "每行预览数": "Previews per row",
+  "每行 {count} 个": "{count} per row",
+  "自动翻译搜索关键词": "Auto-translate search keywords"
 }

@@ -6673,4 +6673,77 @@
       bottom: 96px;
     }
   }
+
+  /* Cap shelf item width on landscape viewports so novels/cards stay legible. */
+  @media (orientation: landscape) {
+    .source-shelves .shelf-track {
+      --shelf-caption: 4.5rem;
+      --shelf-min: 6.5rem;
+      --shelf-height: calc(100dvh - 10rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - var(--shelf-caption));
+    }
+    .source-shelves .shelf-landscape { --shelf-min: 9.5rem; }
+    .source-shelves .shelf-square { --shelf-min: 7.5rem; }
+    .source-shelves .shelf-game { --shelf-caption: 6.25rem; }
+    .source-shelves .shelf-novel:not(:has(.browse-cover-card:not(.with-jacket))) { --shelf-caption: 3.25rem; }
+    .source-shelves .home-skeleton-strip.shelf-novel { --shelf-caption: 3.25rem; }
+    .source-shelves .shelf-track .shelf-item:not(:has(> .audio-summary)) {
+      max-inline-size: max(var(--shelf-min), calc(var(--shelf-height) * var(--shelf-aspect, 1)));
+    }
+  }
+
+  .work-title h1 {
+    margin: 0;
+    line-height: 1.35;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+  }
+  .work-title .chapter-state { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .work-title-dialog {
+    width: min(32rem, 90vw);
+    max-height: 75dvh;
+    overflow: auto;
+    border: 1px solid var(--browse-border);
+    border-radius: 16px;
+    background: var(--browse-surface);
+    color: var(--browse-text);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+  .work-title-dialog::backdrop { background: rgb(0 0 0 / 45%); }
+  .work-title-dialog form { text-align: end; }
+  @media (pointer: coarse) {
+    .work-title { -webkit-touch-callout: none; user-select: none; }
+  }
+  .detail-cover-play {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    background: rgb(0 0 0 / 18%);
+    color: #fff;
+    transition: background-color 160ms ease;
+  }
+  .detail-cover-play:hover,
+  .detail-cover-play:focus-visible {
+    background: rgb(0 0 0 / 34%);
+  }
+  .detail-cover-play svg {
+    width: 54px;
+    height: 54px;
+    padding: 13px 11px 13px 15px;
+    border-radius: 999px;
+    background: rgb(0 0 0 / 62%);
+    backdrop-filter: blur(8px);
+    box-shadow: 0 6px 20px rgb(0 0 0 / 35%);
+  }
+  .preview-grid-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
 }

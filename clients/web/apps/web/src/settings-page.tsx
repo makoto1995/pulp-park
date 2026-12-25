@@ -678,7 +678,7 @@ export function SettingsPage({ navigate }: { navigate: (url: string, replace?: b
             {field('onlineSearchSuggestions', '在线搜索联想', settings.onlineSearchSuggestions === true)}
             <p>{t('开启后，输入中的关键词、链接或编号会发送给本实例，并可能发送给站点。无痕模式下暂停。')}</p>
             <PreferenceFields
-              keys={['autoTranslateContent', 'tagDownloadReminders']}
+              keys={['autoTranslateContent', 'autoTranslateSearch', 'tagDownloadReminders']}
               settings={settings}
               onChange={(patch) =>
                 setSettings({ ...settings, ...patch,
@@ -690,7 +690,7 @@ export function SettingsPage({ navigate }: { navigate: (url: string, replace?: b
             <CollectionPreferences kind="sources" settings={settings} onChange={(patch) => setSettings({ ...settings, ...patch })} />
             {saveButton}
             {field('contentTranslationEnabled', '启用内容和多语言搜索翻译', settings.contentTranslationEnabled === true)}
-            <p>{t('手动翻译或启用自动翻译后，将相应文字发送至Google翻译服务；原文始终保留。')}</p>
+            <p>{t('手动或自动翻译时，文字会发送至 Google 翻译。若遇限流或连接故障，文字会发送至微软翻译。原文始终保留。')}</p>
           </section>
           <LanguageTools />
         </>

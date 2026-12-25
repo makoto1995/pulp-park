@@ -3,11 +3,13 @@
   'use strict';
   const INITIAL_ORIGIN = 'https://crdj.net';
   const PUBLISH_URL = 'https://91aicrdj.github.io/publish.js';
-  const ALLOWED_HOST = /^(?:91crdjai\.com|crdj\.net|[a-z0-9]{1,16}\.(?:pfofmozk|kqxejzhv)\.cc)$/i;
+  const ALLOWED_HOST = /^(?:91crdjai\.com|crdj\.net|91crdj\.(?:co|net)|[a-z0-9]{1,16}\.(?:pfofmozk|kqxejzhv|sqopbobby)\.cc)$/i;
   const BUILTIN_ORIGINS = [
     'https://crdj.net',
     'https://thu.pfofmozk.cc',
+    'https://pku.kqxejzhv.cc',
     'https://thu.kqxejzhv.cc',
+    'https://fdu.sqopbobby.cc',
     'https://91crdjai.com',
   ];
   const resolver = Park.createDomainResolver({
@@ -45,13 +47,13 @@
       "ru": {"91短剧": "Короткие сериалы 91", "AI短剧、漫剧与视频，支持推荐、分类、搜索和分集播放": "ИИ-мини-драмы, анимированные комиксы и видео с рекомендациями, категориями, поиском и просмотром по сериям", "成人漫剧": "Анимированные комиксы для взрослых", "成人短剧": "Короткие сериалы для взрослых", "真人剧": "Игровые сериалы"},
       "ar": {"91短剧": "مسلسلات 91 القصيرة", "AI短剧、漫剧与视频，支持推荐、分类、搜索和分集播放": "دراما قصيرة بالذكاء الاصطناعي وقصص مصورة متحركة وفيديوهات، مع توصيات وتصنيفات وبحث وتشغيل الحلقات", "成人漫剧": "قصص مصورة متحركة للبالغين", "成人短剧": "مسلسلات قصيرة للبالغين", "真人剧": "مسلسلات تمثيلية"},
     },
-    key: 'drama91', name: '91短剧', version: '0.0.15', minAppVersion: '0.13.6',
+    key: 'drama91', name: '91短剧', version: '0.0.16', minAppVersion: '0.13.6',
     type: 'video', category: 'aiDrama', color: '#E6C87A',
     description: 'AI短剧、漫剧与视频，支持推荐、分类、搜索和分集播放',
     homepage: 'https://91crdjai.com',
-    domains: ['91crdjai.com', 'crdj.net', 'pfofmozk.cc', 'kqxejzhv.cc'],
+    domains: ['91crdjai.com', 'crdj.net', 'pfofmozk.cc', 'kqxejzhv.cc', 'sqopbobby.cc', '91crdj.co', '91crdj.net'],
     language: 'zh',
-    linkPatterns: ['(?:91crdjai\\.com|crdj\\.net|[a-z0-9-]+\\.(?:pfofmozk|kqxejzhv)\\.cc)/((?:duanju|manju|zhenrenju|shipin)/[1-9]\\d*)(?:-[^/?#]+)?(?:/|[?#]|$)'],
+    linkPatterns: ['(?:91crdjai\\.com|crdj\\.net|91crdj\\.(?:co|net)|[a-z0-9-]+\\.(?:pfofmozk|kqxejzhv|sqopbobby)\\.cc)/((?:duanju|manju|zhenrenju|shipin)/[1-9]\\d*)(?:-[^/?#]+)?(?:/|[?#]|$)'],
     idPattern: '^((?:duanju|manju|zhenrenju|shipin)/[1-9]\\d*)$',
     imageHeaders: { Referer: 'https://91crdjai.com/' },
     imageDecrypt: { type: 'aes-cbc', key: 'f5d965df75336270', iv: '97b60394abc2fbe1' },
@@ -90,7 +92,7 @@
     },
     media: {
       mode: 'native', scope: 'session', origin: 'https://91crdjai.com',
-      referrerDomains: ['crdj.net', 'pfofmozk.cc', 'kqxejzhv.cc'],
+      referrerDomains: ['crdj.net', 'pfofmozk.cc', 'kqxejzhv.cc', 'sqopbobby.cc', '91crdj.co', '91crdj.net'],
       requestHeaders: {'x-cdn-auth': {scope: 'playback-origin'}, 'x-cdn-app': {scope: 'playback-origin'}},
     },
     defaultFeed: 'recommend',

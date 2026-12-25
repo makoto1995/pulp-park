@@ -21,6 +21,7 @@ import {CollectAuthorQueue} from '../author-playlists.js';
 import { SourceManagement } from '../source-management.js';
 // 仅为当前目录请求失败的分页提供原地验证与恢复。
 import { ReadVerification, SourceLoginControls } from '../source-login-controls.js';
+import { categoryTitle, useSiteFilters } from '../site-filters.js';
 import { SourcePackageControls } from '../source-packages-controls.js';
 import { SourceAvatar, summarizeSourceCapabilities } from '../home-source.js';
 import { SourceAccountSheet, parsePastedCredentials } from '../shared/source-account-sheet.js';
@@ -1042,10 +1043,45 @@ export function SourcesPage({ navigate, embedded = false }: { navigate: (to: str
   const version = useServerVersion();
   const state = useAsync(() => allPages(api.sources), [version], undefined, { cacheKey: 'source-catalog' });
   const [source, setSource] = useState('');
-  const [filterText, setFilterText] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [review, setReview] = useState<ReviewSource>();
+  const [selecting, setSelecting] = useState(false);
+  const [chosen, setChosen] = useState<string[]>([]);
+  const categoryOf = (item: Source) => String(item.manifest?.category || 'other');
+  const filters = useSiteFilters(
+    state.data ?? [],
+    categoryOf,
+    (item) => {
+      const manifest = (item.manifest ?? {}) as Record<string, unknown>;
+      return [item.source, pluginText(manifest, String(manifest.name ?? item.source)), summarizeSourceCapabilities(manifest, t)];
+    },
+    busy,
+    () => setChosen([]),
+  );
+  const filteredSources = filters.visible;
+  const visibleInstalled = filteredSources.filter((item) => item.installed !== false);
+  const selected = visibleInstalled.filter((item) => chosen.includes(item.source));
+
+  const changeSelected = async (enabled: boolean) => {
+    const targets = selected.filter((item) => item.enabled !== enabled);
+    if (!targets.length || busy) return;
+    setBusy(true);
+    setMessage('');
+    try {
+      for (const item of targets) {
+        await api.sourceAction(item.source, 'enable', { enabled });
+      }
+      setChosen([]);
+      setSelecting(false);
+      window.dispatchEvent(new Event('hp:invalidate'));
+      showToast(t(enabled ? '已启用所选站点' : '已停用所选站点'), 'success');
+    } catch (error) {
+      setMessage(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const prepare = async (event: FormEvent) => {
     event.preventDefault();
@@ -1109,15 +1145,6 @@ export function SourcesPage({ navigate, embedded = false }: { navigate: (to: str
     }
   };
 
-  const filteredSources = (state.data ?? []).filter((item) => {
-    const q = filterText.trim().toLocaleLowerCase();
-    if (!q) return true;
-    const manifest = (item.manifest ?? {}) as Record<string, unknown>;
-    const name = pluginText(manifest, String(manifest.name ?? item.source));
-    const desc = summarizeSourceCapabilities(manifest, t);
-    return [item.source, name, desc].join(' ').toLocaleLowerCase().includes(q);
-  });
-
   return (
     <div className={'sources-manage-page' + (embedded ? ' is-embedded' : '')}>
       {!embedded ? (
@@ -1150,17 +1177,55 @@ export function SourcesPage({ navigate, embedded = false }: { navigate: (to: str
       ) : null}
 
       <div className="sources-manage-toolbar">
-        <input
-          type="search"
-          className="library-compact-search"
-          value={filterText}
-          onChange={(event) => setFilterText(event.target.value)}
-          placeholder={t('筛选站点')}
-          aria-label={t('筛选站点')}
-        />
-        <span className="muted">
-          {filteredSources.length} / {state.data?.length ?? 0}
-        </span>
+        {filters.controls}
+        {visibleInstalled.length > 0 ? (
+          <div className="action-row" style={{ margin: 0 }}>
+            <button
+              type="button"
+              className="chip"
+              disabled={busy}
+              onClick={() => {
+                setSelecting((v) => !v);
+                setChosen([]);
+              }}
+            >
+              {selecting ? t('取消') : t('批量操作')}
+            </button>
+            {selecting ? (
+              <>
+                <button
+                  type="button"
+                  className="chip"
+                  disabled={busy}
+                  onClick={() =>
+                    setChosen(selected.length === visibleInstalled.length ? [] : visibleInstalled.map((item) => item.source))
+                  }
+                >
+                  {selected.length === visibleInstalled.length ? t('取消全选') : t('全选')}
+                </button>
+                <span className="muted">
+                  {selected.length} / {visibleInstalled.length}
+                </span>
+                <button
+                  type="button"
+                  className="chip"
+                  disabled={busy || !selected.some((item) => !item.enabled)}
+                  onClick={() => void changeSelected(true)}
+                >
+                  {t('启用站点')}
+                </button>
+                <button
+                  type="button"
+                  className="chip"
+                  disabled={busy || !selected.some((item) => item.enabled)}
+                  onClick={() => void changeSelected(false)}
+                >
+                  {t('停用站点')}
+                </button>
+              </>
+            ) : null}
+          </div>
+        ) : null}
         {embedded ? (
           <a
             className="chip"
@@ -1221,6 +1286,20 @@ export function SourcesPage({ navigate, embedded = false }: { navigate: (to: str
             return (
               <li key={item.source} className="sources-manage-row">
                 <div className="source-directory-card-main">
+                  {selecting && item.installed !== false ? (
+                    <input
+                      type="checkbox"
+                      aria-label={name}
+                      checked={chosen.includes(item.source)}
+                      onChange={(event) =>
+                        setChosen((prev) =>
+                          event.target.checked
+                            ? [...new Set([...prev, item.source])]
+                            : prev.filter((k) => k !== item.source),
+                        )
+                      }
+                    />
+                  ) : null}
                   <SourceAvatar
                     sourceKey={item.source}
                     name={name}
@@ -1231,7 +1310,7 @@ export function SourcesPage({ navigate, embedded = false }: { navigate: (to: str
                   <div className="source-directory-card-copy">
                     <strong>{name}</strong>
                     <small>
-                      {desc} · {item.installed === false ? t('未安装') : item.enabled ? t('已启用') : t('已停用')}
+                      {desc} · {categoryTitle(categoryOf(item))} · {item.installed === false ? t('未安装') : item.enabled ? t('已启用') : t('已停用')}
                       {item.account?.loggedIn ? ` · ${t('已登录')}` : ''}
                       {manifest.version ? ` · ${String(manifest.version)}` : ''}
                     </small>

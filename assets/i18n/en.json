@@ -2229,5 +2229,7 @@
   "确认应用锁 PIN": "Confirm app lock PIN",
   "应用锁需要设置 PIN": "Set an app lock PIN first",
   "后台自动锁定（秒）": "Background auto-lock (seconds)",
-  "PIN 不正确": "Incorrect PIN"
+  "PIN 不正确": "Incorrect PIN",
+  "Google 翻译（微软备用）": "Google Translate (Microsoft fallback)",
+  "内置翻译会将所选标题、简介、标签、评论、正文、字幕、弹幕及搜索词发送至 Google 翻译。若遇限流或连接故障，相关文字会发送至微软翻译。命中当前语言词包的内容、账号凭据、Cookie 和阅读记录不会发送。": "Built-in translation sends selected titles, descriptions, tags, comments, text, subtitles, live comments and search terms to Google Translate. If Google limits requests or the connection fails, the text goes to Microsoft Translator. Dictionary matches, account credentials, cookies and reading history stay on your device."
 }
