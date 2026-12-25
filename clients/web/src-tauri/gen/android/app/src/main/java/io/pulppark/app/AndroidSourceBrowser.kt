@@ -416,10 +416,14 @@ internal class AndroidSourceBrowser(
         if (it in setOf("omit", "same-origin", "include")) it else "include"
       }
       val hasApiHeaders = hasApiRequestHeaders(input)
+      val crossOriginFetch = run {
+        val targetHost = runCatching { Uri.parse(input.optString("url")).host }.getOrNull()
+        !targetHost.isNullOrBlank() && !targetHost.equals(host, ignoreCase = true)
+      }
       val blankDocument = !input.optBoolean("allowDocument", true) ||
         (mediaSession == null && input.optString("redirect") == "error") ||
         credentials == "omit" ||
-        (mediaSession == null && hasApiHeaders)
+        (mediaSession == null && (hasApiHeaders || crossOriginFetch))
 
       val baseKey = "$source\u0000${origin.lowercase()}" + when {
         mediaSession != null -> "\u0000media:$mediaSession"
@@ -1001,6 +1005,11 @@ internal class AndroidSourceBrowser(
 
   private fun canReadDocument(input: JSONObject): Boolean {
     if (input.optString("redirect") == "error") return false
+    val originHost = runCatching { Uri.parse(input.optString("origin")).host }.getOrNull()
+    val targetHost = runCatching { Uri.parse(input.optString("url")).host }.getOrNull()
+    if (!originHost.isNullOrBlank() && !targetHost.isNullOrBlank() && !originHost.equals(targetHost, true)) {
+      return false
+    }
     if (!input.optBoolean("allowDocument", true) ||
       input.optBoolean("hasSiteHeaders") ||
       input.optString("method", "GET") != "GET" ||
@@ -1636,11 +1645,23 @@ internal class AndroidSourceBrowser(
     }
 
     val gateSelector = confirmation?.optString("selector").orEmpty()
+    val sanitizedHeaders = JSONObject()
+    input.optJSONObject("headers")?.let { rawHeaders ->
+      val keys = rawHeaders.keys()
+      while (keys.hasNext()) {
+        val key = keys.next()
+        val lower = key.lowercase()
+        if (lower in setOf("origin", "referer", "host", "cookie", "proxy-authorization", "user-agent")) {
+          continue
+        }
+        sanitizedHeaders.put(key, rawHeaders.optString(key))
+      }
+    }
     val payloadJson = JSONObject()
       .put("readySelector", confirmation?.optString("readySelector"))
       .put("url", input.optString("url"))
       .put("method", input.optString("method", "GET"))
-      .put("headers", input.optJSONObject("headers") ?: JSONObject())
+      .put("headers", sanitizedHeaders)
       .put("body", if (input.isNull("body")) JSONObject.NULL else input.opt("body"))
       .toString()
 

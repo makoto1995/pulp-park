@@ -57,6 +57,29 @@ pub fn authorize(url: &Url, domains: &[String]) -> Result<(), Error> {
     Ok(())
 }
 
+/// 判断两个 URL 是否属于同一可注册站点（eTLD+1 相同且同协议），用于允许声明域内
+/// 跨子域浏览器 CORS 请求（如 `www.fanbox.cc` → `api.fanbox.cc`），同时严格禁止跨站。
+pub fn same_site(a: &Url, b: &Url) -> bool {
+    if a.scheme() != b.scheme() {
+        return false;
+    }
+    let (Some(ha), Some(hb)) = (a.host_str(), b.host_str()) else {
+        return false;
+    };
+    let ha = ha.trim_end_matches('.').to_ascii_lowercase();
+    let hb = hb.trim_end_matches('.').to_ascii_lowercase();
+    if ha.is_empty() || hb.is_empty() {
+        return false;
+    }
+    if ha == hb {
+        return true;
+    }
+    match (psl::domain_str(&ha), psl::domain_str(&hb)) {
+        (Some(da), Some(db)) => da == db,
+        _ => false,
+    }
+}
+
 pub(crate) fn redirect(
     from: &Url,
     to: &Url,

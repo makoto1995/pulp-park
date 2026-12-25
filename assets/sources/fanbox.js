@@ -26,29 +26,86 @@
   return {session,apiHasSession,merged};
  }
  async function sessionCookie(source){return (await readCookies(source)).session;}
+ let preferBrowser=false;
  async function api(source,url,params,requireAuth=false){
-  const headers={Origin:HOME,Referer:HOME+'/',Accept:'application/json, text/plain, */*'};
+  const baseHeaders={Origin:HOME,Referer:HOME+'/',Accept:'application/json, text/plain, */*'};
+  const headers={...baseHeaders};
   const {session,apiHasSession,merged}=await readCookies(source);
   if(!session&&requireAuth)throw Park.error('LOGIN_REQUIRED',LOGIN);
   // 仅当 api.fanbox.cc 对应 Cookie Jar 缺失 FANBOXSESSID 时手动拼合完整 Cookie，
-  // 避免覆写 Cookie 头导致 park-net 丢弃 cf_clearance 等同域防护 Cookie。
+  // 避免覆写 Cookie 头导致 park-net 丢弃 cf_clearance 等同域防护 Cookie；
+  // 同时补写到根域，确保浏览器回退会话也能携带 FANBOXSESSID。
   if(session&&!apiHasSession){
+   try{await source.cookies.set(ROOT,{FANBOXSESSID:session});}catch(_){}
    merged.FANBOXSESSID=session;
    headers.Cookie=Object.entries(merged).map(([k,v])=>k+'='+v).join('; ');
   }
-  let r=await source.http.get(url,{params,headers,mode:'native'});
+  const runNative=()=>source.http.get(url,{params,headers,mode:'native'});
+  const runBrowser=()=>source.http.get(url,{params,headers:baseHeaders,origin:HOME+'/',mode:'browser'});
+  const requestOnce=async()=>{
+   if(preferBrowser){
+    try{
+     return await runBrowser();
+    }catch(err){
+     if(err?.code==='UNSUPPORTED'||err?.code==='BLOCKED'){
+      preferBrowser=false;
+      return await runNative();
+     }
+     if(err?.code==='NETWORK'){
+      throw Park.error('CONFIRM_REQUIRED','站点验证暂未完成',{url:HOME+'/',status:403});
+     }
+     throw err;
+    }
+   }
+   let r=null,nativeErr=null;
+   try{
+    r=await runNative();
+   }catch(err){
+    if(err?.code==='CLOUDFLARE'||err?.code==='CONNECTION'){
+     nativeErr=err;
+    }else{
+     throw err;
+    }
+   }
+   if(nativeErr||r.status===403||r.status===429){
+    try{
+     const br=await runBrowser();
+     if(br.status!==403)preferBrowser=true;
+     return br;
+    }catch(brErr){
+     if(brErr?.code==='UNSUPPORTED'||brErr?.code==='BLOCKED'){
+      if(nativeErr)throw nativeErr;
+      return r;
+     }
+     if(brErr?.code==='NETWORK'&&(nativeErr||r?.status===403)){
+      throw Park.error('CONFIRM_REQUIRED','站点验证暂未完成',{url:HOME+'/',status:403});
+     }
+     throw brErr;
+    }
+   }
+   return r;
+  };
+  let r=await requestOnce();
   if(r.status===429||(r.status>=500&&r.status<600)){
    await new Promise(resolve=>setTimeout(resolve,600));
-   r=await source.http.get(url,{params,headers,mode:'native'});
+   r=await requestOnce();
   }
-  if(r.status===401||(requireAuth&&[400,401,403].includes(r.status))||(r.status===400&&!session))throw Park.error('LOGIN_REQUIRED',LOGIN);
+  if(r.status===401||(requireAuth&&r.status===400)||(r.status===400&&!session))throw Park.error('LOGIN_REQUIRED',LOGIN);
+  if(r.status===403){
+   let detail='';
+   try{detail=String(r.json()?.error||'').trim();}catch(_){}
+   if(requireAuth&&detail)throw Park.error('LOGIN_REQUIRED',LOGIN);
+   // api.fanbox.cc 对未赞助付费帖返回 HTTP 200 + isRestricted:true；
+   // HTTP 403 通常为 Cloudflare/风控拦截，引导站点验证以刷新浏览器会话。
+   throw Park.error('CONFIRM_REQUIRED','站点验证暂未完成',{url:HOME+'/',status:403});
+  }
   if(r.status===429)throw Park.error('RATE_LIMITED','请求过于频繁，请稍后重试',{status:429});
   if(r.status===404)throw Park.error('NOT_FOUND','内容不存在或已被移除',{status:404});
   if(r.status>=500)throw Park.error('HTTP','pixivFANBOX 服务暂时不可用（HTTP '+r.status+'）',{status:r.status});
   if(!r.ok){
    let detail='';
    try{detail=String(r.json()?.error||'').trim();}catch(_){}
-   throw Park.error(r.status===403?'BLOCKED':'HTTP',detail?`pixivFANBOX 请求失败（HTTP ${r.status}: ${detail}）`:`pixivFANBOX 请求失败（HTTP ${r.status}）`,{status:r.status});
+   throw Park.error('HTTP',detail?`pixivFANBOX 请求失败（HTTP ${r.status}: ${detail}）`:`pixivFANBOX 请求失败（HTTP ${r.status}）`,{status:r.status});
   }
   return r.json().body;
  }
@@ -165,7 +222,7 @@
   "ru":{"创作者目录订阅，支持公开预览与登录后查看已支持内容":"Подписки на авторов: публичные превью и материалы для спонсоров после входа","支持公开目录与封面预览；登录 pixivFANBOX 后可读取已支持创作者的正文与原图。":"Доступны публичные каталоги и обложки; войдите, чтобы читать посты и оригиналы поддерживаемых авторов.","pixivFANBOX 账号":"Аккаунт pixivFANBOX","登录后可查看已支持与关注创作者的正文与原图；Cookie 仅保存在本机。":"Войдите для просмотра постов и оригинальных изображений поддерживаемых авторов. Cookie хранятся только на устройстве.","粘贴 pixivFANBOX 的 FANBOXSESSID 值":"Вставьте значение FANBOXSESSID pixivFANBOX","请登录 pixivFANBOX；Cookie 可能已过期，请重新登录":"Войдите в pixivFANBOX. Возможно, срок действия Cookie истёк","pixivFANBOX Cookie 格式无效":"Некорректный формат Cookie pixivFANBOX","pixivFANBOX 请求失败，请检查网络后重试":"Запрос pixivFANBOX не удался. Проверьте сеть и повторите"},
   "ar":{"创作者目录订阅，支持公开预览与登录后查看已支持内容":"اشتراكات المبدعين مع معاينات عامة ومحتوى الداعمين بعد تسجيل الدخول","支持公开目录与封面预览；登录 pixivFANBOX 后可读取已支持创作者的正文与原图。":"يدعم القوائم والمعاينات العامة؛ سجّل الدخول لقراءة منشورات وصور المبدعين الذين تدعمهم.","pixivFANBOX 账号":"حساب pixivFANBOX","登录后可查看已支持与关注创作者的正文与原图；Cookie 仅保存在本机。":"سجّل الدخول لعرض منشورات وصور المبدعين الذين تدعمهم أو تتابعهم. تُحفظ ملفات Cookie على الجهاز فقط.","粘贴 pixivFANBOX 的 FANBOXSESSID 值":"الصق قيمة FANBOXSESSID من pixivFANBOX","请登录 pixivFANBOX；Cookie 可能已过期，请重新登录":"سجّل الدخول إلى pixivFANBOX. قد تكون صلاحية Cookie قد انتهت","pixivFANBOX Cookie 格式无效":"تنسيق Cookie الخاص بـ pixivFANBOX غير صالح","pixivFANBOX 请求失败，请检查网络后重试":"فشل طلب pixivFANBOX. تحقّق من الشبكة وحاول مجدداً"}
  },
- key:'fanbox',name:'pixivFANBOX',version:'0.0.15',minAppVersion:'0.13.6',type:'comic',category:'other',homepage:HOME,domains:['fanbox.cc','pixiv.pximg.net'],imageHeaders:{Referer:HOME+'/'},network:{vpnHint:true},description:'创作者目录订阅，支持公开预览与登录后查看已支持内容',idExample:'rosuuri',
+ key:'fanbox',name:'pixivFANBOX',version:'0.0.16',minAppVersion:'0.13.6',type:'comic',category:'other',homepage:HOME,domains:['fanbox.cc','pixiv.pximg.net'],imageHeaders:{Referer:HOME+'/'},network:{vpnHint:true},description:'创作者目录订阅，支持公开预览与登录后查看已支持内容',idExample:'rosuuri',
  account:{
   type:'cookies',title:'pixivFANBOX 账号',required:false,
   hint:'登录后可查看已支持与关注创作者的正文与原图；Cookie 仅保存在本机。',
@@ -195,9 +252,12 @@
    const session=await sessionCookie(this);
    if(!session)return {loggedIn:false,configured:false,name:''};
    const account=this.store.get('account')||{};
-   const r=await this.http.get(BASE+'/creator.listFollowing',{headers:{Origin:HOME,Referer:HOME+'/',Accept:'application/json, text/plain, */*',Cookie:'FANBOXSESSID='+session}});
-   if([400,401,403].includes(r.status))return {loggedIn:false,configured:true,name:account.name||''};
-   if(!r.ok)throw Park.error('HTTP','pixivFANBOX 请求失败，请检查网络后重试',{status:r.status});
+   try{
+    await api(this,BASE+'/creator.listFollowing',undefined,true);
+   }catch(err){
+    if(err?.code==='LOGIN_REQUIRED')return {loggedIn:false,configured:true,name:account.name||''};
+    throw err;
+   }
    try{const apiCookies=await this.cookies.get(BASE+'/');if(apiCookies?.FANBOXSESSID!==session)await this.cookies.set(ROOT,{FANBOXSESSID:session});}catch(_){}
    const userId=session.split('_')[0];
    return {loggedIn:true,configured:true,name:account.name||('Pixiv '+userId)};

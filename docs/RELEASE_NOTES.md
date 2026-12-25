@@ -1,17 +1,17 @@
 ## 中文
 
 ### 修复
-- 打通桌面端与安卓端应用内插件热更新与回滚能力，支持在站点设置页直接检查、审阅权限变更并更新或回滚插件，以及在来源管理页检查官方三频道更新与预览安装。
-- 修复查看单帖详情时误命中频道列表残缺预览缓存导致无法重新拉取完整正文与原图的问题。
+- 支持浏览器网络层在同站声明子域之间发起带凭证的 CORS 请求（例如 `www.fanbox.cc` → `api.fanbox.cc`），同时严格保留公网 HTTPS、声明域白名单与同站隔离边界，解决原生 TLS 指纹被 Cloudflare 拦截返回 403 时无法回退浏览器会话的问题。
+- 同步修复安卓 WebView 与桌面端无头浏览器在跨子域请求时的空文档来源、Cookie 凭证模式及 CORS 预检处理。
 
 ### 插件更新
-- pixivFANBOX 0.0.14：改用不依赖帖子类型的全量正文、图片、外链与附件提取，降低详情拉取并发并增加限流自动重试，修正需赞助但未返回正文时的锁定状态判定。
+- pixivFANBOX 0.0.16：保留同域 Cookie Jar 与防护 Cookie，原生接口遇到 403/429 或 Cloudflare 拦截时自动切换至同站浏览器会话请求并沿用该模式，遇持续拦截时引导站点验证而非误报无权限。
 
 ## English
 
 ### Fixes
-- Completed in-app plugin hot-update and rollback support on desktop and Android, enabling per-site update checks, permission diff review, rollback to bundled scripts, and official 3-channel update checks in Sources management.
-- Fixed single-post detail views serving stale preview-only summaries from channel cache instead of reloading full post content and original images via plugin detail.
+- Added same-site declared-subdomain support for browser-mode CORS requests (e.g. `www.fanbox.cc` → `api.fanbox.cc`) while strictly preserving public HTTPS, declared-domain allowlists, and same-site isolation, allowing authenticated API calls blocked by Cloudflare TLS checks to fall back seamlessly to the browser session.
+- Updated Android WebView and desktop CDP fetch execution to use the declared origin document, include same-site credentials, sanitize forbidden fetch headers, and pass through CORS preflight responses cleanly.
 
 ### Plugin updates
-- pixivFANBOX 0.0.14: Switched to type-agnostic extraction of full text, images, embeds, and attachments, reduced post detail concurrency with rate-limit retry, and fixed lock detection when paid posts return no body.
+- pixivFANBOX 0.0.16: Preserves the site cookie jar and protection cookies, automatically switches to same-site browser requests on 403/429 or Cloudflare interception, and prompts for site verification instead of reporting a misleading permission error.

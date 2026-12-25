@@ -309,11 +309,12 @@ impl NativeHost {
             || !park_net::public_https(&origin)
             || origin.path() != "/"
             || origin.query().is_some()
-            || origin.origin() != url.origin()
+            || (origin.origin() != url.origin() && !park_net::same_site(&origin, &url))
         {
             return Err(Error::Blocked);
         }
         park_net::authorize(&url, &self.domains).map_err(|_| Error::Blocked)?;
+        park_net::authorize(&origin, &self.domains).map_err(|_| Error::Blocked)?;
         let method = Method::from_bytes(
             args["method"]
                 .as_str()
@@ -944,5 +945,71 @@ mod browser_tests {
             &Invocation::new(Duration::from_secs(6))).unwrap();
         assert_eq!(fw_res["status"], 403);
         assert_eq!(fw_browser.calls.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn browser_allows_same_site_subdomain_but_blocks_cross_site_origin() {
+        struct EchoBrowser(Mutex<Vec<Value>>);
+        impl BrowserTransport for EchoBrowser {
+            fn request(&self, _: &str, input: Value, _: &Invocation) -> Result<Value, Error> {
+                self.0.lock().unwrap().push(input.clone());
+                Ok(json!({
+                    "status": 200,
+                    "url": input["url"],
+                    "headers": {"content-type": "application/json"},
+                    "bodyBase64": "e30=",
+                }))
+            }
+        }
+        let root = tempfile::tempdir().unwrap();
+        let sessions = Sessions::new(root.path());
+        let transport = Arc::new(Transport::new(None, Transport::public_roots()).unwrap());
+        let browser = Arc::new(EchoBrowser(Mutex::new(Vec::new())));
+        let host = NativeHost::registered_with_browser(
+            root.path(),
+            "fanbox",
+            vec!["fanbox.cc".into(), "pixiv.pximg.net".into()],
+            Value::Null,
+            &sessions,
+            transport,
+            None,
+            Some(browser.clone()),
+        )
+        .unwrap();
+
+        let ok = host
+            .browser_request(
+                json!({
+                    "url": "https://api.fanbox.cc/post.info?postId=1",
+                    "origin": "https://www.fanbox.cc/",
+                    "method": "GET"
+                }),
+                &Invocation::new(Duration::from_secs(5)),
+            )
+            .unwrap();
+        assert_eq!(ok["status"], 200);
+        assert_eq!(browser.0.lock().unwrap()[0]["origin"], "https://www.fanbox.cc/");
+
+        // Cross-site request even when both domains are declared must still be blocked.
+        let cross_site = host.browser_request(
+            json!({
+                "url": "https://pixiv.pximg.net/image.jpg",
+                "origin": "https://www.fanbox.cc/",
+                "method": "GET"
+            }),
+            &Invocation::new(Duration::from_secs(5)),
+        );
+        assert!(matches!(cross_site, Err(Error::Blocked)));
+
+        // Undeclared origin must be blocked.
+        let undeclared = host.browser_request(
+            json!({
+                "url": "https://api.fanbox.cc/post.info?postId=1",
+                "origin": "https://evil.example/",
+                "method": "GET"
+            }),
+            &Invocation::new(Duration::from_secs(5)),
+        );
+        assert!(matches!(undeclared, Err(Error::Blocked)));
     }
 }

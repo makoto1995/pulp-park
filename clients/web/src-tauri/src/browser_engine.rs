@@ -1222,7 +1222,7 @@ async fn run_fetch_mode(
     events: &mut mpsc::UnboundedReceiver<CdpEvent>,
     p: FetchParams<'_>,
 ) -> Result<Value, &'static str> {
-    let blank_origin = p.target_url.origin().ascii_serialization();
+    let blank_origin = p.origin_url.origin().ascii_serialization();
     let blank_url = format!("{blank_origin}/.park-read");
 
     cdp.send(
@@ -1301,6 +1301,8 @@ async fn run_fetch_mode(
     // Trigger in-page fetch() while capturing the exact response stream at CDP Fetch response stage.
     let cred_str = if p.credentials == "omit" {
         "omit"
+    } else if p.target_url.origin() != p.origin_url.origin() {
+        "include"
     } else {
         "same-origin"
     };
@@ -1378,6 +1380,16 @@ async fn run_fetch_mode(
                     || ev.params.get("responseErrorReason").is_some();
 
                 if is_response {
+                    let req_method = ev.params["request"]["method"].as_str().unwrap_or("");
+                    if req_method.eq_ignore_ascii_case("OPTIONS") && !p.method.eq_ignore_ascii_case("OPTIONS") {
+                        let _ = cdp.send(
+                            Some(session_id),
+                            "Fetch.continueResponse",
+                            json!({ "requestId": req_id }),
+                            Duration::from_secs(3),
+                        ).await;
+                        continue;
+                    }
                     if let Some(reason) = ev.params["responseErrorReason"].as_str() {
                         let _ = cdp.send(
                             Some(session_id),

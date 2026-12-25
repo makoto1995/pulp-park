@@ -7,7 +7,7 @@ mod read_scope;
 mod session;
 mod transport;
 mod web_player;
-pub use policy::{authorize, public_address};
+pub use policy::{authorize, public_address, same_site};
 pub use read_scope::ReadScope;
 pub use session::{Purpose, Session, Sessions, SiteWindow};
 pub use transport::{public_https, public_image_https, Request, Response, Transport, WireResponse};

@@ -190,15 +190,29 @@
   function createHttp(source, invocation) {
     const defaults = source.network || {};
 
+    function sameSiteOrigin(a, b) {
+      if (!a || !b) return false;
+      if (a.origin === b.origin) return true;
+      const ha = a.hostname.toLowerCase();
+      const hb = b.hostname.toLowerCase();
+      const domains = Array.isArray(source.domains) ? source.domains : [];
+      return domains.some((raw) => {
+        const d = String(raw || '').trim().replace(/^\*?\./, '').toLowerCase();
+        return d && d.includes('.') &&
+          (ha === d || ha.endsWith('.' + d)) &&
+          (hb === d || hb.endsWith('.' + d));
+      });
+    }
+
     function canBrowserFallback(request) {
       const method = String(request.method || 'GET').toUpperCase();
       const target = url.site(source, request.url);
-      const origin = request.origin || target?.origin;
+      const originUrl = request.origin ? url.site(source, request.origin) : target;
       const read = ((method === 'GET' || method === 'HEAD') && request.body === undefined) ||
         (method === 'POST' && request.readOnly === true && typeof request.body === 'string' && request.body.length <= 2097152);
       return request.mode === 'auto' && request.followRedirects !== false && request.connectAddress === undefined && read &&
         request.bodyBase64 === undefined &&
-        !!target && !!origin && target.origin === origin;
+        !!target && !!originUrl && sameSiteOrigin(target, originUrl);
     }
 
     function responseText(response, request) {
