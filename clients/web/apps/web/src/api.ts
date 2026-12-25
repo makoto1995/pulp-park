@@ -849,6 +849,8 @@ export const api = {
   sources: (params: { limit?: number; cursor?: string } = {}) =>
     sharedGet<ApiEnvelope<Source>>('/api/v1/sources' + query(params)),
   source: (source: string, signal?: AbortSignal) => request<Source>('/api/v1/sources/' + enc(source), { signal }),
+  sourceCheckUpdate: (source: string, signal?: AbortSignal) =>
+    request<Source>('/api/v1/sources/' + enc(source) + '?checkUpdate=1', { signal }),
   uninstallSource: (source: string) =>
     request<{ removed: boolean }>('/api/v1/sources/' + enc(source), {
       method: 'DELETE',

@@ -1467,7 +1467,7 @@ export function SourcePage({
     setBusy(true);
     setMessage('');
     try {
-      const value = (await api.source(source)) as ReviewSource;
+      const value = (await api.sourceCheckUpdate(source)) as ReviewSource;
       if (!value.candidate) {
         setMessage(value.installed !== false ? t('当前已是最新版本') : t('服务端未提供可信候选包'));
         return;
@@ -1484,7 +1484,7 @@ export function SourcePage({
     if (!review) return;
     setBusy(true);
     try {
-      const latest = (await api.source(source)) as ReviewSource;
+      const latest = (await api.sourceCheckUpdate(source)) as ReviewSource;
       if (JSON.stringify([latest.version, latest.candidate]) !== JSON.stringify([review.version, review.candidate])) {
         setReview(latest);
         throw new Error(t('候选包或当前版本已变化，请重新审阅后确认'));

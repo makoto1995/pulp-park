@@ -22,7 +22,7 @@
 
 ## Descarga y plataformas
 
-- **Versión actual**: [v1.0.26](https://github.com/makoto1995/pulp-park/releases/tag/v1.0.26)
+- **Versión actual**: [v1.0.27](https://github.com/makoto1995/pulp-park/releases/tag/v1.0.27)
 
 Esta bifurcación unifica **Windows, Linux y Android** sobre un único núcleo en Rust puro + Tauri v2 y una interfaz adaptable, ofreciendo el mismo flujo de Suscripciones / Biblioteca / Fuentes / Ajustes en las tres plataformas:
 

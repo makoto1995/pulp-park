@@ -183,14 +183,52 @@ async fn list_sources(
 async fn get_source(
     State(state): State<Arc<AppState>>,
     Path(key): Path<String>,
+    Query(q): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, ApiError> {
+    let check_update = q
+        .get("checkUpdate")
+        .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
     let st = state.clone();
     let k = key.clone();
     let found = tokio::task::spawn_blocking(move || -> Result<Value, ApiError> {
         let all = load_all_sources_sync(&st)?;
-        all.into_iter()
+        let mut row = all
+            .into_iter()
             .find(|s| s["source"].as_str() == Some(&k))
-            .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))
+            .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))?;
+        if check_update {
+            let app_ver = env!("CARGO_PKG_VERSION").to_string();
+            if let Ok(upd) = st.service.check_plugin_updates(Request::new()) {
+                for change in upd.items() {
+                    let desc: Value =
+                        serde_json::from_str(&change.description()).unwrap_or(Value::Null);
+                    if desc["existing"]["key"].as_str() == Some(k.as_str())
+                        && desc["entry"].is_object()
+                    {
+                        let entry_url = desc["entry"]["url"].as_str().unwrap_or("").to_string();
+                        let offer = st.service.preview_plugin_change(
+                            change,
+                            app_ver,
+                            Request::new(),
+                        )?;
+                        let preview = crate::routes_accounts::build_preview_payload(
+                            &st,
+                            offer,
+                            &entry_url,
+                            Some(format!("source:{k}")),
+                        )?;
+                        row["candidate"] = json!({
+                            "manifest": preview["manifest"],
+                            "version": preview["version"],
+                            "sha256": preview["sha256"],
+                            "permissions": preview["permissions"],
+                        });
+                        break;
+                    }
+                }
+            }
+        }
+        Ok(row)
     })
     .await
     .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
@@ -235,13 +273,120 @@ async fn enable_source(
 async fn update_source(
     State(state): State<Arc<AppState>>,
     Path(key): Path<String>,
-) -> Json<Value> {
-    Json(json!({
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, ApiError> {
+    let payload = body.map(|Json(v)| v).unwrap_or_else(|| json!({}));
+    let action = payload["action"].as_str().unwrap_or("update").to_string();
+    let expected_sha = payload["expectedSha256"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let expected_ver = payload["expectedVersion"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let st = state.clone();
+    let k = key.clone();
+    let updated = tokio::task::spawn_blocking(move || -> Result<bool, ApiError> {
+        let app_ver = env!("CARGO_PKG_VERSION").to_string();
+        if action == "rollback" {
+            let reg_raw = st.service.plugin_registry(Request::new())?;
+            let reg: Value = serde_json::from_str(&reg_raw).unwrap_or(Value::Null);
+            let old = reg["sources"]
+                .as_array()
+                .and_then(|arr| arr.iter().find(|r| r["key"].as_str() == Some(k.as_str())))
+                .cloned()
+                .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))?;
+            let scripts = crate::embedded::EmbeddedBundledScripts;
+            let bundled = park_ffi::BundledScripts::asset(&scripts, format!("{k}.js"));
+            let offer = st.service.preview_installed_plugin(
+                old.to_string(),
+                "restore".into(),
+                bundled,
+                app_ver,
+                Request::new(),
+            )?;
+            st.service.confirm_plugin(
+                offer,
+                Box::new(crate::routes_accounts::NoopRecoveryBrowser),
+                Request::new(),
+            )?;
+            return Ok(true);
+        }
+        let cache_key = format!("source:{k}");
+        let offer = if let Some((cached_offer, meta)) = st.take_plugin_offer(&cache_key) {
+            if let Some(ref exp_sha) = expected_sha {
+                if !meta["sha256"]
+                    .as_str()
+                    .unwrap_or("")
+                    .eq_ignore_ascii_case(exp_sha)
+                {
+                    return Err(ApiError::new(StatusCode::CONFLICT, "CHECKSUM_MISMATCH"));
+                }
+            }
+            if let Some(ref exp_ver) = expected_ver {
+                if meta["version"].as_str() != Some(exp_ver.as_str()) {
+                    return Err(ApiError::new(StatusCode::CONFLICT, "VERSION_MISMATCH"));
+                }
+            }
+            Some(cached_offer)
+        } else {
+            let upd = st.service.check_plugin_updates(Request::new())?;
+            let mut matched = None;
+            for change in upd.items() {
+                let desc: Value =
+                    serde_json::from_str(&change.description()).unwrap_or(Value::Null);
+                if desc["existing"]["key"].as_str() == Some(k.as_str())
+                    && desc["entry"].is_object()
+                {
+                    if let Some(ref exp_sha) = expected_sha {
+                        if !desc["entry"]["sha256"]
+                            .as_str()
+                            .unwrap_or("")
+                            .eq_ignore_ascii_case(exp_sha)
+                        {
+                            return Err(ApiError::new(StatusCode::CONFLICT, "CHECKSUM_MISMATCH"));
+                        }
+                    }
+                    if let Some(ref exp_ver) = expected_ver {
+                        if desc["entry"]["version"].as_str() != Some(exp_ver.as_str()) {
+                            return Err(ApiError::new(StatusCode::CONFLICT, "VERSION_MISMATCH"));
+                        }
+                    }
+                    matched = Some(st.service.preview_plugin_change(
+                        change,
+                        app_ver.clone(),
+                        Request::new(),
+                    )?);
+                    break;
+                }
+            }
+            matched
+        };
+        let Some(offer) = offer else {
+            return Ok(false);
+        };
+        st.service.confirm_plugin(
+            offer,
+            Box::new(crate::routes_accounts::NoopRecoveryBrowser),
+            Request::new(),
+        )?;
+        Ok(true)
+    })
+    .await
+    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    if updated {
+        state.clear_manifest_cache();
+        state.emit_event("source.updated", json!({ "source": key, "updated": true }));
+    }
+    Ok(Json(json!({
         "source": key,
-        "updated": false,
-        "status": "up_to_date",
+        "updated": updated,
+        "status": if updated { "completed" } else { "up_to_date" },
         "requestId": state.req_id(),
-    }))
+    })))
 }
 
 async fn source_filter_options(

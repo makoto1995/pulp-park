@@ -22,7 +22,7 @@
 
 ## Download and platforms
 
-- **Current release**: [v1.0.26](https://github.com/makoto1995/pulp-park/releases/tag/v1.0.26)
+- **Current release**: [v1.0.27](https://github.com/makoto1995/pulp-park/releases/tag/v1.0.27)
 
 This fork unifies **Windows, Linux, and Android** on a single Pure-Rust + Tauri v2 core and responsive UI, delivering the same Subscriptions / Library / Sources / Settings workflow everywhere:
 

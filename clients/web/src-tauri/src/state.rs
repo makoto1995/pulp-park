@@ -417,6 +417,7 @@ pub struct AppState {
     pub web_players: Mutex<HashMap<String, NativeWebPlayerSession>>,
     pub game_sessions: Mutex<HashMap<String, NativeGameSession>>,
     pub game_offers_cache: Mutex<HashMap<(String, String), Arc<park_ffi::GameOffers>>>,
+    pub plugin_offers: Mutex<HashMap<String, (Arc<park_ffi::PluginOffer>, Value, u64)>>,
     pub verifications: Mutex<HashMap<String, Arc<ManualRead>>>,
     pub account_snapshots: Mutex<HashMap<String, AccountStatusSnapshot>>,
     pub logs: Mutex<Vec<DiagnosticEntry>>,
@@ -494,6 +495,7 @@ impl AppState {
             web_players: Mutex::new(HashMap::new()),
             game_sessions: Mutex::new(HashMap::new()),
             game_offers_cache: Mutex::new(HashMap::new()),
+            plugin_offers: Mutex::new(HashMap::new()),
             verifications: Mutex::new(HashMap::new()),
             account_snapshots: Mutex::new(initial_accounts),
             logs: Mutex::new(initial_logs),
@@ -504,6 +506,28 @@ impl AppState {
 
     pub fn req_id(&self) -> String {
         format!("req-{}", self.next_id.fetch_add(1, Ordering::Relaxed))
+    }
+
+    pub fn store_plugin_offer(
+        &self,
+        key: Option<String>,
+        offer: Arc<park_ffi::PluginOffer>,
+        meta: Value,
+    ) -> (String, u64) {
+        let now = now_ms();
+        let expires = now + 10 * 60 * 1000;
+        let id = key.unwrap_or_else(|| format!("cand_{}", random_hex(12)));
+        let mut guard = self.plugin_offers.lock().unwrap();
+        guard.retain(|_, (_, _, exp)| *exp > now);
+        guard.insert(id.clone(), (offer, meta, expires));
+        (id, expires)
+    }
+
+    pub fn take_plugin_offer(&self, id: &str) -> Option<(Arc<park_ffi::PluginOffer>, Value)> {
+        let now = now_ms();
+        let mut guard = self.plugin_offers.lock().unwrap();
+        guard.retain(|_, (_, _, exp)| *exp > now);
+        guard.remove(id).map(|(offer, meta, _)| (offer, meta))
     }
 
     pub fn emit_event(&self, event_type: &str, payload: Value) {

@@ -7,7 +7,7 @@ use axum::{
 };
 use park_ffi::{RecoveryBrowser, Request};
 
-struct NoopRecoveryBrowser;
+pub(crate) struct NoopRecoveryBrowser;
 impl RecoveryBrowser for NoopRecoveryBrowser {
     fn set_cookie(&self, _source: String, _url: String, _header: String) -> bool {
         true
@@ -15,6 +15,99 @@ impl RecoveryBrowser for NoopRecoveryBrowser {
     fn flush(&self) -> bool {
         true
     }
+}
+
+fn collect_manifest_permissions(manifest: &Value) -> std::collections::BTreeSet<String> {
+    let mut out = std::collections::BTreeSet::new();
+    if let Some(domains) = manifest["domains"].as_array() {
+        for d in domains.iter().filter_map(Value::as_str) {
+            out.insert(format!("domain:{d}"));
+        }
+    }
+    if let Some(mode) = manifest["network"]["mode"].as_str() {
+        out.insert(format!("network:{mode}"));
+    }
+    if let Some(domains) = manifest["media"]["domains"].as_array() {
+        for d in domains.iter().filter_map(Value::as_str) {
+            out.insert(format!("media:{d}"));
+        }
+    }
+    if let Some(domains) = manifest["imageNetwork"]["domains"].as_array() {
+        for d in domains.iter().filter_map(Value::as_str) {
+            out.insert(format!("image:{d}"));
+        }
+    }
+    if let Some(acc) = manifest["account"]["type"].as_str() {
+        out.insert(format!("account:{acc}"));
+    }
+    out
+}
+
+pub(crate) fn manifest_permissions_diff(old_manifest: Option<&Value>, new_manifest: &Value) -> Value {
+    let before = old_manifest
+        .map(collect_manifest_permissions)
+        .unwrap_or_default();
+    let after = collect_manifest_permissions(new_manifest);
+    let added: Vec<String> = after.difference(&before).cloned().collect();
+    let removed: Vec<String> = before.difference(&after).cloned().collect();
+    json!({ "added": added, "removed": removed })
+}
+
+pub(crate) fn build_preview_payload(
+    st: &AppState,
+    offer: Arc<park_ffi::PluginOffer>,
+    fallback_url: &str,
+    cache_key: Option<String>,
+) -> Result<Value, ApiError> {
+    let desc: Value =
+        serde_json::from_str(&offer.description()).unwrap_or_else(|_| json!({}));
+    let manifest = desc["manifest"].clone();
+    let source = manifest["key"]
+        .as_str()
+        .or_else(|| desc["existing"]["key"].as_str())
+        .unwrap_or("")
+        .to_string();
+    let version = manifest["version"].as_str().unwrap_or("").to_string();
+    let sha256 = desc["sha256"].as_str().unwrap_or("").to_string();
+    let url = desc["url"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .unwrap_or(fallback_url)
+        .to_string();
+    let current_version = desc["existing"]["version"].as_str().map(str::to_string);
+    let current_sha256 = desc["existing"]["sha256"].as_str().map(str::to_string);
+    let official = desc["origin"].as_str() == Some("official");
+    let old_manifest = (!source.is_empty())
+        .then(|| st.manifest_value(&source).ok())
+        .flatten();
+    let permissions = manifest_permissions_diff(old_manifest.as_ref(), &manifest);
+    let meta = json!({
+        "source": source,
+        "manifest": manifest,
+        "version": version,
+        "sha256": sha256,
+        "url": url,
+        "currentVersion": current_version,
+        "currentSha256": current_sha256,
+        "permissions": permissions,
+        "official": official,
+    });
+    let (candidate_id, expires_at) = st.store_plugin_offer(cache_key, offer, meta.clone());
+    Ok(json!({
+        "candidateId": candidate_id,
+        "source": meta["source"],
+        "manifest": meta["manifest"],
+        "version": meta["version"],
+        "sha256": meta["sha256"],
+        "url": meta["url"],
+        "expiresAt": expires_at,
+        "currentVersion": meta["currentVersion"],
+        "currentSha256": meta["currentSha256"],
+        "permissions": meta["permissions"],
+        "official": meta["official"],
+        "preview": desc,
+        "requestId": st.req_id(),
+    }))
 }
 use serde_json::{json, Value};
 use std::{collections::HashMap, sync::Arc};
@@ -65,6 +158,11 @@ pub fn router() -> Router<Arc<AppState>> {
             "/api/v1/source-packages/repository",
             post(pkg_repository),
         )
+        .route(
+            "/api/v1/source-packages/repository-preview",
+            post(pkg_repository_preview),
+        )
+        .route("/api/v1/source-packages/check", post(pkg_check))
         .route("/api/v1/source-packages/updates", post(pkg_updates))
         .route("/api/v1/source-packages/preview", post(pkg_preview))
         .route("/api/v1/source-packages/install", post(pkg_install))
@@ -1429,8 +1527,56 @@ async fn pkg_repository(
     let raw = tokio::task::spawn_blocking(move || svc.plugin_repository(url, Request::new()))
         .await
         .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
-    let items: Value = serde_json::from_str(&raw).unwrap_or_else(|_| json!([]));
-    Ok(Json(json!({ "items": items, "requestId": state.req_id() })))
+    let parsed: Value = serde_json::from_str(&raw).unwrap_or_else(|_| json!([]));
+    let entries = if parsed.is_array() {
+        parsed
+    } else if let Some(arr) = parsed.get("sources").or_else(|| parsed.get("entries")).cloned() {
+        arr
+    } else {
+        json!([])
+    };
+    Ok(Json(json!({
+        "entries": entries,
+        "items": entries,
+        "failures": {},
+        "requestId": state.req_id(),
+    })))
+}
+
+async fn pkg_check(State(state): State<Arc<AppState>>) -> Result<Json<Value>, ApiError> {
+    let svc = state.service.clone();
+    let out = tokio::task::spawn_blocking(move || -> Result<Value, ApiError> {
+        let upd = svc.check_plugin_updates(Request::new())?;
+        let mut updates = Vec::new();
+        let mut withdrawn = Vec::new();
+        for change in upd.items() {
+            let desc: Value = serde_json::from_str(&change.description()).unwrap_or(Value::Null);
+            let old = &desc["existing"];
+            let entry = &desc["entry"];
+            if entry.is_object() {
+                updates.push(json!({
+                    "entry": entry,
+                    "currentVersion": old["version"].as_str().unwrap_or(""),
+                }));
+            } else if let Some(src) = old["key"].as_str() {
+                withdrawn.push(json!({
+                    "source": src,
+                    "version": old["version"].as_str().unwrap_or(""),
+                }));
+            }
+        }
+        Ok(json!({
+            "complete": !upd.incomplete(),
+            "failures": {},
+            "updates": updates,
+            "withdrawn": withdrawn,
+        }))
+    })
+    .await
+    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    let mut resp = out;
+    resp["requestId"] = json!(state.req_id());
+    Ok(Json(resp))
 }
 
 async fn pkg_updates(State(state): State<Arc<AppState>>) -> Result<Json<Value>, ApiError> {
@@ -1448,42 +1594,153 @@ async fn pkg_updates(State(state): State<Arc<AppState>>) -> Result<Json<Value>, 
     Ok(Json(json!({ "items": items, "requestId": state.req_id() })))
 }
 
+async fn pkg_repository_preview(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    let repo_url = body["url"].as_str().unwrap_or("").trim().to_string();
+    let key = body["key"].as_str().unwrap_or("").trim().to_string();
+    let official = body["official"].as_bool() == Some(true);
+    if repo_url.is_empty() || key.is_empty() {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"));
+    }
+    let st = state.clone();
+    let out = tokio::task::spawn_blocking(move || -> Result<Value, ApiError> {
+        let app_ver = env!("CARGO_PKG_VERSION").to_string();
+        if official {
+            let upd = st.service.check_plugin_updates(Request::new())?;
+            for change in upd.items() {
+                let desc: Value =
+                    serde_json::from_str(&change.description()).unwrap_or(Value::Null);
+                if desc["existing"]["key"].as_str() == Some(key.as_str())
+                    && desc["entry"].is_object()
+                {
+                    let entry_url = desc["entry"]["url"]
+                        .as_str()
+                        .unwrap_or(&repo_url)
+                        .to_string();
+                    let offer =
+                        st.service
+                            .preview_plugin_change(change, app_ver, Request::new())?;
+                    return build_preview_payload(&st, offer, &entry_url, None);
+                }
+            }
+        }
+        let raw = st
+            .service
+            .plugin_repository(repo_url.clone(), Request::new())?;
+        let parsed: Value = serde_json::from_str(&raw).unwrap_or_else(|_| json!([]));
+        let list = if parsed.is_array() {
+            parsed.as_array().cloned().unwrap_or_default()
+        } else {
+            parsed["sources"]
+                .as_array()
+                .or_else(|| parsed["entries"].as_array())
+                .cloned()
+                .unwrap_or_default()
+        };
+        let entry = list
+            .into_iter()
+            .find(|e| e["key"].as_str() == Some(key.as_str()))
+            .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))?;
+        let entry_url = entry["url"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "INVALID_ENTRY"))?
+            .to_string();
+        let expected_sha = entry["sha256"].as_str().map(str::to_string);
+        let offer = if official {
+            st.service
+                .preview_plugin_url(entry_url.clone(), expected_sha, app_ver, Request::new())?
+        } else {
+            st.service.preview_repository_plugin(
+                entry_url.clone(),
+                expected_sha,
+                Some(repo_url),
+                Some(key),
+                app_ver,
+                Request::new(),
+            )?
+        };
+        build_preview_payload(&st, offer, &entry_url, None)
+    })
+    .await
+    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    Ok(Json(out))
+}
+
 async fn pkg_preview(
     State(state): State<Arc<AppState>>,
     Json(body): Json<Value>,
 ) -> Result<Json<Value>, ApiError> {
-    let svc = state.service.clone();
-    let desc = tokio::task::spawn_blocking(move || -> Result<Value, ApiError> {
+    let st = state.clone();
+    let out = tokio::task::spawn_blocking(move || -> Result<Value, ApiError> {
         let app_ver = env!("CARGO_PKG_VERSION").to_string();
-        let offer = if let Some(script) = body["script"].as_str() {
-            svc.preview_plugin_file(script.as_bytes().to_vec(), app_ver, Request::new())?
+        let expected_sha = body["sha256"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let (offer, fallback_url) = if let Some(script) = body["script"].as_str() {
+            (
+                st.service
+                    .preview_plugin_file(script.as_bytes().to_vec(), app_ver, Request::new())?,
+                String::new(),
+            )
         } else if let Some(url) = body["url"].as_str() {
-            svc.preview_plugin_url(url.to_string(), None, app_ver, Request::new())?
+            (
+                st.service
+                    .preview_plugin_url(url.to_string(), expected_sha, app_ver, Request::new())?,
+                url.to_string(),
+            )
         } else {
             return Err(ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"));
         };
-        Ok(serde_json::from_str(&offer.description()).unwrap_or_else(|_| json!({})))
+        build_preview_payload(&st, offer, &fallback_url, None)
     })
     .await
     .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
-    Ok(Json(json!({ "preview": desc, "requestId": state.req_id() })))
+    Ok(Json(out))
 }
 
 async fn pkg_install(
     State(state): State<Arc<AppState>>,
     Json(body): Json<Value>,
 ) -> Result<Json<Value>, ApiError> {
-    let svc = state.service.clone();
+    let st = state.clone();
     tokio::task::spawn_blocking(move || -> Result<(), ApiError> {
         let app_ver = env!("CARGO_PKG_VERSION").to_string();
-        let offer = if let Some(script) = body["script"].as_str() {
-            svc.preview_plugin_file(script.as_bytes().to_vec(), app_ver, Request::new())?
+        let offer = if let Some(cand_id) = body["candidateId"].as_str().filter(|s| !s.is_empty()) {
+            let (offer, meta) = st
+                .take_plugin_offer(cand_id)
+                .ok_or_else(|| ApiError::new(StatusCode::CONFLICT, "PREVIEW_EXPIRED"))?;
+            if let Some(exp_sha) = body["expectedSha256"].as_str().filter(|s| !s.is_empty()) {
+                if !meta["sha256"]
+                    .as_str()
+                    .unwrap_or("")
+                    .eq_ignore_ascii_case(exp_sha)
+                {
+                    return Err(ApiError::new(StatusCode::CONFLICT, "CHECKSUM_MISMATCH"));
+                }
+            }
+            if let Some(exp_ver) = body["expectedVersion"].as_str().filter(|s| !s.is_empty()) {
+                if meta["version"].as_str() != Some(exp_ver) {
+                    return Err(ApiError::new(StatusCode::CONFLICT, "VERSION_MISMATCH"));
+                }
+            }
+            offer
+        } else if let Some(script) = body["script"].as_str() {
+            st.service
+                .preview_plugin_file(script.as_bytes().to_vec(), app_ver, Request::new())?
         } else if let Some(url) = body["url"].as_str() {
-            svc.preview_plugin_url(url.to_string(), None, app_ver, Request::new())?
+            let expected_sha = body["sha256"].as_str().map(str::to_string);
+            st.service
+                .preview_plugin_url(url.to_string(), expected_sha, app_ver, Request::new())?
         } else {
             return Err(ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"));
         };
-        svc.confirm_plugin(offer, Box::new(NoopRecoveryBrowser), Request::new())?;
+        st.service
+            .confirm_plugin(offer, Box::new(NoopRecoveryBrowser), Request::new())?;
         Ok(())
     })
     .await

@@ -1,6 +1,6 @@
 [package]
 name = "pulp-park-tauri"
-version = "1.0.26"
+version = "1.0.27"
 authors = ["PulpPark Contributors"]
 description = "PulpPark Pure-Rust Tauri v2 Cross-Platform Application"
 edition = "2021"
