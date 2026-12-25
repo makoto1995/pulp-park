@@ -11,7 +11,7 @@
       "rankingOnly": false,
       "reverseSearchOnly": false,
       "metadataOnly": true,
-      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/f222e4d94ea6eccfa23995cf83cad29b89540ad6/assets/sources/catalog-dlsite.js",
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/09e54cea52ef6065232441e58e30f8ab2278e5dc/assets/sources/catalog-dlsite.js",
       "sha256": "bf854b33ed4813b8034a9ce07cc27530544957fc31004faa4099734dd9508a5e",
       "apiVersion": 2,
       "minAppVersion": "0.11.0"
@@ -25,7 +25,7 @@
       "rankingOnly": false,
       "reverseSearchOnly": false,
       "metadataOnly": true,
-      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/f222e4d94ea6eccfa23995cf83cad29b89540ad6/assets/sources/catalog-toranoana.js",
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/09e54cea52ef6065232441e58e30f8ab2278e5dc/assets/sources/catalog-toranoana.js",
       "sha256": "641fe365f5d965d2886f8ef7cd9b60a45df232c4dd3ce205f894f0e3554b1aee",
       "apiVersion": 2,
       "minAppVersion": "0.10.8"
@@ -39,7 +39,7 @@
       "rankingOnly": false,
       "reverseSearchOnly": false,
       "metadataOnly": true,
-      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/f222e4d94ea6eccfa23995cf83cad29b89540ad6/assets/sources/catalog-fanza.js",
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/09e54cea52ef6065232441e58e30f8ab2278e5dc/assets/sources/catalog-fanza.js",
       "sha256": "b442304960284a4d0f2ed256c99057cf538cfbf11911fe29a41cdc69c9363cd8",
       "apiVersion": 2,
       "minAppVersion": "0.11.0"
@@ -53,7 +53,7 @@
       "rankingOnly": false,
       "reverseSearchOnly": false,
       "metadataOnly": true,
-      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/f222e4d94ea6eccfa23995cf83cad29b89540ad6/assets/sources/catalog-mgs.js",
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/09e54cea52ef6065232441e58e30f8ab2278e5dc/assets/sources/catalog-mgs.js",
       "sha256": "2821ce367045e74a5f25557ad41f297a25995c29525778eabcbb77a8c460a0d2",
       "apiVersion": 2,
       "minAppVersion": "0.11.0"
@@ -67,7 +67,7 @@
       "rankingOnly": false,
       "reverseSearchOnly": false,
       "metadataOnly": true,
-      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/f222e4d94ea6eccfa23995cf83cad29b89540ad6/assets/sources/catalog-fc2.js",
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/09e54cea52ef6065232441e58e30f8ab2278e5dc/assets/sources/catalog-fc2.js",
       "sha256": "7e1e3981ea9a413d7f4ef0bf0fdaf94b27195f12afe581b349c9d55954ccedf1",
       "apiVersion": 2,
       "minAppVersion": "0.11.0"
@@ -81,7 +81,7 @@
       "rankingOnly": false,
       "reverseSearchOnly": false,
       "metadataOnly": true,
-      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/f222e4d94ea6eccfa23995cf83cad29b89540ad6/assets/sources/catalog-studios.js",
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/09e54cea52ef6065232441e58e30f8ab2278e5dc/assets/sources/catalog-studios.js",
       "sha256": "0be66a090d5890ed522efe8be293a4d1a99c4a03167560b63ae3aefddfa15608",
       "apiVersion": 2,
       "minAppVersion": "0.13.6"
@@ -95,7 +95,7 @@
       "rankingOnly": false,
       "reverseSearchOnly": false,
       "metadataOnly": true,
-      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/f222e4d94ea6eccfa23995cf83cad29b89540ad6/assets/sources/catalog-javmenu.js",
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/09e54cea52ef6065232441e58e30f8ab2278e5dc/assets/sources/catalog-javmenu.js",
       "sha256": "0b39debfb59594645bfaf13db5a403a7fefa332c6d71ba2530b63a43c5e801b8",
       "apiVersion": 2,
       "minAppVersion": "0.10.8"
@@ -109,7 +109,7 @@
       "rankingOnly": false,
       "reverseSearchOnly": false,
       "metadataOnly": true,
-      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/f222e4d94ea6eccfa23995cf83cad29b89540ad6/assets/sources/metadata-javbus.js",
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/09e54cea52ef6065232441e58e30f8ab2278e5dc/assets/sources/metadata-javbus.js",
       "sha256": "50a326c16ed970ccfb50d32d94aede32e8f985bf2a5885bbfec19263ef3333b7",
       "apiVersion": 2,
       "minAppVersion": "0.11.0"
@@ -123,7 +123,7 @@
       "rankingOnly": false,
       "reverseSearchOnly": false,
       "metadataOnly": true,
-      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/f222e4d94ea6eccfa23995cf83cad29b89540ad6/assets/sources/metadata-javdb.js",
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/09e54cea52ef6065232441e58e30f8ab2278e5dc/assets/sources/metadata-javdb.js",
       "sha256": "edec72e542ab52606368d3b82642054a413e6666f107c484633af3440f7e50f0",
       "apiVersion": 2,
       "minAppVersion": "0.11.0"
