@@ -323,7 +323,27 @@ impl Session {
         })
     }
     pub(crate) fn verified_agent(&self, url: &Url) -> Result<Option<http::HeaderValue>, Error> {
-        Ok(self.lock()?.verified_agents.get(&url.origin()).cloned())
+        let state = self.lock()?;
+        if let Some(agent) = state.verified_agents.get(&url.origin()) {
+            return Ok(Some(agent.clone()));
+        }
+        if !crate::public_https(url) {
+            return Ok(None);
+        }
+        for (origin, agent) in &state.verified_agents {
+            let url::Origin::Tuple(scheme, host, port) = origin else {
+                continue;
+            };
+            if scheme != "https" || *port != 443 {
+                continue;
+            }
+            if let Ok(candidate) = Url::parse(&format!("https://{host}/")) {
+                if crate::same_site(&candidate, url) {
+                    return Ok(Some(agent.clone()));
+                }
+            }
+        }
+        Ok(None)
     }
     pub fn with_request_headers(mut self, headers: HeaderMap) -> Self {
         if let Some(ua) = headers.get(http::header::USER_AGENT) {

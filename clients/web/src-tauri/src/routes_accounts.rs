@@ -790,6 +790,125 @@ fn cookie_matches_domains(cookie_domain: Option<&str>, allowed_domains: &[String
     })
 }
 
+fn is_valid_cookie_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 256
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
+}
+
+fn is_valid_cookie_value(val: &str) -> bool {
+    val.len() <= 16_000
+        && val
+            .bytes()
+            .all(|b| (0x20..=0x7e).contains(&b) && b != b';')
+}
+
+/// 构造满足 RFC 6265 与 `park_net::parse_webview_cookie` 校验的 Set-Cookie 头：
+/// - HTTPS 目标统一附加 `; Secure`，避免 `__Secure-*` / `__Host-*` 触发整批拒绝；
+/// - `__Host-*` 严格保持 host-only 且不附加 `Domain=`；
+/// - 过滤包含控制字符或分号的异常条目，避免单条脏 Cookie 拖垮整批会话同步。
+fn build_webview_cookie_header(
+    dom: Option<&str>,
+    name: &str,
+    val: &str,
+    cur_host: &str,
+    is_https: bool,
+) -> Option<String> {
+    if !is_valid_cookie_name(name) || !is_valid_cookie_value(val) {
+        return None;
+    }
+    let dom_clean = dom
+        .map(|d| d.trim().trim_start_matches('.').to_ascii_lowercase())
+        .filter(|d| !d.is_empty());
+    let secure_attr = if is_https { "; Secure" } else { "" };
+
+    if name.starts_with("__Secure-") && !is_https {
+        return None;
+    }
+    if name.starts_with("__Host-") {
+        if !is_https || cur_host.is_empty() {
+            return None;
+        }
+        if dom_clean.as_deref().is_some_and(|d| d != cur_host) {
+            return None;
+        }
+        return Some(format!("{name}={val}; Path=/; Secure"));
+    }
+
+    if let Some(d) = dom_clean.as_deref() {
+        if cur_host.is_empty() || (cur_host != d && !cur_host.ends_with(&format!(".{d}"))) {
+            return None;
+        }
+        if dom.is_some_and(|raw| raw.trim().starts_with('.')) || cur_host != d {
+            Some(format!("{name}={val}; Domain={d}; Path=/{secure_attr}"))
+        } else {
+            Some(format!("{name}={val}; Path=/{secure_attr}"))
+        }
+    } else {
+        Some(format!("{name}={val}; Path=/{secure_attr}"))
+    }
+}
+
+fn commit_webview_verification(
+    st: &AppState,
+    source: &str,
+    doc_opt: Option<&Arc<park_ffi::SiteDocumentSession>>,
+    finish_url: &str,
+    cookie_headers: &[String],
+    ua: &str,
+) -> bool {
+    let try_commit = |doc: &park_ffi::SiteDocumentSession, headers: &[String]| -> bool {
+        doc.finish_verification(finish_url.to_string(), headers.to_vec(), ua.to_string())
+            .is_ok()
+    };
+
+    if let Some(doc) = doc_opt {
+        if try_commit(doc, cookie_headers) {
+            return true;
+        }
+    }
+    // 旧窗口打开期间后台请求可能已刷新瞬时 Cookie（例如 Cloudflare `__cf_bm`），
+    // 导致旧 SiteWindow 快照触发并发冲突（Cancelled）；此时基于最新快照重试一次。
+    if let Ok(fresh) = st.service.site_document(
+        source.to_string(),
+        finish_url.to_string(),
+        true,
+        park_ffi::Request::new(),
+    ) {
+        if try_commit(&fresh, cookie_headers) {
+            return true;
+        }
+        // 若仍有极端格式条目被拒，至少保留严格 ASCII token 值的子集一次性提交，避免整批回滚或逐条覆盖。
+        let strict_headers: Vec<String> = cookie_headers
+            .iter()
+            .filter(|line| {
+                let pair = line.split(';').next().unwrap_or("");
+                let Some((_, val)) = pair.split_once('=') else {
+                    return false;
+                };
+                val.bytes()
+                    .all(|b| (0x21..=0x7e).contains(&b) && !matches!(b, b'"' | b',' | b'\\' | b';'))
+            })
+            .cloned()
+            .collect();
+        if !strict_headers.is_empty() && strict_headers.len() < cookie_headers.len() {
+            if let Ok(retry_doc) = st.service.site_document(
+                source.to_string(),
+                finish_url.to_string(),
+                true,
+                park_ffi::Request::new(),
+            ) {
+                if try_commit(&retry_doc, &strict_headers) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
 #[cfg(windows)]
 async fn read_webview_local_storage(
     win: &tauri::WebviewWindow,
@@ -1213,30 +1332,24 @@ async fn complete_login_browser(
 
         // Filter out third-party OAuth cookies (e.g. accounts.google.com) so only the
         // target source's own cookies are persisted to park_net and passed to account.login().
-        let cur_host = url::Url::parse(&finish_url)
-            .ok()
+        let parsed_finish = url::Url::parse(&finish_url).ok();
+        let cur_host = parsed_finish
+            .as_ref()
             .and_then(|u| u.host_str().map(|s| s.to_ascii_lowercase()))
             .unwrap_or_default();
+        let is_https = parsed_finish
+            .as_ref()
+            .is_some_and(|u| u.scheme().eq_ignore_ascii_case("https"));
         let mut cookie_headers: Vec<String> = Vec::new();
         let mut cookie_map: HashMap<String, String> = HashMap::new();
         for (dom, name, val) in &raw_cookies {
             if !cookie_matches_domains(dom.as_deref(), &allowed_domains) {
                 continue;
             }
-            let dom_clean = dom
-                .as_deref()
-                .map(|d| d.trim().trim_start_matches('.').to_ascii_lowercase())
-                .filter(|d| !d.is_empty());
-            if let Some(d) = dom_clean.as_deref() {
-                if !cur_host.is_empty() && (cur_host == d || cur_host.ends_with(&format!(".{d}"))) {
-                    if dom.as_deref().is_some_and(|raw| raw.starts_with('.')) || cur_host != d {
-                        cookie_headers.push(format!("{name}={val}; Domain={d}; Path=/"));
-                    } else {
-                        cookie_headers.push(format!("{name}={val}; Path=/"));
-                    }
-                }
-            } else {
-                cookie_headers.push(format!("{name}={val}; Path=/"));
+            if let Some(header) =
+                build_webview_cookie_header(dom.as_deref(), name, val, &cur_host, is_https)
+            {
+                cookie_headers.push(header);
             }
             if !val.is_empty() {
                 let replace = match cookie_map.get(name) {
@@ -1262,8 +1375,21 @@ async fn complete_login_browser(
         }
 
         if is_verify {
-            if let Some(doc) = doc_opt {
-                let _ = doc.finish_verification(finish_url, cookie_headers, ua);
+            let committed = commit_webview_verification(
+                &st,
+                &source,
+                doc_opt.as_ref(),
+                &finish_url,
+                &cookie_headers,
+                &ua,
+            );
+            if !committed {
+                return Ok(json!({
+                    "status": "completed",
+                    "verification": "completed",
+                    "account": { "loggedIn": false, "configured": true, "verified": false },
+                    "requestId": st.req_id(),
+                }));
             }
             return Ok(json!({
                 "status": "completed",
@@ -1273,14 +1399,18 @@ async fn complete_login_browser(
             }));
         }
 
-        if let Some(doc) = doc_opt {
-            if !cookie_headers.is_empty() {
-                // Persist both login cookies and the WebView User-Agent together so
-                // Cloudflare-backed sources (e.g. MissAV) keep cf_clearance + UA aligned.
-                if doc
-                    .finish_verification(finish_url.clone(), cookie_headers.clone(), ua.clone())
-                    .is_err()
-                {
+        if !cookie_headers.is_empty() {
+            // Persist both login cookies and the WebView User-Agent together so
+            // Cloudflare-backed sources (e.g. MissAV, FANBOX) keep cf_clearance + UA aligned.
+            if !commit_webview_verification(
+                &st,
+                &source,
+                doc_opt.as_ref(),
+                &finish_url,
+                &cookie_headers,
+                &ua,
+            ) {
+                if let Some(doc) = doc_opt {
                     let _ = doc.finish_login(finish_url.clone(), cookie_headers.clone());
                 }
             }
@@ -1451,19 +1581,17 @@ async fn complete_login_browser(
         Ok(val) => {
             let logged_in = val["account"]["loggedIn"].as_bool().unwrap_or(false);
             let verified = val["verification"].as_str() == Some("completed");
+            let verify_ok = val["account"]["verified"].as_bool().unwrap_or(verified);
             if !verified {
                 let acc_name = val["account"]["name"].as_str();
                 let configured = val["account"]["configured"].as_bool().unwrap_or(logged_in);
                 state.record_account_snapshot(&sess.source, logged_in, acc_name, configured);
             }
             let evt = if verified { "auth.verify" } else { "auth.complete" };
-            let code = if verified || logged_in {
-                "OK"
-            } else {
-                "UNVERIFIED"
-            };
+            let ok = if verified { verify_ok } else { logged_in };
+            let code = if ok { "OK" } else { "UNVERIFIED" };
             state.log(
-                if verified || logged_in { "info" } else { "warn" },
+                if ok { "info" } else { "warn" },
                 evt,
                 Some(&sess.source),
                 Some(code),
@@ -1748,4 +1876,65 @@ async fn pkg_install(
     state.clear_manifest_cache();
     state.emit_event("source.updated", json!({ "installed": true }));
     Ok(Json(json!({ "installed": true, "requestId": state.req_id() })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn webview_cookie_header_sets_secure_and_handles_prefixes() {
+        assert_eq!(
+            build_webview_cookie_header(
+                Some("fanbox.cc"),
+                "FANBOXSESSID",
+                "6874116_abc",
+                "www.fanbox.cc",
+                true
+            ),
+            Some("FANBOXSESSID=6874116_abc; Domain=fanbox.cc; Path=/; Secure".to_string())
+        );
+        assert_eq!(
+            build_webview_cookie_header(
+                Some("www.fanbox.cc"),
+                "__Secure-cf",
+                "tok123",
+                "www.fanbox.cc",
+                true
+            ),
+            Some("__Secure-cf=tok123; Path=/; Secure".to_string())
+        );
+        // __Host- cookies must never carry Domain= and must match cur_host exactly.
+        assert_eq!(
+            build_webview_cookie_header(
+                Some("fanbox.cc"),
+                "__Host-sid",
+                "abc",
+                "www.fanbox.cc",
+                true
+            ),
+            None
+        );
+        assert_eq!(
+            build_webview_cookie_header(
+                Some("www.fanbox.cc"),
+                "__Host-sid",
+                "abc",
+                "www.fanbox.cc",
+                true
+            ),
+            Some("__Host-sid=abc; Path=/; Secure".to_string())
+        );
+        // Malformed values with semicolons or control chars are dropped individually.
+        assert_eq!(
+            build_webview_cookie_header(
+                Some("fanbox.cc"),
+                "bad",
+                "a;b",
+                "www.fanbox.cc",
+                true
+            ),
+            None
+        );
+    }
 }

@@ -20,6 +20,7 @@ import {
 import { FavoriteButton } from './shared/favorite-button.js';
 import { MediaDownloadButton, type PostDownloadItem } from './shared/media-download-button.js';
 import { MediaLightboxModal, type LightboxMediaItem } from './shared/media-lightbox.js';
+import { ReadVerification, SourceLoginControls, verificationIdOf } from './source-login-controls.js';
 import { useOpenedSubscription } from './subscription-navigation.js';
 
 type Row = Record<string, unknown>;
@@ -99,25 +100,77 @@ function renderLinkedText(text: string): ReactNode {
 function usePage<T>(path: string) {
   const [data, setData] = useState<T>();
   const [error, setError] = useState('');
+  const [rawError, setRawError] = useState<unknown>();
   const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const abort = new AbortController();
     setLoading(true);
     setError('');
+    setRawError(undefined);
     void request<T>(path, { signal: abort.signal })
       .then((value) => {
         if (!abort.signal.aborted) setData(value);
       })
       .catch((err) => {
-        if (!abort.signal.aborted) setError(errorText(err));
+        if (!abort.signal.aborted) {
+          setError(errorText(err));
+          setRawError(err);
+        }
       })
       .finally(() => {
         if (!abort.signal.aborted) setLoading(false);
       });
     return () => abort.abort();
   }, [path, attempt]);
-  return { data, error, loading, retry: () => setAttempt((n) => n + 1) };
+  return { data, error, rawError, loading, retry: () => setAttempt((n) => n + 1) };
+}
+
+function isVerificationError(err: unknown): boolean {
+  const code = err instanceof ApiError ? (err.code ?? '') : '';
+  return ['VERIFICATION_REQUIRED', 'CONFIRM_REQUIRED', 'CLOUDFLARE'].includes(code) || Boolean(verificationIdOf(err));
+}
+
+function isLoginError(err: unknown): boolean {
+  const code = err instanceof ApiError ? (err.code ?? '') : '';
+  return ['LOGIN_REQUIRED', 'AUTH'].includes(code);
+}
+
+function SourceRecoveryActions({
+  source,
+  error,
+  onRetry,
+  navigate,
+}: {
+  source: string;
+  error: unknown;
+  onRetry: () => void;
+  navigate?: (href: string, replace?: boolean) => void;
+}) {
+  const verificationId = verificationIdOf(error);
+  const needsVerification = isVerificationError(error);
+  const needsLogin = isLoginError(error);
+  const sourceHref = '/source/' + enc(source);
+  return (
+    <>
+      {verificationId ? (
+        <ReadVerification source={source} error={error} onRetry={onRetry} />
+      ) : needsVerification ? (
+        <SourceLoginControls source={source} verification onCompleted={onRetry} />
+      ) : null}
+      {needsLogin ? (
+        <a
+          className="chip navigation-link"
+          href={sourceHref}
+          onClick={(e) => {
+            if (navigate) navigateClick(e, navigate, sourceHref);
+          }}
+        >
+          {t('前往站点登录或验证')}
+        </a>
+      ) : null}
+    </>
+  );
 }
 
 function ContentVideo({
@@ -679,6 +732,7 @@ export function ChannelPage({
   const [morePosts, setMorePosts] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [rawError, setRawError] = useState<unknown>();
   const [subBusyKey, setSubBusyKey] = useState('');
   const [bulkSubscribing, setBulkSubscribing] = useState(false);
   const saved = usePage<{ version: number; items: Row[] }>('/api/v1/channels/' + enc(source) + '/saved');
@@ -692,6 +746,8 @@ export function ChannelPage({
       const c = new AbortController();
       controls.current.add(c);
       setLoading(true);
+      setError('');
+      setRawError(undefined);
       try {
         const q = new URLSearchParams({ kind, query: appliedQuery });
         if (next) q.set('cursor', next);
@@ -710,7 +766,10 @@ export function ChannelPage({
           setMoreTargets(value.hasNext === true);
         }
       } catch (err) {
-        if (!c.signal.aborted) setError(t('关注列表加载失败：') + errorText(err));
+        if (!c.signal.aborted) {
+          setError(t('关注列表加载失败：') + errorText(err));
+          setRawError(err);
+        }
       } finally {
         controls.current.delete(c);
         if (!c.signal.aborted) setLoading(false);
@@ -726,6 +785,7 @@ export function ChannelPage({
       controls.current.add(c);
       setLoading(true);
       setError('');
+      setRawError(undefined);
       try {
         const q = new URLSearchParams({ target });
         if (next) q.set('cursor', next);
@@ -738,7 +798,10 @@ export function ChannelPage({
           setMorePosts(value.hasNext);
         }
       } catch (err) {
-        if (!c.signal.aborted) setError(errorText(err));
+        if (!c.signal.aborted) {
+          setError(errorText(err));
+          setRawError(err);
+        }
       } finally {
         controls.current.delete(c);
         if (!c.signal.aborted) setLoading(false);
@@ -1139,12 +1202,18 @@ export function ChannelPage({
           <p>{morePosts ? t('本页暂无帖子，可继续浏览后续内容。') : t('暂无帖子')}</p>
         ) : null}
         {error ? (
-          <p role="alert" className="action-row">
-            {error}
+          <div role="alert" className="action-row">
+            <span>{error}</span>
+            <SourceRecoveryActions
+              source={source}
+              error={rawError}
+              onRetry={() => void (target ? loadPosts(cursor) : remoteTargets())}
+              navigate={navigate}
+            />
             <button className="chip" onClick={() => void (target ? loadPosts(cursor) : remoteTargets())}>
               {t('重试内容')}
             </button>
-          </p>
+          </div>
         ) : null}
         {morePosts ? (
           <button className="chip" disabled={loading} onClick={() => void loadPosts(cursor)}>
@@ -1171,15 +1240,16 @@ export function PostPage({ source, workId }: { source: string; workId: string })
       {value.loading ? (
         <p role="status">{t('正在读取帖子')}</p>
       ) : value.error ? (
-        <p role="alert" className="action-row">
-          {value.error}
+        <div role="alert" className="action-row">
+          <span>{value.error}</span>
+          <SourceRecoveryActions source={source} error={value.rawError} onRetry={value.retry} navigate={navigate} />
           <button className="chip" onClick={value.retry}>
             {t('重试内容')}
           </button>
           <a className="chip navigation-link" href={channelHref} onClick={(e) => navigateClick(e, navigate, channelHref)}>
             {t('频道')}
           </a>
-        </p>
+        </div>
       ) : value.data ? (
         <PostCard post={value.data} standalone navigate={navigate} />
       ) : null}

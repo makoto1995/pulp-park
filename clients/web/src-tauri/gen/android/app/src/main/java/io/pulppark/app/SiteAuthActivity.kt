@@ -494,6 +494,7 @@ class SiteAuthActivity : AppCompatActivity() {
       if (clean.isNotEmpty()) {
         probeUrls += "https://$clean/"
         probeUrls += "https://www.$clean/"
+        probeUrls += "https://api.$clean/"
         probeUrls += "https://mobile.$clean/"
         probeUrls += "https://accounts.$clean/"
       }

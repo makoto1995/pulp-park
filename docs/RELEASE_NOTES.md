@@ -1,25 +1,25 @@
 ## 中文
 
 ### 新增
-- 帖子正文自动识别 `http(s)://` 链接并渲染为可点击外链，在安卓、Windows、Linux 与 Web 端点击均可直接拉起系统浏览器打开。
+- 帖子详情页与频道页在触发站点验证或登录失效时原地提供站点人工验证与登录快捷入口，无需退回站点设置页面操作。
 
 ### 修复
-- 安卓端浏览器网络层改用本地拦截的真实 HTTPS 空文档路径（`/.park-read`）替代 `loadDataWithBaseURL`，确保同站 CORS 与带 Cookie 的同源资源请求正确携带 `Origin`、`SiteForCookies` 与站点会话。
-- 为浏览器图片桥接显式禁用主文档导航，避免拉取图片域名时误请求站点首页。
-- 覆盖升级安装包时，同步升级此前经应用内热更新过的旧版官方插件到安装包内置的更高版本；并修正含摘要文本但仅有预览图的帖子缓存判定，确保进入详情页时重新拉取完整正文与原图。
+- 修复人工验证同步 Cookie 时因缺少 `Secure` 标记、`__Host-`/`__Secure-` 前缀校验或并发快照冲突导致整批会话静默丢弃的问题，并同步采集 `api.*` 子域 Cookie。
+- 同站点 HTTPS 子域间共享已验证的站点 User-Agent（同时保持跨站严格隔离），避免验证页与接口子域之间的 UA 失配。
+- 安卓端浏览器网络层为已登录隔离会话启用同站/分区 Cookie 共享，并避免单条 Cookie 写入失败中断整批会话注入。
 
 ### 插件更新
-- pixivFANBOX 0.0.17：为 `downloads.fanbox.cc` 启用带凭证的同源浏览器图片通道以加载已赞助纯图片帖原图，并在解析正文超链接时优先使用真实目标地址替换防爬展示文本。
+- pixivFANBOX 0.0.18：登录后接口请求优先走真实浏览器会话，避免原生请求先触发风控并回写低信任度防护 Cookie 导致帖子详情持续 403。
 
 ## English
 
 ### Added
-- Automatically linkifies `http(s)://` URLs inside post text so clicking any link opens cleanly in the system browser across Android, Windows, Linux, and Web.
+- Added inline site verification and login recovery actions directly on post detail and channel pages when verification or sign-in is required.
 
 ### Fixes
-- Switched Android browser blank-document setup from `loadDataWithBaseURL` to a locally intercepted HTTPS virtual path (`/.park-read`) so same-site CORS and credentialed same-origin fetches preserve first-party `Origin`, `SiteForCookies`, and site cookies.
-- Explicitly disabled document navigation in the browser image bridge so image-host fetches do not attempt to load an HTML homepage.
-- Upgraded older in-app hot-updated official plugins automatically when a newer bundled version ships in an app update, and fixed partial-cache detection for unlocked posts that only have preview-only media.
+- Fixed manual site verification silently dropping synced cookies when `Secure` attributes, `__Host-`/`__Secure-` prefixes, or concurrent cookie snapshot updates occurred, and included `api.*` subdomain cookie collection on Android.
+- Shared verified site User-Agent across same-site HTTPS subdomains (while preserving strict cross-site isolation) so API and media subdomains stay aligned with the verified browser session.
+- Enabled third-party/partitioned cookie handling for non-anonymous isolated Android browser profiles and prevented a single rejected cookie from aborting the whole cookie seed batch.
 
 ### Plugin updates
-- pixivFANBOX 0.0.17: Added credentialed same-origin browser image fetching for `downloads.fanbox.cc` to load supporter-only image posts, and replaced decoy link display text with real target URLs from `block.links`.
+- pixivFANBOX 0.0.18: Routes authenticated API requests through the real browser session first so native requests do not trip WAF and overwrite bot-protection cookies before browser fallback.

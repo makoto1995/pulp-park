@@ -698,12 +698,12 @@ internal class AndroidSourceBrowser(
       return
     }
     var remaining = items.size
-    var allApplied = true
+    var appliedCount = 0
     entry.seeding = true
     fun applied(success: Boolean) {
-      if (!success) allApplied = false
+      if (success) appliedCount++
       remaining--
-      if (remaining == 0) seeded(allApplied)
+      if (remaining == 0) seeded(appliedCount > 0)
     }
     for ((url, header) in items) {
       try {
@@ -858,7 +858,9 @@ internal class AndroidSourceBrowser(
       CookieManager.getInstance()
     }
     cm.setAcceptCookie(true)
-    cm.setAcceptThirdPartyCookies(view, false)
+    // Allow same-site subdomain / partitioned cookies (e.g. www.fanbox.cc -> api.fanbox.cc, __cf_bm)
+    // inside this source's isolated profile, while keeping anonymous (credentials == "omit") entries strict.
+    cm.setAcceptThirdPartyCookies(view, !entryKey.endsWith("\u0000anon"))
 
     view.addJavascriptInterface(object {
       @JavascriptInterface

@@ -132,6 +132,13 @@ mod tests {
             Some("sample")
         );
         assert_eq!(session.verified_agent(&url).unwrap().unwrap(), "Demo-UA");
+        let api_subdomain = Url::parse("https://api.example.com/post.info").unwrap();
+        let other_site = Url::parse("https://cdn.other-example.org/img.png").unwrap();
+        assert_eq!(
+            session.effective_user_agent_string(&api_subdomain).as_deref(),
+            Some("Demo-UA")
+        );
+        assert!(session.effective_user_agent_string(&other_site).is_none());
         assert!(!other.cookies(&url, &domains).unwrap().contains_key("demo"));
         assert!(other.verified_agent(&url).unwrap().is_none());
         replay

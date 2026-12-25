@@ -3388,7 +3388,7 @@ dependencies = [
 
 [[package]]
 name = "pulp-park-tauri"
-version = "1.0.29"
+version = "1.0.30"
 dependencies = [
  "async-stream",
  "axum",

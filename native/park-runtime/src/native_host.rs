@@ -418,7 +418,11 @@ impl NativeHost {
         if has_site_headers {
             payload["hasSiteHeaders"] = json!(true);
         }
-        if let Some(ua) = self.session.effective_user_agent_string(&url) {
+        if let Some(ua) = self
+            .session
+            .effective_user_agent_string(&url)
+            .or_else(|| self.session.effective_user_agent_string(&origin))
+        {
             payload["userAgent"] = Value::String(ua);
         }
         if !self.confirmation.is_null() && read_adult_confirmed(&self.root) {
