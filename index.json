@@ -1,0 +1,2147 @@
+{
+  "name": "HentaiPark 官方源",
+  "apiVersion": 2,
+  "sources": [
+    {
+      "key": "chub",
+      "name": "Chub AI",
+      "version": "0.0.5",
+      "description": "角色卡与世界书",
+      "category": "tavern",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/chub.js",
+      "sha256": "5748b77245963d12f2ba6c0f9386e92fda2be7192a8095e8169990087d07e711",
+      "apiVersion": 2,
+      "minAppVersion": "0.14.0"
+    },
+    {
+      "key": "character_tavern",
+      "name": "Character Tavern",
+      "version": "0.0.5",
+      "description": "角色卡",
+      "category": "tavern",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/character_tavern.js",
+      "sha256": "1f32fc7cdb54869dd1602a09c61a3189968b1af7e908bf1de64a1f7871dfbbf2",
+      "apiVersion": 2,
+      "minAppVersion": "0.14.0"
+    },
+    {
+      "key": "risu_realm",
+      "name": "RisuRealm",
+      "version": "0.0.7",
+      "description": "匿名角色卡与世界书",
+      "category": "tavern",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/risu_realm.js",
+      "sha256": "907cdd490080c32b3349486d10185b39e769f9c84b2193aef276a267c9af15ec",
+      "apiVersion": 2,
+      "minAppVersion": "0.14.0"
+    },
+    {
+      "key": "hentaiasmr",
+      "name": "Hentai ASMR",
+      "version": "0.0.6",
+      "description": "中文配音与汉化同人音声，支持多轨字幕",
+      "category": "asmr",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/hentaiasmr.js",
+      "sha256": "31790da101d74d668f5194fea112016138089544f22afb9401f7a4e7241672bb",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "asmrhoney",
+      "name": "ASMRHoney",
+      "version": "0.0.5",
+      "description": "中文与多语 ASMR 音视频，支持创作者和标签筛选",
+      "category": "asmr",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/asmrhoney.js",
+      "sha256": "40e4b7136087a5e0cc8de627b97f969633fdec3ff21c6e06b164eb9805ca64bc",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "literotica_audio",
+      "name": "Literotica Audio",
+      "version": "0.0.5",
+      "description": "英语原创音声与有声故事，支持排行和搜索",
+      "category": "asmr",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/literotica_audio.js",
+      "sha256": "fb9407e98ac225690f82479dae57aa1f260e857228d53be4c40287947f47725b",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "jasmr",
+      "name": "JASMR",
+      "version": "0.0.4",
+      "description": "日语同人音声与视频，外挂字幕暂不可用",
+      "category": "asmr",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/jasmr.js",
+      "sha256": "4aaf37f42096d8f2a7267aa647d30c57cc1fd1045cd8ad9975ff40ef28eddd8f",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "asmrgay",
+      "name": "ASMR Gay",
+      "version": "0.0.4",
+      "description": "中文及汉化音声归档，支持多层目录与搜索",
+      "category": "asmr",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/asmrgay.js",
+      "sha256": "6aa64b180fd37d559bcc16e20541c3f06021bff34dea5299eef91b342891e9ca",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.3"
+    },
+    {
+      "key": "asmrmoon",
+      "name": "ASMR Moon",
+      "version": "0.0.4",
+      "description": "中文、日韩与英语音声归档，支持多层目录与搜索",
+      "category": "asmr",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/asmrmoon.js",
+      "sha256": "9f2a4039cd8b910594bae192ad09eb375bd6a9575bd5b75afa9436937406f362",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.3"
+    },
+    {
+      "key": "eroasmr",
+      "name": "EroASMR",
+      "version": "0.0.5",
+      "description": "真人 ASMR 视频，支持浏览和搜索",
+      "category": "asmr",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/eroasmr.js",
+      "sha256": "a2635ec376c5d30cd1b84fd0a2d15b834a9ce48a87e80a3e5a25ada3ee033cf8",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "asmr200",
+      "name": "ASMR Online",
+      "version": "0.0.1",
+      "description": "同人音声与 ASMR 作品库，支持多层目录与外挂字幕",
+      "category": "asmr",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/asmr200.js",
+      "sha256": "57b816e4eeabfefa8e29bca30490714ae2dbb730c761f53303f417665af00ae4",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "feedheiliao",
+      "name": "黑料网",
+      "version": "0.0.15",
+      "description": "吃瓜图文，支持分类、标签、搜索与视频",
+      "i18n": {
+        "zh-Hant": {
+          "黑料网": "黑料網"
+        },
+        "ja": {
+          "黑料网": "黒料網"
+        },
+        "ko": {
+          "黑料网": "헤이랴오"
+        },
+        "en": {
+          "黑料网": "Heiliao"
+        },
+        "es": {
+          "黑料网": "Heiliao"
+        },
+        "ru": {
+          "黑料网": "Heiliao"
+        },
+        "ar": {
+          "黑料网": "Heiliao"
+        }
+      },
+      "category": "feed",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/feedheiliao.js",
+      "sha256": "96f69552a65b3e9eb6239d6662dcd0bbcc8dfc8b601342a8f4393719ec8a8bbc",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "feedmrds",
+      "name": "每日大赛",
+      "version": "0.0.15",
+      "description": "吃瓜图文，支持分类、标签、搜索与视频",
+      "i18n": {
+        "zh-Hant": {
+          "每日大赛": "每日大賽"
+        },
+        "ja": {
+          "每日大赛": "毎日大賽"
+        },
+        "ko": {
+          "每日大赛": "매일대회"
+        },
+        "en": {
+          "每日大赛": "MRDS"
+        },
+        "es": {
+          "每日大赛": "MRDS"
+        },
+        "ru": {
+          "每日大赛": "MRDS"
+        },
+        "ar": {
+          "每日大赛": "MRDS"
+        }
+      },
+      "category": "feed",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/feedmrds.js",
+      "sha256": "e9c706fb197b1a827408887be8095c684134816843c6c8c08835242af7baee92",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "feed51cg",
+      "name": "51吃瓜网",
+      "version": "0.0.15",
+      "description": "吃瓜图文，支持分类、标签、搜索与视频",
+      "i18n": {
+        "zh-Hant": {
+          "51吃瓜网": "51吃瓜網"
+        },
+        "ja": {
+          "51吃瓜网": "51吃瓜網"
+        },
+        "ko": {
+          "51吃瓜网": "51CG"
+        },
+        "en": {
+          "51吃瓜网": "51CG"
+        },
+        "es": {
+          "51吃瓜网": "51CG"
+        },
+        "ru": {
+          "51吃瓜网": "51CG"
+        },
+        "ar": {
+          "51吃瓜网": "51CG"
+        }
+      },
+      "category": "feed",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/feed51cg.js",
+      "sha256": "c77ff2c5a2679b94c731a8b09a59603996fc4d27e9b39fc9d42295ffa8be491e",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "pixibb",
+      "name": "PixiBB",
+      "version": "0.0.10",
+      "description": "Cosplay 与写真图集，支持推荐、分类与搜索",
+      "i18n": {
+        "zh-Hant": {
+          "PixiBB": "PixiBB"
+        },
+        "ja": {
+          "PixiBB": "PixiBB"
+        },
+        "ko": {
+          "PixiBB": "PixiBB"
+        },
+        "en": {
+          "PixiBB": "PixiBB"
+        },
+        "es": {
+          "PixiBB": "PixiBB"
+        },
+        "ru": {
+          "PixiBB": "PixiBB"
+        },
+        "ar": {
+          "PixiBB": "PixiBB"
+        }
+      },
+      "category": "gallery",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/pixibb.js",
+      "sha256": "af91191fe7450d1768bfea27b8c21605e73c1a534bf516ce9ad1a372bec96b82",
+      "apiVersion": 2,
+      "minAppVersion": "0.9.2"
+    },
+    {
+      "key": "xiuren",
+      "name": "秀人网",
+      "version": "0.0.10",
+      "description": "工作室写真图集，支持热门、模特搜索与整套阅读",
+      "i18n": {
+        "zh-Hant": {
+          "秀人网": "秀人網"
+        },
+        "ja": {
+          "秀人网": "秀人網"
+        },
+        "ko": {
+          "秀人网": "슈런"
+        },
+        "en": {
+          "秀人网": "XiuRen"
+        },
+        "es": {
+          "秀人网": "XiuRen"
+        },
+        "ru": {
+          "秀人网": "XiuRen"
+        },
+        "ar": {
+          "秀人网": "XiuRen"
+        }
+      },
+      "category": "gallery",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/xiuren.js",
+      "sha256": "0fa364be8706c35e64b65361641829e58c98dfada879bad2d1238eda831888f3",
+      "apiVersion": 2,
+      "minAppVersion": "0.9.2"
+    },
+    {
+      "key": "pornpics",
+      "name": "PornPics",
+      "version": "0.0.14",
+      "description": "国际写真图集，支持评分榜、热门、搜索与整套原图阅读",
+      "category": "gallery",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/pornpics.js",
+      "sha256": "0164146ff70dc5ddd4e48dee761f9324c938509c5ec3f4c9f3940c5e9c826101",
+      "apiVersion": 2,
+      "minAppVersion": "0.9.2"
+    },
+    {
+      "key": "cosplaytele",
+      "name": "CosplayTele",
+      "version": "0.0.7",
+      "description": "Cosplay 写真图集，支持热门、角色搜索与整套阅读",
+      "i18n": {
+        "zh-Hant": {
+          "CosplayTele": "CosplayTele"
+        },
+        "ja": {
+          "CosplayTele": "CosplayTele"
+        },
+        "ko": {
+          "CosplayTele": "CosplayTele"
+        },
+        "en": {
+          "CosplayTele": "CosplayTele"
+        },
+        "es": {
+          "CosplayTele": "CosplayTele"
+        },
+        "ru": {
+          "CosplayTele": "CosplayTele"
+        },
+        "ar": {
+          "CosplayTele": "CosplayTele"
+        }
+      },
+      "category": "gallery",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/cosplaytele.js",
+      "sha256": "612dd06bc134c5729639b634272bd4b5277d4bbec6371cd0301657fc24969b51",
+      "apiVersion": 2,
+      "minAppVersion": "0.9.2"
+    },
+    {
+      "key": "nudecosplay",
+      "name": "NudeCosplay",
+      "version": "0.0.7",
+      "description": "Cosplay 写真图集，支持总热门、月热门与周热门",
+      "i18n": {
+        "zh-Hant": {
+          "NudeCosplay": "NudeCosplay"
+        },
+        "ja": {
+          "NudeCosplay": "NudeCosplay"
+        },
+        "ko": {
+          "NudeCosplay": "NudeCosplay"
+        },
+        "en": {
+          "NudeCosplay": "NudeCosplay"
+        },
+        "es": {
+          "NudeCosplay": "NudeCosplay"
+        },
+        "ru": {
+          "NudeCosplay": "NudeCosplay"
+        },
+        "ar": {
+          "NudeCosplay": "NudeCosplay"
+        }
+      },
+      "category": "gallery",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/nudecosplay.js",
+      "sha256": "bcf96890d76a6ab39663e4c4b1bab11eddf9d2884c75e87d6a222e3a0136db73",
+      "apiVersion": 2,
+      "minAppVersion": "0.9.2"
+    },
+    {
+      "key": "danbooru",
+      "name": "Danbooru",
+      "version": "0.0.11",
+      "description": "二次元图片图集，保留站内安全、擦边与 R18 分级",
+      "category": "illustration",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/danbooru.js",
+      "sha256": "9342776d5624f09092b2e60c38f0873aba2fe022526bbebd59df87dcb32987a6",
+      "apiVersion": 2,
+      "minAppVersion": "0.10.5"
+    },
+    {
+      "key": "yandere",
+      "name": "yande.re",
+      "version": "0.0.13",
+      "description": "成人插画图库，支持评分排序、搜索与原图",
+      "category": "illustration",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/yandere.js",
+      "sha256": "ee24aeb643b7c543423a838b83d6a19f389ca57914af867eb201ea00a98edb02",
+      "apiVersion": 2,
+      "minAppVersion": "0.10.5"
+    },
+    {
+      "key": "gelbooru",
+      "name": "Gelbooru",
+      "version": "0.0.14",
+      "description": "成人美图画廊，支持评分排序、搜索与原图",
+      "category": "illustration",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/gelbooru.js",
+      "sha256": "47b4bde3d00ce5fd9a1d48119d77204076318dc19269262b044d5b906f0aa3f6",
+      "apiVersion": 2,
+      "minAppVersion": "0.10.5"
+    },
+    {
+      "key": "e621",
+      "name": "e621",
+      "version": "0.0.2",
+      "description": "Furry 与二次元图集动画社区，支持图片原图、多清晰度视频、标签联想与分级筛选",
+      "category": "illustration",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/e621.js",
+      "sha256": "7dc6e3c46677d72c45fc42f506035ca8103c6dfe6ba21fa014f004030c4e536a",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "ehentai",
+      "name": "E-Hentai",
+      "version": "0.0.28",
+      "description": "历史最悠久的画廊站，标签体系完善；登录后可切换里站 ExHentai",
+      "category": "doujin",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/ehentai.js",
+      "sha256": "2eaca2c124ba0ce5303cd63ca53794ce37f57005a361adeca80178c126609eea",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "jm",
+      "name": "禁漫天堂",
+      "version": "0.0.23",
+      "description": "中文本子与韩漫资源丰富，支持连载分话、自动切换线路与图片还原",
+      "i18n": {
+        "zh-Hant": {
+          "禁漫天堂": "禁漫天堂"
+        },
+        "ja": {
+          "禁漫天堂": "JMComic"
+        },
+        "ko": {
+          "禁漫天堂": "JMComic"
+        },
+        "en": {
+          "禁漫天堂": "JMComic"
+        },
+        "es": {
+          "禁漫天堂": "JMComic"
+        },
+        "ru": {
+          "禁漫天堂": "JMComic"
+        },
+        "ar": {
+          "禁漫天堂": "JMComic"
+        }
+      },
+      "category": "doujin",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/jm.js",
+      "sha256": "64424541a85f5a7b8c0d919ee2b71acc628fb69e940103e54bc3e45086032f2d",
+      "apiVersion": 2,
+      "minAppVersion": "0.9.2"
+    },
+    {
+      "key": "nhentai",
+      "name": "nhentai",
+      "version": "0.0.15",
+      "description": "海量同人志，官方 API，支持标签语法与语言过滤",
+      "category": "doujin",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/nhentai.js",
+      "sha256": "a621670c0192eef8ac780e77649b2ee11dac0ee3c80aa303a8ad01348212bcfe",
+      "apiVersion": 2,
+      "minAppVersion": "0.10.5"
+    },
+    {
+      "key": "wnacg",
+      "name": "绅士漫画",
+      "version": "0.0.10",
+      "description": "汉化漫画与图集，支持多话合集和自动切换线路",
+      "i18n": {
+        "zh-Hant": {
+          "绅士漫画": "紳士漫畫"
+        },
+        "ja": {
+          "绅士漫画": "紳士漫画"
+        },
+        "ko": {
+          "绅士漫画": "WNACG"
+        },
+        "en": {
+          "绅士漫画": "WNACG"
+        },
+        "es": {
+          "绅士漫画": "WNACG"
+        },
+        "ru": {
+          "绅士漫画": "WNACG"
+        },
+        "ar": {
+          "绅士漫画": "WNACG"
+        }
+      },
+      "category": "doujin",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/wnacg.js",
+      "sha256": "bf7dc56d44e66bfccba412e800d673b61cc6bd264acbbba8843855c10d45952a",
+      "apiVersion": 2,
+      "minAppVersion": "0.9.2"
+    },
+    {
+      "key": "pica",
+      "name": "哔咔漫画",
+      "version": "0.0.17",
+      "description": "分区丰富的老牌漫画社区，支持多话连载（需要账号）",
+      "i18n": {
+        "zh-Hant": {
+          "哔咔漫画": "嗶咔漫畫"
+        },
+        "ja": {
+          "哔咔漫画": "PicACG"
+        },
+        "ko": {
+          "哔咔漫画": "PicACG"
+        },
+        "en": {
+          "哔咔漫画": "PicACG"
+        },
+        "es": {
+          "哔咔漫画": "PicACG"
+        },
+        "ru": {
+          "哔咔漫画": "PicACG"
+        },
+        "ar": {
+          "哔咔漫画": "PicACG"
+        }
+      },
+      "category": "doujin",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/pica.js",
+      "sha256": "7b97f67b2d2f8a13b485d2fa7d906b7457febdb8031f66b1ae01a8929b1545f3",
+      "apiVersion": 2,
+      "minAppVersion": "0.9.2"
+    },
+    {
+      "key": "hanime1",
+      "name": "Hanime1",
+      "version": "0.0.15",
+      "description": "里番、泡面番与 3D 动画，支持多清晰度在线播放与下载",
+      "category": "anime",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/hanime1.js",
+      "sha256": "f0e25af9ed6c3deaa45aa1512f09b103c0a727c31916624e0a3fe76cde50cd38",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "hanime",
+      "name": "Hanime.tv",
+      "version": "0.0.12",
+      "description": "里番目录、排行与搜索；支持应用内多清晰度播放",
+      "category": "anime",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/hanime.js",
+      "sha256": "d5718f7ffd13f7489b60f87b3aaa49d372fc9654ec68d41b2f3d4d8e91afb807",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "rule34video",
+      "name": "Rule34Video",
+      "version": "0.0.15",
+      "description": "同人动画与游戏角色短片（R34Video），支持账号登录、收藏、评分榜、搜索和多清晰度 MP4",
+      "category": "anime",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/rule34video.js",
+      "sha256": "47cdf8a888a9c5c3bd97139fd0b5b1eaeb92f4c953adee0fc97d6346ef841c62",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "iwara",
+      "name": "Iwara",
+      "version": "0.0.8",
+      "description": "动画与创作视频，支持账号登录、关注动态、搜索、分级与多清晰度播放",
+      "category": "anime",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/iwara.js",
+      "sha256": "56df50669f7ca53ad417df99b3b3601d586945f2b9bf6e4b15a047d9cb596c80",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "hentaihaven",
+      "name": "HentaiHaven",
+      "version": "0.0.6",
+      "description": "里番目录、搜索与 HLS 播放",
+      "category": "anime",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/hentaihaven.js",
+      "sha256": "82db8d401885c41d595e9dabc569d108c2df4b2b7fdf2aea5a2d416455adf3de",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "missav",
+      "name": "MissAV",
+      "version": "0.0.17",
+      "description": "真人成人视频，支持多清晰度播放与安卓离线下载",
+      "category": "jav",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/missav.js",
+      "sha256": "37af55784e793f0c2792182feb45e387a66ad9f5f00f712d1673bd96c19b3695",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "jable",
+      "name": "JableTV",
+      "version": "0.0.12",
+      "description": "JAV 视频，支持热门、搜索与 HLS 播放",
+      "category": "jav",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/jable.js",
+      "sha256": "e16becb9b74157661c6567236b9524e6c35820ce48c9b2685a13bd3284cbb071",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "av123",
+      "name": "123AV",
+      "version": "0.0.17",
+      "description": "JAV 视频，支持推荐、热门、搜索与 HLS 播放",
+      "category": "jav",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/av123.js",
+      "sha256": "43cb7093abc84f25e8d7151bbf6935afc8f33eb84ed08fe1ec2908fd74cde12a",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "supjav",
+      "name": "SupJav",
+      "version": "0.0.13",
+      "description": "JAV 视频，支持热门、搜索与多线路播放",
+      "category": "jav",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/supjav.js",
+      "sha256": "b9db87618d15ae361fd4441a0e281e9dc77d0247f702329579efd46649f3ff67",
+      "apiVersion": 2,
+      "minAppVersion": "0.9.2"
+    },
+    {
+      "key": "pornhub",
+      "name": "Pornhub",
+      "version": "0.0.16",
+      "description": "综合成人视频，支持推荐、搜索和多清晰度播放",
+      "category": "adult",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/pornhub.js",
+      "sha256": "9195e6b7212df85606f6e2a5138315446cc85dbe5294747c7784e265b5f7c192",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "xvideos",
+      "name": "XVideos",
+      "version": "0.0.15",
+      "description": "综合成人视频，支持排行、搜索和高清播放",
+      "category": "adult",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/xvideos.js",
+      "sha256": "c6ef5b5e76815f4bd5e91159746572a7f2218381842bfce477836a1d0eb7e250",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "xhamster",
+      "name": "xHamster",
+      "version": "0.0.5",
+      "description": "综合成人视频，支持推荐、搜索和多清晰度播放",
+      "category": "adult",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/xhamster.js",
+      "sha256": "6efdac35844e20482d504f448015b8bb5890dafd23fdfc2a22ba14842320c511",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "porn91",
+      "name": "91视频",
+      "version": "0.0.18",
+      "description": "成人视频社区，支持推荐、搜索和原画播放",
+      "i18n": {
+        "zh-Hant": {
+          "91视频": "91視頻"
+        },
+        "ja": {
+          "91视频": "91porn"
+        },
+        "ko": {
+          "91视频": "91porn"
+        },
+        "en": {
+          "91视频": "91porn"
+        },
+        "es": {
+          "91视频": "91porn"
+        },
+        "ru": {
+          "91视频": "91porn"
+        },
+        "ar": {
+          "91视频": "91porn"
+        }
+      },
+      "category": "adult",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/porn91.js",
+      "sha256": "68c6b3dd3fe3c6f2cbba7ee60820bb93194035bc582861f83d01ee202a5b80d1",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "spankbang",
+      "name": "SpankBang",
+      "version": "0.0.16",
+      "description": "综合成人视频，支持推荐、搜索与多清晰度MP4；可能需浏览器确认",
+      "category": "adult",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/spankbang.js",
+      "sha256": "ec99fb15907864ae1d7557e0d1db070e27854ce84fe926f1d9c9662449901cf8",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "eporner",
+      "name": "Eporner",
+      "version": "0.0.14",
+      "description": "成人视频目录、搜索与多清晰度 MP4",
+      "category": "adult",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/eporner.js",
+      "sha256": "acac7a0862a12c061850c9486efb6f880fa3b564f31f01ef92802c5b592f0de6",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "thumbzilla",
+      "name": "Thumbzilla",
+      "version": "0.0.12",
+      "description": "成人视频，支持热门、搜索和多清晰度 MP4 播放",
+      "category": "adult",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/thumbzilla.js",
+      "sha256": "6d9a5bd1b5ff5cf98d46fdf3aa0e303a474e7af999679eae88f39e4564060109",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "ixxx",
+      "name": "iXXX",
+      "version": "0.0.21",
+      "description": "综合成人视频搜索，常见来源优先原生播放，其他来源使用网页播放",
+      "category": "adult",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/ixxx.js",
+      "sha256": "a7b8b1787642208f7bd6e2ed291054af4cc14d13adc404a3e5cdc271ffd81ca4",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "tubesafari",
+      "name": "TubeSafari",
+      "version": "0.0.11",
+      "description": "综合成人视频搜索，常见来源优先原生播放，其他来源使用网页播放",
+      "category": "adult",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/tubesafari.js",
+      "sha256": "790c5b7c6e7f652babbf9a6eabb189d3cccde2375b7cd58cb4b11845d78963b1",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "rouvideo",
+      "name": "肉视频",
+      "version": "0.0.4",
+      "description": "成人视频库，支持分类、搜索与原生 HLS 播放",
+      "i18n": {
+        "zh-Hant": {
+          "肉视频": "肉視頻"
+        },
+        "ja": {
+          "肉视频": "RouVideo"
+        },
+        "ko": {
+          "肉视频": "RouVideo"
+        },
+        "en": {
+          "肉视频": "RouVideo"
+        },
+        "es": {
+          "肉视频": "RouVideo"
+        },
+        "ru": {
+          "肉视频": "RouVideo"
+        },
+        "ar": {
+          "肉视频": "RouVideo"
+        }
+      },
+      "category": "adult",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/rouvideo.js",
+      "sha256": "aceccdc2a75039cee42b228f392faa937416165e5d08fad7a5a77c63a05c90b8",
+      "apiVersion": 2,
+      "minAppVersion": "0.9.2"
+    },
+    {
+      "key": "tangxinvlog",
+      "name": "糖心Vlog",
+      "version": "0.0.1",
+      "description": "糖心Vlog 原创成人视频，支持精选推荐、搜索与 HLS 播放",
+      "category": "adult",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/tangxinvlog.js",
+      "sha256": "bd3288524bab341647969c0d6f27e0830bbe81d20b3e1dcb68b8fcb39e4287bb",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "jiuse",
+      "name": "九色",
+      "version": "0.0.2",
+      "description": "国产自拍与成人视频站，支持多榜单、搜索、多线路 HLS 播放与自定义镜像域名",
+      "i18n": {
+        "zh-Hant": {
+          "九色": "九色"
+        },
+        "ja": {
+          "九色": "Jiuse"
+        },
+        "ko": {
+          "九色": "Jiuse"
+        },
+        "en": {
+          "九色": "Jiuse"
+        },
+        "es": {
+          "九色": "Jiuse"
+        },
+        "ru": {
+          "九色": "Jiuse"
+        },
+        "ar": {
+          "九色": "Jiuse"
+        }
+      },
+      "category": "adult",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/jiuse.js",
+      "sha256": "18ee67d6ce8728933433ec4880d4591c17444b8370ab96b4c647af6b5da271ec",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "tikporn",
+      "name": "Tik.porn",
+      "version": "0.0.12",
+      "description": "竖屏短视频推荐，支持连续播放和搜索",
+      "category": "shortvideo",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/tikporn.js",
+      "sha256": "8994df4a753234f1d7e0e57ea5cc714503dbb04c5b4f7e88f1a67a7be4b91d5c",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "fyptt",
+      "name": "Fyptt",
+      "version": "0.0.8",
+      "description": "竖屏短视频，支持连续播放和搜索",
+      "category": "shortvideo",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/fyptt.js",
+      "sha256": "ccb8d4644d4b2790a42dd6f4e101bcefcaefb8a2fa5283deac3b4cfff13e80ed",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "soop_shortvideo",
+      "name": "SOOP 短视频",
+      "version": "0.0.9",
+      "description": "韩国性感舞蹈与比基尼短视频，按原站标签筛选",
+      "i18n": {
+        "zh-Hant": {
+          "SOOP 短视频": "SOOP 短影片"
+        },
+        "ja": {
+          "SOOP 短视频": "SOOP ショート動画"
+        },
+        "ko": {
+          "SOOP 短视频": "SOOP 숏폼"
+        },
+        "en": {
+          "SOOP 短视频": "SOOP Short Videos"
+        },
+        "es": {
+          "SOOP 短视频": "SOOP Vídeos cortos"
+        },
+        "ru": {
+          "SOOP 短视频": "SOOP Короткие видео"
+        },
+        "ar": {
+          "SOOP 短视频": "SOOP مقاطع قصيرة"
+        }
+      },
+      "category": "shortvideo",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/soop_shortvideo.js",
+      "sha256": "0a8031b4d465216692d77046f20c67f29f0696ae1e89d6658805a335c0eb9cad",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "shorties",
+      "name": "Pornhub Shorties",
+      "version": "0.0.11",
+      "description": "竖屏短视频推荐，上下滑动连续播放",
+      "category": "shortvideo",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/shorties.js",
+      "sha256": "765a61ef4cc825767e54d728c3c8e39bc56fab718eb5f95108b25140b0d3196b",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "swag_shortvideo",
+      "name": "SWAG 短视频",
+      "version": "0.0.8",
+      "description": "台湾与日本成人短视频，支持原生播放",
+      "i18n": {
+        "zh-Hant": {
+          "SWAG 短视频": "SWAG 短影片"
+        },
+        "ja": {
+          "SWAG 短视频": "SWAG ショート動画"
+        },
+        "ko": {
+          "SWAG 短视频": "SWAG 숏폼"
+        },
+        "en": {
+          "SWAG 短视频": "SWAG Short Videos"
+        },
+        "es": {
+          "SWAG 短视频": "SWAG Vídeos cortos"
+        },
+        "ru": {
+          "SWAG 短视频": "SWAG Короткие видео"
+        },
+        "ar": {
+          "SWAG 短视频": "SWAG مقاطع قصيرة"
+        }
+      },
+      "category": "shortvideo",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/swag_shortvideo.js",
+      "sha256": "f2e522b96318ecc515af830b1a444aa0c193cb07d12a494a6193cefec232ef74",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "popkontv_shortvideo",
+      "name": "PopkonTV 短视频",
+      "version": "0.0.7",
+      "description": "韩国主播短视频，支持推荐、分页与 MP4 播放",
+      "i18n": {
+        "zh-Hant": {
+          "PopkonTV 短视频": "PopkonTV 短影片"
+        },
+        "ja": {
+          "PopkonTV 短视频": "PopkonTV ショート動画"
+        },
+        "ko": {
+          "PopkonTV 短视频": "PopkonTV 숏폼"
+        },
+        "en": {
+          "PopkonTV 短视频": "PopkonTV Short Videos"
+        },
+        "es": {
+          "PopkonTV 短视频": "PopkonTV Vídeos cortos"
+        },
+        "ru": {
+          "PopkonTV 短视频": "PopkonTV Короткие видео"
+        },
+        "ar": {
+          "PopkonTV 短视频": "PopkonTV مقاطع قصيرة"
+        }
+      },
+      "category": "shortvideo",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/popkontv_shortvideo.js",
+      "sha256": "6597fd80ecc3218cf761a742797f038342288b4f15ac586169ed7f0395faf721",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "redgifs",
+      "name": "RedGifs",
+      "version": "0.0.7",
+      "description": "短视频热门、搜索与 MP4 播放",
+      "category": "shortvideo",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/redgifs.js",
+      "sha256": "a55077f573b0daef870650f2fc56f478f3df98dc06c35ea56005a1494aece4bd",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "fansly",
+      "name": "Fansly",
+      "version": "0.0.14",
+      "description": "匿名可看公开短视频；敏感内容需登录",
+      "category": "shortvideo",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/fansly.js",
+      "sha256": "ebd0a0f0b0f958ab89f8f9c49039650f157c37b896d439ec671f93e35ecb1b2f",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "huangdou",
+      "name": "黄豆短剧",
+      "version": "0.0.16",
+      "description": "AI短剧与漫剧，支持分类、排行、搜索和分集播放",
+      "i18n": {
+        "zh-Hant": {
+          "黄豆短剧": "黃豆短劇"
+        },
+        "ja": {
+          "黄豆短剧": "黄豆ショートドラマ"
+        },
+        "ko": {
+          "黄豆短剧": "황더우 숏드라마"
+        },
+        "en": {
+          "黄豆短剧": "Huangdou Shorts"
+        },
+        "es": {
+          "黄豆短剧": "Series cortas Huangdou"
+        },
+        "ru": {
+          "黄豆短剧": "Короткие сериалы Huangdou"
+        },
+        "ar": {
+          "黄豆短剧": "مسلسلات Huangdou القصيرة"
+        }
+      },
+      "category": "aiDrama",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/huangdou.js",
+      "sha256": "b730a888ccb85f1e97f27c4cd3735698838dafd46c7c26313ea6bddf305daf8f",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "drama91",
+      "name": "91短剧",
+      "version": "0.0.16",
+      "description": "AI短剧、漫剧与视频，支持推荐、分类、搜索和分集播放",
+      "i18n": {
+        "zh-Hant": {
+          "91短剧": "91短劇"
+        },
+        "ja": {
+          "91短剧": "91ショートドラマ"
+        },
+        "ko": {
+          "91短剧": "91 숏드라마"
+        },
+        "en": {
+          "91短剧": "91 Shorts"
+        },
+        "es": {
+          "91短剧": "Series cortas 91"
+        },
+        "ru": {
+          "91短剧": "Короткие сериалы 91"
+        },
+        "ar": {
+          "91短剧": "مسلسلات 91 القصيرة"
+        }
+      },
+      "category": "aiDrama",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/drama91.js",
+      "sha256": "665c97c77930e31411c52ef11ec7dbd22cdb474f3fac347ba2ee5128a5801457",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "huangguo",
+      "name": "黄果短剧",
+      "version": "0.0.19",
+      "description": "AI短剧与漫剧，支持分类、排行、搜索和分集播放",
+      "i18n": {
+        "zh-Hant": {
+          "黄果短剧": "黃果短劇"
+        },
+        "ja": {
+          "黄果短剧": "黄果ショートドラマ"
+        },
+        "ko": {
+          "黄果短剧": "황궈 숏드라마"
+        },
+        "en": {
+          "黄果短剧": "Huangguo Shorts"
+        },
+        "es": {
+          "黄果短剧": "Series cortas Huangguo"
+        },
+        "ru": {
+          "黄果短剧": "Короткие сериалы Huangguo"
+        },
+        "ar": {
+          "黄果短剧": "مسلسلات Huangguo القصيرة"
+        }
+      },
+      "category": "aiDrama",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/huangguo.js",
+      "sha256": "4c8fb9acbf02fd283678ea9a301670d45d24b281d5dc1886af78d0a8c453adb3",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "rouvideo-drama",
+      "name": "肉视频短剧",
+      "version": "0.0.5",
+      "description": "AI短剧，支持推荐、搜索和分集播放",
+      "i18n": {
+        "zh-Hant": {
+          "肉视频短剧": "肉視頻短劇"
+        },
+        "ja": {
+          "肉视频短剧": "RouVideo ショートドラマ"
+        },
+        "ko": {
+          "肉视频短剧": "RouVideo 숏드라마"
+        },
+        "en": {
+          "肉视频短剧": "RouVideo Shorts"
+        },
+        "es": {
+          "肉视频短剧": "Series cortas RouVideo"
+        },
+        "ru": {
+          "肉视频短剧": "Мини-сериалы RouVideo"
+        },
+        "ar": {
+          "肉视频短剧": "مسلسلات RouVideo القصيرة"
+        }
+      },
+      "category": "aiDrama",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/rouvideo-drama.js",
+      "sha256": "0a01df92433f2bb493ab55a428afb79467da7781611ff7991b38c6fc1dd89a4d",
+      "apiVersion": 2,
+      "minAppVersion": "0.9.2"
+    },
+    {
+      "key": "2048ai",
+      "name": "2048AI短剧",
+      "version": "0.0.1",
+      "description": "AI成人短剧，支持推荐、榜单、搜索和分集播放",
+      "i18n": {
+        "zh-Hant": {
+          "2048AI短剧": "2048AI短劇"
+        },
+        "ja": {
+          "2048AI短剧": "2048AIショートドラマ"
+        },
+        "ko": {
+          "2048AI短剧": "2048AI 숏드라마"
+        },
+        "en": {
+          "2048AI短剧": "2048AI Shorts"
+        },
+        "es": {
+          "2048AI短剧": "Series cortas 2048AI"
+        },
+        "ru": {
+          "2048AI短剧": "Короткие сериалы 2048AI"
+        },
+        "ar": {
+          "2048AI短剧": "مسلسلات 2048AI القصيرة"
+        }
+      },
+      "category": "aiDrama",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/2048ai.js",
+      "sha256": "c15da8e45a777feeed422936305fbd4012d87b3cc681f179e8057c855efbdb39",
+      "apiVersion": 2,
+      "minAppVersion": "0.17.5"
+    },
+    {
+      "key": "koreanbj_recording",
+      "name": "KoreanBJ.club 录播",
+      "version": "0.0.12",
+      "description": "韩国主播录播，支持热门、分页、搜索与原生播放",
+      "i18n": {
+        "zh-Hant": {
+          "KoreanBJ.club 录播": "KoreanBJ.club 錄播"
+        },
+        "ja": {
+          "KoreanBJ.club 录播": "KoreanBJ.club 録画"
+        },
+        "ko": {
+          "KoreanBJ.club 录播": "KoreanBJ.club 다시보기"
+        },
+        "en": {
+          "KoreanBJ.club 录播": "KoreanBJ.club Recordings"
+        },
+        "es": {
+          "KoreanBJ.club 录播": "Grabaciones de KoreanBJ.club"
+        },
+        "ru": {
+          "KoreanBJ.club 录播": "Записи KoreanBJ.club"
+        },
+        "ar": {
+          "KoreanBJ.club 录播": "تسجيلات KoreanBJ.club"
+        }
+      },
+      "category": "recording",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/koreanbj_recording.js",
+      "sha256": "5d7b2fb6814cd3ceb6747a99274957bcdd966baf1ce251cd0e1c0976ac008655",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "soop_recording",
+      "name": "SOOP 录播",
+      "version": "0.0.9",
+      "description": "韩国性感舞蹈与比基尼录播，按原站标签筛选",
+      "i18n": {
+        "zh-Hant": {
+          "SOOP 录播": "SOOP 錄播"
+        },
+        "ja": {
+          "SOOP 录播": "SOOP 録画"
+        },
+        "ko": {
+          "SOOP 录播": "SOOP 다시보기"
+        },
+        "en": {
+          "SOOP 录播": "SOOP Recordings"
+        },
+        "es": {
+          "SOOP 录播": "SOOP Grabaciones"
+        },
+        "ru": {
+          "SOOP 录播": "SOOP Записи"
+        },
+        "ar": {
+          "SOOP 录播": "SOOP تسجيلات"
+        }
+      },
+      "category": "recording",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/soop_recording.js",
+      "sha256": "eda5ef631e1dbe237e9c4931793291cedcdc4849d31947772f1eff84c2108aaa",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "popkontv_recording",
+      "name": "PopkonTV 录播",
+      "version": "0.0.7",
+      "description": "韩国主播录播，支持推荐、分页与 MP4 播放",
+      "i18n": {
+        "zh-Hant": {
+          "PopkonTV 录播": "PopkonTV 錄播"
+        },
+        "ja": {
+          "PopkonTV 录播": "PopkonTV 録画"
+        },
+        "ko": {
+          "PopkonTV 录播": "PopkonTV 다시보기"
+        },
+        "en": {
+          "PopkonTV 录播": "PopkonTV Recordings"
+        },
+        "es": {
+          "PopkonTV 录播": "PopkonTV Grabaciones"
+        },
+        "ru": {
+          "PopkonTV 录播": "PopkonTV Записи"
+        },
+        "ar": {
+          "PopkonTV 录播": "PopkonTV تسجيلات"
+        }
+      },
+      "category": "recording",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/popkontv_recording.js",
+      "sha256": "43fb9029f869255fb24a231b59bb017e0a871375ff751d7a3c06185526702110",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "camwhoresbay_recording",
+      "name": "CamwhoresBay 亚洲录播",
+      "version": "0.0.9",
+      "description": "韩国、日本与中国主播录播，支持搜索和 MP4 播放",
+      "i18n": {
+        "ja": {
+          "CamwhoresBay 亚洲录播": "CamwhoresBay アジア録画"
+        },
+        "ko": {
+          "CamwhoresBay 亚洲录播": "CamwhoresBay 아시아 녹화"
+        },
+        "en": {
+          "CamwhoresBay 亚洲录播": "CamwhoresBay Asian Recordings"
+        },
+        "es": {
+          "CamwhoresBay 亚洲录播": "Grabaciones asiáticas de CamwhoresBay"
+        },
+        "ru": {
+          "CamwhoresBay 亚洲录播": "Азиатские записи CamwhoresBay"
+        },
+        "ar": {
+          "CamwhoresBay 亚洲录播": "تسجيلات CamwhoresBay الآسيوية"
+        }
+      },
+      "category": "recording",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/camwhoresbay_recording.js",
+      "sha256": "1cfd7904ed5028620bf9a4c9eac6ebe60f8653334d71118cafa31ebd09e380be",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "stripchat_asia",
+      "name": "Stripchat 亚洲直播",
+      "version": "0.0.9",
+      "description": "中国与亚洲公开直播间",
+      "i18n": {
+        "zh-Hant": {
+          "Stripchat 亚洲直播": "Stripchat 亞洲直播"
+        },
+        "ja": {
+          "Stripchat 亚洲直播": "Stripchat アジアライブ"
+        },
+        "ko": {
+          "Stripchat 亚洲直播": "Stripchat 아시아 라이브"
+        },
+        "en": {
+          "Stripchat 亚洲直播": "Stripchat Asian Live"
+        },
+        "es": {
+          "Stripchat 亚洲直播": "Stripchat Directos asiáticos"
+        },
+        "ru": {
+          "Stripchat 亚洲直播": "Stripchat Азиатские эфиры"
+        },
+        "ar": {
+          "Stripchat 亚洲直播": "Stripchat بث آسيوي"
+        }
+      },
+      "category": "live",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/stripchat_asia.js",
+      "sha256": "13c53dc2fce42107a464f4834df62e4cc1e24ee3fdd47b2403f5592b3cacec45",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "cam4",
+      "name": "CAM4",
+      "version": "0.0.11",
+      "description": "公开直播间",
+      "category": "live",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/cam4.js",
+      "sha256": "a71a870a4df6f1b99e92cb980c00dded03b2617dc0802ac1a1a42fe40edbaeda",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "soop",
+      "name": "SOOP",
+      "version": "0.0.8",
+      "description": "韩国性感舞蹈与比基尼直播，按原站标签筛选",
+      "category": "live",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/soop.js",
+      "sha256": "3e34e128ff47f552803f5ac9b502a5eb65270bba5404e75c8c0b789394bdd52b",
+      "apiVersion": 2,
+      "minAppVersion": "0.9.2"
+    },
+    {
+      "key": "xlovecam",
+      "name": "XloveCam",
+      "version": "0.0.10",
+      "description": "公开直播间",
+      "category": "live",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/xlovecam.js",
+      "sha256": "a28f83c3910c21aaf7955b739b602fd058ca639e333621a1100ba6f56c5bbff7",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "sinparty",
+      "name": "SinParty",
+      "version": "0.0.8",
+      "description": "自营公开直播间",
+      "category": "live",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/sinparty.js",
+      "sha256": "2dd187996ea99edeea00d1e60355b7e8676c9fa35b72f1cae0062748eefa0e6a",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "pixiv",
+      "name": "Pixiv",
+      "version": "0.0.19",
+      "description": "插画、漫画与小说社区，支持关注新作、个性化推荐、排行、搜索与原图/正文阅读",
+      "category": "other",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/pixiv.js",
+      "sha256": "7d9f0f2dd32f63f11ac9e0e1571495888a2950361df39a2b453e67cf91001082",
+      "apiVersion": 2,
+      "minAppVersion": "0.9.2"
+    },
+    {
+      "key": "reddit",
+      "name": "红迪",
+      "version": "0.0.17",
+      "description": "创作社区推荐、r/社区浏览与已加入社区",
+      "i18n": {
+        "zh-Hant": {
+          "红迪": "Reddit"
+        },
+        "ja": {
+          "红迪": "Reddit"
+        },
+        "ko": {
+          "红迪": "레딧"
+        },
+        "en": {
+          "红迪": "Reddit"
+        },
+        "es": {
+          "红迪": "Reddit"
+        },
+        "ru": {
+          "红迪": "Reddit"
+        },
+        "ar": {
+          "红迪": "ريديت"
+        }
+      },
+      "category": "other",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/reddit.js",
+      "sha256": "9bc5f21a32c5031ea33959b720a5f9860ba05d9c3dc098caa9181a030c6bcad3",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "x",
+      "name": "推特（X）",
+      "version": "0.0.32",
+      "description": "登录后浏览推荐、正在关注、关注博主与查看已关注列表",
+      "i18n": {
+        "zh-Hant": {
+          "推特（X）": "推特（X）"
+        },
+        "ja": {
+          "推特（X）": "X / Twitter"
+        },
+        "ko": {
+          "推特（X）": "X / 트위터"
+        },
+        "en": {
+          "推特（X）": "X / Twitter"
+        },
+        "es": {
+          "推特（X）": "X / Twitter"
+        },
+        "ru": {
+          "推特（X）": "X / Твиттер"
+        },
+        "ar": {
+          "推特（X）": "إكس / تويتر"
+        }
+      },
+      "category": "other",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/x.js",
+      "sha256": "6c1a3e827988559c02f9194a299383a039a6db687f4c8bd6d5f6efe6a4831c08",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "myfans",
+      "name": "myfans.jp",
+      "version": "0.0.14",
+      "description": "创作者订阅，公开图片、视频及视频预览",
+      "category": "other",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/myfans.js",
+      "sha256": "1229fdd91288742f3ab934016af67288e070df2fdc9a775ad8480a3cb8cedea3",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "fanbox",
+      "name": "pixivFANBOX",
+      "version": "0.0.13",
+      "description": "创作者目录订阅，支持公开预览与登录后查看已支持内容",
+      "category": "other",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/fanbox.js",
+      "sha256": "ea72450edb4f966e89924759298ac68832b8cf13c6fb3a51ab5685d6237d9758",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "telegram",
+      "name": "电报",
+      "version": "0.0.14",
+      "description": "频道订阅，公开预览与已有授权会话访问",
+      "category": "other",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/telegram.js",
+      "sha256": "75f9de209957b577655617c65c66ad8244080f81fe54f26084f5934f2a05ffb4",
+      "apiVersion": 2,
+      "minAppVersion": "0.9.2"
+    },
+    {
+      "key": "contentnetwork",
+      "name": "contentnetwork",
+      "version": "0.0.1",
+      "description": "Cosplay 创作者媒体归档，支持视频、写真图集与创作者订阅",
+      "category": "other",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/contentnetwork.js",
+      "sha256": "cb2d69ee0cac8c5930eede9e4d9ba0ff07ee0608e5f51b44971d134deed18903",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "cool18",
+      "name": "禁忌书屋",
+      "version": "0.0.11",
+      "description": "禁忌书屋小说版，支持精华、热帖、搜索与正文阅读",
+      "i18n": {
+        "zh-Hant": {
+          "禁忌书屋": "禁忌書屋"
+        },
+        "ja": {
+          "禁忌书屋": "禁忌書屋"
+        },
+        "ko": {
+          "禁忌书屋": "Cool18"
+        },
+        "en": {
+          "禁忌书屋": "Cool18"
+        },
+        "es": {
+          "禁忌书屋": "Cool18"
+        },
+        "ru": {
+          "禁忌书屋": "Cool18"
+        },
+        "ar": {
+          "禁忌书屋": "Cool18"
+        }
+      },
+      "category": "novel",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/cool18.js",
+      "sha256": "b3822c736ca4e1655d00c38d66e6bcf090b00b82234e0bf762b85febdaeed02b",
+      "apiVersion": 2,
+      "minAppVersion": "0.9.2"
+    },
+    {
+      "key": "book18",
+      "name": "色文网",
+      "version": "0.0.13",
+      "description": "中文长篇与短篇小说，支持推荐、搜索、目录和正文阅读",
+      "i18n": {
+        "zh-Hant": {
+          "色文网": "色文網"
+        },
+        "ja": {
+          "色文网": "色文網"
+        },
+        "ko": {
+          "色文网": "Book18"
+        },
+        "en": {
+          "色文网": "Book18"
+        },
+        "es": {
+          "色文网": "Book18"
+        },
+        "ru": {
+          "色文网": "Book18"
+        },
+        "ar": {
+          "色文网": "Book18"
+        }
+      },
+      "category": "novel",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/book18.js",
+      "sha256": "4b202362e21cb4a39e2996d5df146e15dfe8a646d0157da5f1bf7858dddbf1a3",
+      "apiVersion": 2,
+      "minAppVersion": "0.9.2"
+    },
+    {
+      "key": "canovel",
+      "name": "CA情色小说",
+      "version": "0.0.10",
+      "description": "中文短篇与分篇小说，支持搜索和正文阅读",
+      "i18n": {
+        "zh-Hant": {
+          "CA情色小说": "CA情色小說"
+        },
+        "ja": {
+          "CA情色小说": "CA官能小説"
+        },
+        "ko": {
+          "CA情色小说": "Canovel"
+        },
+        "en": {
+          "CA情色小说": "Canovel"
+        },
+        "es": {
+          "CA情色小说": "Canovel"
+        },
+        "ru": {
+          "CA情色小说": "Canovel"
+        },
+        "ar": {
+          "CA情色小说": "Canovel"
+        }
+      },
+      "category": "novel",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/canovel.js",
+      "sha256": "76c4b71512701859de8ef1bd5882e8f9964836a0626f3f45945e188641f7344f",
+      "apiVersion": 2,
+      "minAppVersion": "0.9.2"
+    },
+    {
+      "key": "story69",
+      "name": "69成人小说网",
+      "version": "0.0.9",
+      "description": "中文短篇小说，支持最新与分类阅读；站点无有效搜索",
+      "i18n": {
+        "zh-Hant": {
+          "69成人小说网": "69成人小說網"
+        },
+        "ja": {
+          "69成人小说网": "69成人小説網"
+        },
+        "ko": {
+          "69成人小说网": "69story"
+        },
+        "en": {
+          "69成人小说网": "69story"
+        },
+        "es": {
+          "69成人小说网": "69story"
+        },
+        "ru": {
+          "69成人小说网": "69story"
+        },
+        "ar": {
+          "69成人小说网": "69story"
+        }
+      },
+      "category": "novel",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/story69.js",
+      "sha256": "70af2be26f80fac952e816a7e488971cdcf881e507dda48a3b0b65b847054b08",
+      "apiVersion": 2,
+      "minAppVersion": "0.9.2"
+    },
+    {
+      "key": "literotica",
+      "name": "Literotica",
+      "version": "0.0.15",
+      "description": "英文小说与系列故事，支持排行、搜索和完整正文分页",
+      "category": "novel",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/literotica.js",
+      "sha256": "6c8ed6c46a813d38ebabfdc656abf83c445c43f707865ab4b6b0b28b7bc2e7f3",
+      "apiVersion": 2,
+      "minAppVersion": "0.9.2"
+    },
+    {
+      "key": "lushstories",
+      "name": "Lush Stories",
+      "version": "0.0.10",
+      "description": "英文小说社区，支持推荐、搜索与正文阅读",
+      "category": "novel",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/lushstories.js",
+      "sha256": "831ab1a2a24b57b82aed6b6054a3cfec95dc57217591d7ce6571dc85749d18fd",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "storiesonline",
+      "name": "StoriesOnline",
+      "version": "0.0.9",
+      "description": "英文长短篇与连载小说，支持推荐、搜索与章节目录；部分正文需要登录",
+      "category": "novel",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/storiesonline.js",
+      "sha256": "8bc9808d9a017451dc8e3e043ab22432a351444ce1450fff1a890e33e875c0f2",
+      "apiVersion": 2,
+      "minAppVersion": "0.9.2"
+    },
+    {
+      "key": "diyibanzhu",
+      "name": "第一版主网",
+      "version": "0.0.1",
+      "description": "中文成人小说站，支持人气榜、排行榜、书库分页、搜索、完整目录与自定义镜像域名",
+      "i18n": {
+        "zh-Hant": {
+          "第一版主网": "第一版主網"
+        },
+        "ja": {
+          "第一版主网": "第一版主網"
+        },
+        "ko": {
+          "第一版主网": "Diyibanzhu"
+        },
+        "en": {
+          "第一版主网": "Diyibanzhu"
+        },
+        "es": {
+          "第一版主网": "Diyibanzhu"
+        },
+        "ru": {
+          "第一版主网": "Diyibanzhu"
+        },
+        "ar": {
+          "第一版主网": "Diyibanzhu"
+        }
+      },
+      "category": "novel",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/diyibanzhu.js",
+      "sha256": "4dd23ce7bfc314579b2b6410b7e09037486708262257f990f4168d26bba4432a",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "itchio",
+      "name": "itch.io",
+      "version": "0.0.7",
+      "description": "独立网页游戏，支持语言和标签浏览",
+      "category": "onlineGame",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/itchio.js",
+      "sha256": "b7629b4ec9ac5f820b67db966eb5708959c9f9168550ccf4fdb772df69a705e7",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.2"
+    },
+    {
+      "key": "gamcore",
+      "name": "Gamcore",
+      "version": "0.0.5",
+      "description": "在线 HTML 与 Flash 游戏，支持分类和搜索",
+      "category": "onlineGame",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/gamcore.js",
+      "sha256": "00269666bfee027f5850720235f3d6551aaa0b1544903fb165905292ec5205c2",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.0"
+    },
+    {
+      "key": "hflash",
+      "name": "H-Flash",
+      "version": "0.0.1",
+      "description": "经典 Hentai Flash 在线游戏库，支持排行、分类与搜索",
+      "category": "onlineGame",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/hflash.js",
+      "sha256": "3f570d34b93d6c40cc43798433775137dffb2c15d8b327f8497db5d0a3db42c6",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.0"
+    },
+    {
+      "key": "adultflashgames2",
+      "name": "2 Adult Flash Games",
+      "version": "0.0.1",
+      "description": "复古成人 Flash 在线游戏合集，内置 Ruffle 播放器与多分类浏览",
+      "category": "onlineGame",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/adultflashgames2.js",
+      "sha256": "7b26e9c654dd118c1309f61cf0c0a5eec24fdbcb9dec6da7218a80a2274ade5d",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.0"
+    },
+    {
+      "key": "kungal",
+      "name": "鲲 Galgame",
+      "version": "0.0.12",
+      "description": "游戏排行、搜索及社区分享资源",
+      "i18n": {
+        "zh-Hant": {
+          "鲲 Galgame": "鯤 Galgame"
+        },
+        "ja": {
+          "鲲 Galgame": "KUN Galgame"
+        },
+        "ko": {
+          "鲲 Galgame": "KUN Galgame"
+        },
+        "en": {
+          "鲲 Galgame": "KUN Galgame"
+        },
+        "es": {
+          "鲲 Galgame": "KUN Galgame"
+        },
+        "ru": {
+          "鲲 Galgame": "KUN Galgame"
+        },
+        "ar": {
+          "鲲 Galgame": "KUN Galgame"
+        }
+      },
+      "category": "game",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/kungal.js",
+      "sha256": "7c07933f19b14d81ffa798f3abda9b3d952ed89e2a9e4920eee718db580a7a2c",
+      "apiVersion": 2,
+      "minAppVersion": "0.9.2"
+    },
+    {
+      "key": "galgamex",
+      "name": "GalgameX",
+      "version": "0.0.17",
+      "description": "游戏目录、版本资源与直链和网盘渠道",
+      "category": "game",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/galgamex.js",
+      "sha256": "7990c6d15f593d795ed0207d8930d259aad0389b339caad2d583b3b912d743da",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "shuishi",
+      "name": "睡时游戏站",
+      "version": "0.0.2",
+      "description": "游戏资源推荐、更新与搜索；下载需在原站完成验证",
+      "i18n": {
+        "zh-Hant": {
+          "睡时游戏站": "睡時遊戲站"
+        },
+        "ja": {
+          "睡时游戏站": "睡時ゲーム"
+        },
+        "ko": {
+          "睡时游戏站": "Shuishi 게임"
+        },
+        "en": {
+          "睡时游戏站": "Shuishi Games"
+        },
+        "es": {
+          "睡时游戏站": "Juegos Shuishi"
+        },
+        "ru": {
+          "睡时游戏站": "Shuishi Games"
+        },
+        "ar": {
+          "睡时游戏站": "ألعاب Shuishi"
+        }
+      },
+      "category": "game",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/shuishi.js",
+      "sha256": "01cc78e0d50d87747c34fdfc72b2771c3505db01b6a087dad1240af8fe488148",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "cycg",
+      "name": "次元茶馆",
+      "version": "0.0.14",
+      "description": "社区游戏分享，登录后按需回复解锁网盘资源",
+      "i18n": {
+        "zh-Hant": {
+          "次元茶馆": "次元茶館"
+        },
+        "ja": {
+          "次元茶馆": "次元茶館"
+        },
+        "ko": {
+          "次元茶馆": "차원 찻집"
+        },
+        "en": {
+          "次元茶馆": "Dimension Tea House"
+        },
+        "es": {
+          "次元茶馆": "Salón de té dimensional"
+        },
+        "ru": {
+          "次元茶馆": "Чайная измерений"
+        },
+        "ar": {
+          "次元茶馆": "مقهى الأبعاد"
+        }
+      },
+      "category": "game",
+      "rankingOnly": false,
+      "reverseSearchOnly": false,
+      "metadataOnly": false,
+      "url": "https://raw.githubusercontent.com/makoto1995/pulp-park/5141e511230ced6f4bbdac1e618817c58796d1e9/assets/sources/cycg.js",
+      "sha256": "75dd8eeef26a553391de37bafcaed23c993356fddcec5ad4ae01f92586714db2",
+      "apiVersion": 2,
+      "minAppVersion": "0.13.6"
+    }
+  ]
+}
