@@ -83,6 +83,18 @@ impl SourceService {
             plugins::budget(&request),
         )?)))
     }
+    pub fn site_verification_document(
+        &self,
+        source: String,
+        address: String,
+        request: Arc<Request>,
+    ) -> Result<Arc<SiteDocumentSession>> {
+        let url = url::Url::parse(&address).map_err(|_| SourceFailure::Unsupported)?;
+        Ok(Arc::new(SiteDocumentSession(
+            self.catalog
+                .verification_window(&source, &url, plugins::budget(&request))?,
+        )))
+    }
     pub fn source_options(&self, source: String, request: Arc<Request>) -> Result<String> {
         Ok(self
             .catalog

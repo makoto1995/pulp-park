@@ -139,6 +139,15 @@ mod tests {
             Some("Demo-UA")
         );
         assert!(session.effective_user_agent_string(&other_site).is_none());
+        // Same-site subdomain verification page (e.g. www.fanbox.cc for api.fanbox.cc) can replay,
+        // while cross-site verification pages are still rejected.
+        let api_scope = ReadScope::observe();
+        api_scope
+            .browser_read(&api_subdomain, &Method::GET, false, &session)
+            .unwrap();
+        let www_page = Url::parse("https://www.example.com/").unwrap();
+        assert!(api_scope.replay(&www_page).is_some());
+        assert!(api_scope.replay(&other_site).is_none());
         assert!(!other.cookies(&url, &domains).unwrap().contains_key("demo"));
         assert!(other.verified_agent(&url).unwrap().is_none());
         replay
@@ -215,7 +224,12 @@ impl ReadScope {
             return None;
         };
         if generation.is_cancelled()
-            || confirmation.is_some_and(|page| page.origin() != url.origin())
+            || confirmation.is_some_and(|page| {
+                page.origin() != url.origin()
+                    && !(crate::public_https(page)
+                        && crate::public_https(url)
+                        && crate::same_site(page, url))
+            })
         {
             return None;
         }

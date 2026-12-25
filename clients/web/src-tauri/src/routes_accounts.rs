@@ -484,7 +484,16 @@ async fn open_native_webview_session(
                     .and_then(|mut m| m.remove(vid))
                 {
                     let url = manual.url();
-                    let sess = manual.session(Request::new()).ok();
+                    let sess = manual
+                        .session(Request::new())
+                        .or_else(|_| {
+                            st.service.site_verification_document(
+                                src_c.clone(),
+                                url.clone(),
+                                Request::new(),
+                            )
+                        })
+                        .ok();
                     return Ok((url, sess));
                 }
                 // Check playback confirmation session
@@ -519,10 +528,15 @@ async fn open_native_webview_session(
             })
             .ok_or_else(|| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "UNSUPPORTED"))?;
 
-            let doc = st
-                .service
-                .site_document(src_c, url.clone(), is_login, Request::new())
-                .ok();
+            let doc = if is_login {
+                st.service
+                    .site_document(src_c, url.clone(), true, Request::new())
+                    .ok()
+            } else {
+                st.service
+                    .site_verification_document(src_c, url.clone(), Request::new())
+                    .ok()
+            };
             Ok((url, doc))
         },
     )
@@ -870,11 +884,10 @@ fn commit_webview_verification(
         }
     }
     // 旧窗口打开期间后台请求可能已刷新瞬时 Cookie（例如 Cloudflare `__cf_bm`），
-    // 导致旧 SiteWindow 快照触发并发冲突（Cancelled）；此时基于最新快照重试一次。
-    if let Ok(fresh) = st.service.site_document(
+    // 或站点人工验证需要不绑定 `loginUrl` 的可写验证窗口；基于源声明域名打开新快照重试。
+    if let Ok(fresh) = st.service.site_verification_document(
         source.to_string(),
         finish_url.to_string(),
-        true,
         park_ffi::Request::new(),
     ) {
         if try_commit(&fresh, cookie_headers) {
@@ -894,10 +907,9 @@ fn commit_webview_verification(
             .cloned()
             .collect();
         if !strict_headers.is_empty() && strict_headers.len() < cookie_headers.len() {
-            if let Ok(retry_doc) = st.service.site_document(
+            if let Ok(retry_doc) = st.service.site_verification_document(
                 source.to_string(),
                 finish_url.to_string(),
-                true,
                 park_ffi::Request::new(),
             ) {
                 if try_commit(&retry_doc, &strict_headers) {
@@ -1340,16 +1352,46 @@ async fn complete_login_browser(
         let is_https = parsed_finish
             .as_ref()
             .is_some_and(|u| u.scheme().eq_ignore_ascii_case("https"));
+        let mut domain_scoped_pairs: std::collections::HashSet<(String, String)> =
+            std::collections::HashSet::new();
+        for (dom, name, val) in &raw_cookies {
+            if !cookie_matches_domains(dom.as_deref(), &allowed_domains) {
+                continue;
+            }
+            if let Some(d) = dom
+                .as_deref()
+                .map(|raw| raw.trim().trim_start_matches('.').to_ascii_lowercase())
+                .filter(|d| !d.is_empty())
+            {
+                if !cur_host.is_empty() && cur_host != d && cur_host.ends_with(&format!(".{d}")) {
+                    domain_scoped_pairs.insert((name.clone(), val.clone()));
+                }
+            }
+        }
         let mut cookie_headers: Vec<String> = Vec::new();
+        let mut seen_headers: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut cookie_map: HashMap<String, String> = HashMap::new();
         for (dom, name, val) in &raw_cookies {
             if !cookie_matches_domains(dom.as_deref(), &allowed_domains) {
                 continue;
             }
-            if let Some(header) =
-                build_webview_cookie_header(dom.as_deref(), name, val, &cur_host, is_https)
-            {
-                cookie_headers.push(header);
+            // Android CookieManager 对 fanbox.cc 与 www.fanbox.cc 会返回相同的根域 Cookie；
+            // 已存在父域 Domain= 条目时跳过冗余的 host-only 副本，避免重复发送同名 Cookie。
+            let is_redundant_host_only = !name.starts_with("__Host-")
+                && dom
+                    .as_deref()
+                    .map(|raw| raw.trim().trim_start_matches('.').to_ascii_lowercase())
+                    .as_deref()
+                    == Some(cur_host.as_str())
+                && domain_scoped_pairs.contains(&(name.clone(), val.clone()));
+            if !is_redundant_host_only {
+                if let Some(header) =
+                    build_webview_cookie_header(dom.as_deref(), name, val, &cur_host, is_https)
+                {
+                    if seen_headers.insert(header.clone()) {
+                        cookie_headers.push(header);
+                    }
+                }
             }
             if !val.is_empty() {
                 let replace = match cookie_map.get(name) {

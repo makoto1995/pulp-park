@@ -1867,8 +1867,16 @@ internal class AndroidBrowserWorker(private val context: Context) {
       File(context.filesDir, "support/$BRIDGE_HANDSHAKE_FILENAME"),
       File(context.filesDir, BRIDGE_HANDSHAKE_FILENAME),
     )
-    // Also inspect 1-level nested subdirectories in case Tauri resolves an app-id subfolder.
-    for (root in listOf(context.cacheDir, context.filesDir)) {
+    // Also inspect 1-level nested subdirectories and app dataDir in case Tauri resolves an app-id subfolder.
+    val roots = buildList {
+      add(context.cacheDir)
+      add(context.filesDir)
+      context.filesDir.parentFile?.let { add(it) }
+    }
+    for (root in roots) {
+      candidates.add(File(root, BRIDGE_HANDSHAKE_FILENAME))
+      candidates.add(File(root, "cache/$BRIDGE_HANDSHAKE_FILENAME"))
+      candidates.add(File(root, "support/$BRIDGE_HANDSHAKE_FILENAME"))
       root.listFiles()?.forEach { child ->
         if (child.isDirectory) {
           candidates.add(File(child, BRIDGE_HANDSHAKE_FILENAME))
@@ -1895,7 +1903,7 @@ internal class AndroidBrowserWorker(private val context: Context) {
     var conn: HttpURLConnection? = null
     try {
       conn = (URL("http://127.0.0.1:$port/api/internal/android-browser/confirmation-script")
-        .openConnection() as HttpURLConnection).apply {
+        .openConnection(java.net.Proxy.NO_PROXY) as HttpURLConnection).apply {
         requestMethod = "GET"
         connectTimeout = 3_000
         readTimeout = 5_000
@@ -1916,7 +1924,7 @@ internal class AndroidBrowserWorker(private val context: Context) {
     var conn: HttpURLConnection? = null
     try {
       conn = (URL("http://127.0.0.1:$port/api/internal/android-browser/reply/$jobId")
-        .openConnection() as HttpURLConnection).apply {
+        .openConnection(java.net.Proxy.NO_PROXY) as HttpURLConnection).apply {
         requestMethod = "POST"
         connectTimeout = 5_000
         readTimeout = 15_000
@@ -1953,7 +1961,7 @@ internal class AndroidBrowserWorker(private val context: Context) {
       var conn: HttpURLConnection? = null
       try {
         conn = (URL("http://127.0.0.1:$port/api/internal/android-browser/poll")
-          .openConnection() as HttpURLConnection).apply {
+          .openConnection(java.net.Proxy.NO_PROXY) as HttpURLConnection).apply {
           requestMethod = "GET"
           connectTimeout = 3_000
           readTimeout = 28_000

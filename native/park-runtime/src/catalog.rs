@@ -499,4 +499,90 @@ mod tests {
             .unwrap();
         assert_eq!(r5["value"]["items"][0]["id"], "kept:b");
     }
+
+    #[test]
+    fn verification_and_manual_read_windows_persist_root_domain_cookies_and_subdomain_ua() {
+        park_storage::privacy::install(vec![7; 32]).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let park_root = dir.path().join("park");
+        fs::create_dir_all(park_root.join("sources")).unwrap();
+        let script = r#"Park.register({
+            key: 'fanboxdemo', name: 'Fanbox Demo', version: '0.0.1',
+            homepage: 'https://www.fanbox.cc/', domains: ['fanbox.cc', 'pixiv.pximg.net'],
+            account: { type: 'cookies', loginUrl: 'https://www.fanbox.cc/login', cookieUrl: 'https://fanbox.cc/', requiredCookies: ['FANBOXSESSID'] },
+            feeds: [{ key: 'f', label: 'F' }],
+            async feed() { return { items: [], page: 1, hasNext: false }; }
+        });"#;
+        let digest = format!("{:x}", Sha256::digest(script.as_bytes()));
+        fs::write(park_root.join("sources/fanboxdemo.js"), script).unwrap();
+        fs::write(
+            park_root.join("sources.json"),
+            serde_json::json!({"sources":[{"key":"fanboxdemo","order":0,"enabled":true,"sha256":digest}]}).to_string(),
+        )
+        .unwrap();
+
+        let polyfills = fs::read_to_string("../../clients/web/assets/runtime/polyfills.js")
+            .expect("polyfills.js");
+        let sessions = Arc::new(Sessions::new(&park_root));
+        let transport = Arc::new(Transport::new(None, Transport::public_roots()).unwrap());
+        let catalog = SourceCatalog::new(&park_root, polyfills, sessions.clone(), transport);
+        let call = || Invocation::new(Duration::from_secs(10));
+
+        let home = url::Url::parse("https://www.fanbox.cc/").unwrap();
+        let api_url = url::Url::parse("https://api.fanbox.cc/post.info?postId=1").unwrap();
+        let evil = url::Url::parse("https://evil.example/").unwrap();
+
+        // 1. Standalone verification_window works on homepage (even though homepage != loginUrl)
+        //    and persists root-domain cookies + User-Agent readable from api.fanbox.cc.
+        assert!(catalog.verification_window("fanboxdemo", &evil, call()).is_err());
+        let win = catalog
+            .verification_window("fanboxdemo", &home, call())
+            .expect("verification window on www.fanbox.cc");
+        win.finish_verification(
+            &home,
+            &[
+                "FANBOXSESSID=6874116_tok12345; Domain=fanbox.cc; Path=/; Secure".into(),
+                "cf_clearance=cf_token_abc; Domain=fanbox.cc; Path=/; Secure".into(),
+                "__Host-pref=1; Path=/; Secure".into(),
+            ],
+            "Mozilla/5.0 Verified-UA",
+        )
+        .expect("finish_verification should persist root-domain cookies");
+
+        let session = sessions
+            .partition("fanboxdemo", park_net::Purpose::Source)
+            .unwrap();
+        let domains = vec!["fanbox.cc".to_string(), "pixiv.pximg.net".to_string()];
+        let api_cookies = session.cookies(&api_url, &domains).unwrap();
+        assert_eq!(api_cookies.get("FANBOXSESSID").map(String::as_str), Some("6874116_tok12345"));
+        assert_eq!(api_cookies.get("cf_clearance").map(String::as_str), Some("cf_token_abc"));
+        assert_eq!(
+            session.effective_user_agent_string(&api_url).as_deref(),
+            Some("Mozilla/5.0 Verified-UA")
+        );
+
+        // 2. manual_read_window also accepts declared root-domain cookies (not restricted to www host only).
+        assert!(catalog
+            .manual_read_window("fanboxdemo", &digest, &evil, &call())
+            .is_err());
+        let mwin = catalog
+            .manual_read_window("fanboxdemo", &digest, &home, &call())
+            .expect("manual_read_window on www.fanbox.cc");
+        mwin.finish_verification(
+            &home,
+            &[
+                "FANBOXSESSID=6874116_tok12345; Domain=fanbox.cc; Path=/; Secure".into(),
+                "cf_clearance=cf_token_xyz; Domain=fanbox.cc; Path=/; Secure".into(),
+            ],
+            "Mozilla/5.0 Verified-UA-2",
+        )
+        .expect("manual_read_window finish_verification should accept Domain=fanbox.cc cookies");
+
+        let api_cookies2 = session.cookies(&api_url, &domains).unwrap();
+        assert_eq!(api_cookies2.get("cf_clearance").map(String::as_str), Some("cf_token_xyz"));
+        assert_eq!(
+            session.effective_user_agent_string(&api_url).as_deref(),
+            Some("Mozilla/5.0 Verified-UA-2")
+        );
+    }
 }

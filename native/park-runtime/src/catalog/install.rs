@@ -81,6 +81,44 @@ impl SourceCatalog {
         Ok(window)
     }
 
+    /// 打开人工验证窗口：允许在源声明的公开 HTTPS 域名上同步验证 Cookie 与 User-Agent，
+    /// 不要求目标地址等于 `account.loginUrl`（适用于免登录站点与首页/子域验证）。
+    pub fn verification_window(
+        &self,
+        key: &str,
+        address: &url::Url,
+        call: Invocation,
+    ) -> Result<park_net::SiteWindow, Error> {
+        let _lock = self.lock(false, &call)?;
+        let list = registry(&self.root).map_err(|_| Error::Storage)?;
+        let entry = list["sources"]
+            .as_array()
+            .and_then(|rows| {
+                rows.iter()
+                    .find(|r| r["key"] == key && r["enabled"] != false)
+            })
+            .ok_or(Error::Config)?;
+        let manifest = installed_manifest(
+            &self.root,
+            key,
+            entry["sha256"].as_str().ok_or(Error::Config)?,
+            &self.polyfills,
+            call,
+        )?;
+        let state = crate::SourceState::open(&self.root, key)?;
+        let headers = crate::native_host::site_headers(&state.snapshot()["settings"])?;
+        self.warm.invalidate(key);
+        let window = self
+            .sessions
+            .partition(key, Purpose::Source)?
+            .with_request_headers(headers)
+            .site_window(domains(&manifest), true)?;
+        if !window.allowed(address) {
+            return Err(Error::Config);
+        }
+        Ok(window)
+    }
+
     pub fn manual_read_window(
         &self,
         key: &str,
@@ -94,18 +132,29 @@ impl SourceCatalog {
             rows.iter()
                 .any(|row| row["key"] == key && row["enabled"] != false && row["sha256"] == digest)
         });
-        let host = address.host_str().ok_or(Error::Config)?;
-        if !current || !park_net::public_https(address) {
+        if !current || !park_net::public_https(address) || address.host_str().is_none() {
             return Err(Error::Config);
         }
+        let manifest = installed_manifest(
+            &self.root,
+            key,
+            digest,
+            &self.polyfills,
+            call.clone(),
+        )?;
+        let allowed = domains(&manifest);
         let state = crate::SourceState::open(&self.root, key)?;
         let headers = crate::native_host::site_headers(&state.snapshot()["settings"])?;
         self.warm.invalidate(key);
-        Ok(self
+        let window = self
             .sessions
             .partition(key, Purpose::Source)?
             .with_request_headers(headers)
-            .site_window(vec![host.into()], true)?)
+            .site_window(allowed, true)?;
+        if !window.allowed(address) {
+            return Err(Error::Config);
+        }
+        Ok(window)
     }
 
     pub fn clear_site_cookies(

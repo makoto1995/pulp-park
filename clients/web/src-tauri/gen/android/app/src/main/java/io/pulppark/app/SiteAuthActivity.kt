@@ -561,7 +561,7 @@ class SiteAuthActivity : AppCompatActivity() {
     Thread {
       // Step 1: upload extracted cookies & localStorage to local loopback Rust server
       val syncOk = runCatching {
-        val conn = (URL(syncUrl).openConnection() as HttpURLConnection).apply {
+        val conn = (URL(syncUrl).openConnection(java.net.Proxy.NO_PROXY) as HttpURLConnection).apply {
           requestMethod = "POST"
           connectTimeout = 8000
           readTimeout = 8000
@@ -589,7 +589,7 @@ class SiteAuthActivity : AppCompatActivity() {
       // Step 2: immediately complete & verify login on backend before closing so errors stay visible here
       if (completeUrl.isNotEmpty()) {
         val (compCode, compBody) = runCatching {
-          val conn = (URL(completeUrl).openConnection() as HttpURLConnection).apply {
+          val conn = (URL(completeUrl).openConnection(java.net.Proxy.NO_PROXY) as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 10000
             readTimeout = 20000
@@ -608,7 +608,19 @@ class SiteAuthActivity : AppCompatActivity() {
             val acc = runCatching { JSONObject(compBody).optJSONObject("account") }.getOrNull()
             val accName = acc?.optString("name").orEmpty().trim()
             val loggedIn = acc?.optBoolean("loggedIn") == true
+            val verifiedOk = acc?.optBoolean("verified", true) != false
+            if (!isLoginMode && !verifiedOk) {
+              syncing = false
+              doneButton.isEnabled = true
+              doneButton.text = "完成并同步"
+              val errMsg = "验证凭据保存失败，请确认页面加载完成后重试"
+              statusBanner.text = errMsg
+              statusBanner.visibility = View.VISIBLE
+              Toast.makeText(this, errMsg, Toast.LENGTH_LONG).show()
+              return@runOnUiThread
+            }
             val toastText = when {
+              !isLoginMode -> "站点验证已同步保存"
               loggedIn && accName.isNotEmpty() -> "已登录并同步：$accName"
               loggedIn -> "原站账号已验证并同步登录"
               else -> "登录凭据已自动同步保存"
