@@ -113,6 +113,8 @@ export function MediaLightboxModal({
       } catch {
         dialog.setAttribute('open', '');
       }
+      dialog.scrollLeft = 0;
+      dialog.scrollTop = 0;
     } else if (!open && dialog.open) {
       dialog.close();
     }
