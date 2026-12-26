@@ -345,6 +345,14 @@ fn append_persisted_log(support_dir: &Path, entry: &DiagnosticEntry) {
     }
 }
 
+#[derive(Clone, Debug)]
+pub struct SyncedWebviewCookie {
+    pub domain: Option<String>,
+    pub name: String,
+    pub value: String,
+    pub raw_header: Option<String>,
+}
+
 #[derive(Clone)]
 #[allow(dead_code)]
 pub struct LoginWindowSession {
@@ -355,7 +363,7 @@ pub struct LoginWindowSession {
     pub status: String,
     pub window_label: String,
     pub document: Option<Arc<park_ffi::SiteDocumentSession>>,
-    pub android_cookies: Vec<(Option<String>, String, String)>,
+    pub android_cookies: Vec<SyncedWebviewCookie>,
     pub android_storage: HashMap<String, String>,
     pub android_url: Option<String>,
     pub android_ua: Option<String>,
@@ -1275,15 +1283,17 @@ impl AppState {
     }
 
     pub fn persist_settings(&self, next: &Value) -> Result<u64, std::io::Error> {
+        let mut cleaned = next.clone();
+        sanitize_settings_value(&mut cleaned);
         let _ = fs::create_dir_all(&self.park_root);
         let path = self.park_root.join("settings.json");
         let tmp = self.park_root.join("settings.json.tmp");
-        let bytes = serde_json::to_vec_pretty(next).unwrap_or_else(|_| b"{}".to_vec());
+        let bytes = serde_json::to_vec_pretty(&cleaned).unwrap_or_else(|_| b"{}".to_vec());
         fs::write(&tmp, bytes)?;
         let _ = fs::rename(&tmp, &path).or_else(|_| fs::copy(&tmp, &path).map(|_| ()));
         let _ = fs::remove_file(&tmp);
         if let Ok(mut guard) = self.settings.write() {
-            *guard = next.clone();
+            *guard = cleaned;
         }
         let ver = self.settings_version.fetch_add(1, Ordering::Relaxed) + 1;
         Ok(ver)
@@ -1495,14 +1505,42 @@ fn save_account_snapshots(park_root: &Path, map: &HashMap<String, AccountStatusS
     }
 }
 
+pub(crate) fn sanitize_settings_value(val: &mut Value) -> bool {
+    let Some(obj) = val.as_object_mut() else {
+        return false;
+    };
+    let mut dirty = false;
+    for forbidden in ["settings", "requestKey", "version"] {
+        if obj.remove(forbidden).is_some() {
+            dirty = true;
+        }
+    }
+    dirty
+}
+
 fn load_settings_file(park_root: &PathBuf) -> Value {
     let mut base = default_settings();
-    if let Ok(bytes) = fs::read(park_root.join("settings.json")) {
+    let mut dirty = false;
+    let path = park_root.join("settings.json");
+    if let Ok(bytes) = fs::read(&path) {
         if let Ok(Value::Object(saved)) = serde_json::from_slice::<Value>(&bytes) {
             if let Some(obj) = base.as_object_mut() {
                 for (k, v) in saved {
+                    if matches!(k.as_str(), "settings" | "requestKey" | "version") {
+                        dirty = true;
+                        continue;
+                    }
                     obj.insert(k, v);
                 }
+            }
+        }
+    }
+    if dirty {
+        let tmp = park_root.join("settings.json.tmp");
+        if let Ok(bytes) = serde_json::to_vec_pretty(&base) {
+            if fs::write(&tmp, bytes).is_ok() {
+                let _ = fs::rename(&tmp, &path).or_else(|_| fs::copy(&tmp, &path).map(|_| ()));
+                let _ = fs::remove_file(&tmp);
             }
         }
     }
@@ -1987,5 +2025,33 @@ mod media_auth_tests {
         let mut h = HashMap::new();
         h.insert("x-hp-stream".into(), "1".into());
         assert!(is_stream_media_url("https://cdn.example/media/12345", Some(&h)));
+    }
+
+    #[test]
+    fn load_settings_file_strips_recursive_settings_bloat_and_heals_disk() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().to_path_buf();
+        let bloated = json!({
+            "ageConfirmed": true,
+            "theme": "dark",
+            "version": 99,
+            "requestKey": "stale",
+            "settings": {
+                "ageConfirmed": true,
+                "settings": { "theme": "light" }
+            }
+        });
+        fs::write(root.join("settings.json"), serde_json::to_vec(&bloated).unwrap()).unwrap();
+        let loaded = load_settings_file(&root);
+        assert_eq!(loaded["ageConfirmed"], true);
+        assert_eq!(loaded["theme"], "dark");
+        assert!(loaded.get("settings").is_none());
+        assert!(loaded.get("version").is_none());
+        assert!(loaded.get("requestKey").is_none());
+        // Disk file should also be auto-healed without nested `settings`.
+        let on_disk: Value =
+            serde_json::from_slice(&fs::read(root.join("settings.json")).unwrap()).unwrap();
+        assert!(on_disk.get("settings").is_none());
+        assert_eq!(on_disk["theme"], "dark");
     }
 }

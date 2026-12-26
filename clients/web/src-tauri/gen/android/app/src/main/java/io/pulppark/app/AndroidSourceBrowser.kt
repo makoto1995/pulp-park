@@ -63,12 +63,26 @@ private fun isCloudflareChallengeResource(raw: String): Boolean = runCatching {
 }.getOrDefault(false)
 
 /**
- * Manages ephemeral per-source WebView profiles so cookies and site storage remain partitioned
- * across sources and anonymous requests.
+ * Manages a small bounded pool of isolated WebView profiles so cookies and site storage remain
+ * strictly partitioned across sources, anonymous requests, and external links without leaking
+ * unbounded Chromium `SandboxedProcessService` renderers on Android 14–16 WebView.
  */
 internal object BrowserProfiles {
-  private const val PREFIX = "park_source_browser_"
-  private val active = mutableSetOf<String>()
+  private const val LEGACY_PREFIX = "park_source_browser_"
+  private const val EXTLINK_SLOT = "park_extlink_slot"
+  private val SOURCE_SLOTS = listOf(
+    "park_source_slot_0",
+    "park_source_slot_1",
+    "park_source_slot_2",
+    "park_source_slot_3",
+  )
+
+  internal data class ProfileLease(val name: String, val needsWipe: Boolean)
+
+  private val inUse = mutableSetOf<String>()
+  private val slotOwner = mutableMapOf<String, String>()
+  private val lruOrder = ArrayDeque<String>(SOURCE_SLOTS)
+  private var legacyCleaned = false
 
   fun cleanup(context: Context, scan: Boolean = false) {
     val prefs = context.getSharedPreferences("park_browser_profiles", Context.MODE_PRIVATE)
@@ -78,46 +92,93 @@ internal object BrowserProfiles {
       return
     }
     val profiles = runCatching { ProfileStore.getInstance() }.getOrNull() ?: return
-    val inactive = runCatching {
-      profiles.allProfileNames.filter { it.startsWith(PREFIX) && it !in active }
+    val legacy = runCatching {
+      profiles.allProfileNames.filter { it.startsWith(LEGACY_PREFIX) && it !in inUse }
     }.getOrDefault(emptyList())
-    for (name in inactive) {
+    for (name in legacy) {
       try {
         profiles.deleteProfile(name)
       } catch (_: Throwable) {
         // Profile deletion may be deferred until WebView teardown completes.
       }
     }
-    val stillHasTemp = runCatching {
-      profiles.allProfileNames.any { it.startsWith(PREFIX) }
+    val stillHasLegacy = runCatching {
+      profiles.allProfileNames.any { it.startsWith(LEGACY_PREFIX) }
     }.getOrDefault(false)
-    if (!stillHasTemp) {
+    if (!stillHasLegacy) {
       prefs.edit().remove("pending").apply()
     }
   }
 
+  private fun cleanupLegacyOnce(context: Context) {
+    if (legacyCleaned) return
+    legacyCleaned = true
+    cleanup(context, scan = true)
+  }
+
+  private fun touchSlot(slot: String) {
+    lruOrder.remove(slot)
+    lruOrder.addLast(slot)
+  }
+
+  fun openSlot(
+    view: WebView,
+    bucket: String,
+    anonymous: Boolean,
+    forceWipe: Boolean = false,
+  ): ProfileLease? {
+    if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) return null
+    val context = view.context.applicationContext
+    cleanupLegacyOnce(context)
+    val chosen = (if (!anonymous && !forceWipe) {
+      SOURCE_SLOTS.firstOrNull { it !in inUse && slotOwner[it] == bucket }
+    } else {
+      null
+    })
+      ?: SOURCE_SLOTS.firstOrNull { it !in inUse && slotOwner[it] == null }
+      ?: lruOrder.firstOrNull { it !in inUse }
+      ?: return null
+
+    val prevOwner = slotOwner[chosen]
+    val needsWipe = forceWipe || anonymous || (prevOwner != null && prevOwner != bucket)
+    return try {
+      WebViewCompat.setProfile(view, chosen)
+      inUse.add(chosen)
+      slotOwner[chosen] = bucket
+      touchSlot(chosen)
+      ProfileLease(chosen, needsWipe)
+    } catch (_: Throwable) {
+      null
+    }
+  }
+
+  /** Dedicated isolated profile for standalone ExternalLinkActivity sessions. */
   fun open(view: WebView): String? {
     if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) return null
     val context = view.context.applicationContext
-    cleanup(context, scan = true)
-    context.getSharedPreferences("park_browser_profiles", Context.MODE_PRIVATE)
-      .edit()
-      .putBoolean("pending", true)
-      .apply()
-    val name = PREFIX + UUID.randomUUID().toString().replace("-", "")
+    cleanupLegacyOnce(context)
+    val name = if (EXTLINK_SLOT !in inUse) EXTLINK_SLOT else "${EXTLINK_SLOT}_2"
     return try {
       WebViewCompat.setProfile(view, name)
-      active.add(name)
+      val profile = WebViewCompat.getProfile(view)
+      runCatching { profile.cookieManager.removeAllCookies(null) }
+      runCatching { profile.webStorage.deleteAllData() }
+      inUse.add(name)
       name
     } catch (_: Throwable) {
       null
     }
   }
 
-  fun release(name: String?, context: Context) {
+  fun release(name: String?, context: Context, clearOwner: Boolean = false) {
     if (name == null) return
-    active.remove(name)
-    Handler(Looper.getMainLooper()).post { cleanup(context) }
+    inUse.remove(name)
+    if (clearOwner) {
+      slotOwner.remove(name)
+    }
+    if (name.startsWith(LEGACY_PREFIX)) {
+      Handler(Looper.getMainLooper()).post { cleanup(context) }
+    }
   }
 }
 
@@ -157,7 +218,7 @@ internal class AndroidSourceBrowser(
   private val confirmationScriptProvider: () -> String?,
 ) {
   private val maxEntries = 4
-  private val idleEvictMs = 30_000L
+  private val idleEvictMs = 60_000L
   private val handler = Handler(Looper.getMainLooper())
   private val defaultCleanUa: String by lazy {
     runCatching { sanitizeAndroidBrowserUserAgent(WebSettings.getDefaultUserAgent(context)) }
@@ -203,6 +264,7 @@ internal class AndroidSourceBrowser(
     val mediaSession: String?,
     val view: WebView,
     val profile: String?,
+    var needsProfileWipe: Boolean = false,
     var origin: String? = null,
     var userAgent: String? = null,
     var lastSeedSignature: String? = null,
@@ -321,7 +383,7 @@ internal class AndroidSourceBrowser(
         entries.entries
           .filter { it.value.source == source && it.value.mediaSession == closeSession }
           .map { it.key }
-          .forEach { key -> entries.remove(key)?.let(::destroyEntry) }
+          .forEach { key -> entries.remove(key)?.let { destroyEntry(it) } }
         handler.postDelayed({ closedMediaSessions.remove(sessionKey) }, 60_000L)
       }
       return "{}"
@@ -457,8 +519,9 @@ internal class AndroidSourceBrowser(
         else -> ""
       }
 
+      val reset = input.optBoolean("resetContext")
       val old = entries[baseKey]
-      if (input.optBoolean("resetContext") && old != null) {
+      if (reset && old != null) {
         if (old.inFlight > 0 || old.seeding) {
           if (admission.none { it.result === result }) {
             admission.addLast(Admission(source, input, result, deadline))
@@ -466,7 +529,7 @@ internal class AndroidSourceBrowser(
           return
         }
         entries.remove(baseKey)
-        destroyEntry(old)
+        destroyEntry(old, clearOwner = true)
       }
 
       val entry = entries[baseKey] ?: run {
@@ -477,7 +540,7 @@ internal class AndroidSourceBrowser(
           }
           return
         }
-        createEntry(baseKey, source, mediaSession).also { entries[baseKey] = it }
+        createEntry(baseKey, source, mediaSession, forceWipe = reset).also { entries[baseKey] = it }
       }
 
       entry.inFlight++
@@ -656,85 +719,119 @@ internal class AndroidSourceBrowser(
     result: CompletableFuture<String>,
     onDone: () -> Unit,
   ) {
-    if (credentials == "omit") {
-      onDone()
-      return
-    }
-    val signature = cookies?.toString().orEmpty()
-    if (signature == entry.lastSeedSignature) {
-      onDone()
-      return
-    }
     val manager = cookieManagerFor(entry)
-    val clearing = cookies == null || cookies.length() == 0
-    fun seeded(success: Boolean) {
-      if (closed || entries[entry.key] !== entry) return
-      runCatching { manager.flush() }
-      entry.seeding = false
-      if (success) {
-        // Force a fresh document navigation when cookies were cleared; post-verification
-        // entries already have ready=false from requireConfirmation().
-        if (clearing && entry.lastSeedSignature != null) {
-          entry.ready = false
-        }
-        entry.lastSeedSignature = signature
-      } else {
-        entry.lastSeedSignature = null
-      }
-      when {
-        entry.reads.keys.firstOrNull() !== result -> startNext(entry)
-        result.isDone -> return
-        !success -> result.complete("""{"error":"NETWORK"}""")
-        else -> onDone()
-      }
-    }
 
-    if (cookies == null || cookies.length() == 0) {
-      if (entry.profile != null) {
-        entry.seeding = true
-        try {
-          manager.removeAllCookies { seeded(true) }
-        } catch (_: RuntimeException) {
-          seeded(false)
+    fun applySeedCookies() {
+      if (closed || entries[entry.key] !== entry) return
+      if (credentials == "omit") {
+        onDone()
+        return
+      }
+      val signature = cookies?.toString().orEmpty()
+      if (signature == entry.lastSeedSignature) {
+        onDone()
+        return
+      }
+      val clearing = cookies == null || cookies.length() == 0
+      fun seeded(success: Boolean) {
+        if (closed || entries[entry.key] !== entry) return
+        runCatching { manager.flush() }
+        entry.seeding = false
+        if (success) {
+          // Force a fresh document navigation when cookies were cleared; post-verification
+          // entries already have ready=false from requireConfirmation().
+          if (clearing && entry.lastSeedSignature != null) {
+            entry.ready = false
+          }
+          entry.lastSeedSignature = signature
+        } else {
+          entry.lastSeedSignature = null
         }
-      } else {
+        when {
+          entry.reads.keys.firstOrNull() !== result -> startNext(entry)
+          result.isDone -> return
+          !success -> result.complete("""{"error":"NETWORK"}""")
+          else -> onDone()
+        }
+      }
+
+      if (cookies == null || cookies.length() == 0) {
+        if (entry.profile != null) {
+          entry.seeding = true
+          try {
+            manager.removeAllCookies { seeded(true) }
+          } catch (_: RuntimeException) {
+            seeded(false)
+          }
+        } else {
+          entry.lastSeedSignature = signature
+          onDone()
+        }
+        return
+      }
+
+      val items = buildList {
+        for (i in 0 until cookies.length()) {
+          val row = cookies.optJSONObject(i) ?: continue
+          val url = row.optString("url")
+          val header = row.optString("header")
+          val uri = runCatching { Uri.parse(url) }.getOrNull() ?: continue
+          if (uri.scheme.equals("https", true) && allowedHost(uri.host.orEmpty(), domains) && header.isNotEmpty()) {
+            add(url to header)
+          }
+        }
+      }
+      if (items.isEmpty()) {
         entry.lastSeedSignature = signature
         onDone()
+        return
+      }
+      var remaining = items.size
+      var appliedCount = 0
+      entry.seeding = true
+      fun applied(success: Boolean) {
+        if (success) appliedCount++
+        remaining--
+        if (remaining == 0) seeded(appliedCount > 0)
+      }
+      for ((url, header) in items) {
+        try {
+          manager.setCookie(url, header) { applied(it) }
+        } catch (_: RuntimeException) {
+          applied(false)
+        }
+      }
+    }
+
+    if (entry.needsProfileWipe && entry.profile != null) {
+      entry.needsProfileWipe = false
+      entry.seeding = true
+      entry.lastSeedSignature = null
+      entry.ready = false
+      if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+        runCatching { WebViewCompat.getProfile(entry.view).webStorage.deleteAllData() }
+      }
+      runCatching { entry.view.clearCache(true) }
+      runCatching { entry.view.clearFormData() }
+      try {
+        manager.removeAllCookies {
+          if (closed || entries[entry.key] !== entry) return@removeAllCookies
+          runCatching { manager.flush() }
+          entry.seeding = false
+          when {
+            entry.reads.keys.firstOrNull() !== result -> startNext(entry)
+            result.isDone -> return@removeAllCookies
+            else -> applySeedCookies()
+          }
+        }
+      } catch (_: RuntimeException) {
+        entry.seeding = false
+        applySeedCookies()
       }
       return
     }
 
-    val items = buildList {
-      for (i in 0 until cookies.length()) {
-        val row = cookies.optJSONObject(i) ?: continue
-        val url = row.optString("url")
-        val header = row.optString("header")
-        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: continue
-        if (uri.scheme.equals("https", true) && allowedHost(uri.host.orEmpty(), domains) && header.isNotEmpty()) {
-          add(url to header)
-        }
-      }
-    }
-    if (items.isEmpty()) {
-      entry.lastSeedSignature = signature
-      onDone()
-      return
-    }
-    var remaining = items.size
-    var appliedCount = 0
-    entry.seeding = true
-    fun applied(success: Boolean) {
-      if (success) appliedCount++
-      remaining--
-      if (remaining == 0) seeded(appliedCount > 0)
-    }
-    for ((url, header) in items) {
-      try {
-        manager.setCookie(url, header) { applied(it) }
-      } catch (_: RuntimeException) {
-        applied(false)
-      }
-    }
+    applySeedCookies()
   }
 
   private fun documentKey(url: String): String = url.substringBefore('#')
@@ -840,23 +937,41 @@ internal class AndroidSourceBrowser(
     handler.postDelayed(reapRunnable, (oldest + idleEvictMs - SystemClock.elapsedRealtime()).coerceAtLeast(1L))
   }
 
-  private fun destroyEntry(entry: Entry) {
+  private fun destroyEntry(entry: Entry, clearOwner: Boolean = false) {
     drainWaiting(entry, failCode = "CANCELLED")
     entry.requests.toList().forEach { it.complete("""{"error":"CANCELLED"}""") }
     entry.requests.clear()
     entry.reads.clear()
     entry.loading = false
     entry.ready = false
+    val shouldClear = clearOwner || entry.key.endsWith("\u0000anon")
+    if (shouldClear && entry.profile != null && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+      runCatching {
+        val p = WebViewCompat.getProfile(entry.view)
+        p.cookieManager.removeAllCookies(null)
+        p.cookieManager.flush()
+        p.webStorage.deleteAllData()
+      }
+    }
     runCatching { entry.view.stopLoading() }
+    runCatching { entry.view.loadUrl("about:blank") }
     (entry.view.parent as? ViewGroup)?.removeView(entry.view)
     runCatching { entry.view.destroy() }
-    BrowserProfiles.release(entry.profile, context)
+    BrowserProfiles.release(entry.profile, context, clearOwner = shouldClear)
   }
 
   @SuppressLint("SetJavaScriptEnabled")
-  private fun createEntry(entryKey: String, source: String, mediaSession: String?): Entry {
+  private fun createEntry(
+    entryKey: String,
+    source: String,
+    mediaSession: String?,
+    forceWipe: Boolean = false,
+  ): Entry {
     val view = WebView(context)
-    val profile = BrowserProfiles.open(view)
+    val isAnon = entryKey.endsWith("\u0000anon")
+    val bucket = "$source\u0000${if (isAnon) "anon" else "auth"}"
+    val lease = BrowserProfiles.openSlot(view, bucket, anonymous = isAnon, forceWipe = forceWipe)
+    val profile = lease?.name
     lateinit var entry: Entry
 
     view.visibility = View.VISIBLE
@@ -1025,7 +1140,15 @@ internal class AndroidSourceBrowser(
       }
     }
 
-    entry = Entry(entryKey, source, mediaSession, view, profile, userAgent = defaultCleanUa)
+    entry = Entry(
+      entryKey,
+      source,
+      mediaSession,
+      view,
+      profile,
+      needsProfileWipe = lease?.needsWipe == true,
+      userAgent = defaultCleanUa,
+    )
     mount(view)
     return entry
   }
@@ -1842,7 +1965,7 @@ internal class AndroidSourceBrowser(
       pending.clear()
       admission.forEach { it.result.complete("""{"error":"CANCELLED"}""") }
       admission.clear()
-      entries.values.toList().forEach(::destroyEntry)
+      entries.values.toList().forEach { destroyEntry(it, clearOwner = true) }
       entries.clear()
     }
   }

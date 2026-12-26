@@ -27,6 +27,8 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.webkit.CookieManagerCompat
+import androidx.webkit.WebViewFeature
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.OutputStreamWriter
@@ -251,12 +253,30 @@ class SiteAuthActivity : AppCompatActivity() {
 
       runOnUiThread {
         if (isFinishing || isDestroyed) return@runOnUiThread
-        if (items.isEmpty()) {
+        val cm = CookieManager.getInstance()
+        val ops = buildList {
+          // Clear stale Cloudflare Bot Management cookies (__cf_bm / _cfuvid) before loading
+          // the verification page so Cloudflare mints a fresh real-WebView token instead of
+          // reusing an older poisoned or expired one.
+          val expireHosts = linkedSetOf<String>()
+          runCatching { Uri.parse(startUrl).host?.lowercase() }.getOrNull()?.takeIf { it.isNotBlank() }?.let { expireHosts += it }
+          for (d in domains) {
+            val clean = d.trim().removePrefix("*.").removePrefix(".").lowercase()
+            if (clean.isNotEmpty()) expireHosts += clean
+          }
+          for (h in expireHosts) {
+            for (cfName in listOf("__cf_bm", "_cfuvid")) {
+              add("https://$h/" to "$cfName=; Domain=$h; Path=/; Max-Age=0; Secure")
+              add("https://$h/" to "$cfName=; Path=/; Max-Age=0; Secure")
+            }
+          }
+          addAll(items)
+        }
+        if (ops.isEmpty()) {
           webView.loadUrl(startUrl)
           return@runOnUiThread
         }
-        val cm = CookieManager.getInstance()
-        var remaining = items.size
+        var remaining = ops.size
         var loaded = false
         fun doneOne() {
           remaining--
@@ -268,7 +288,7 @@ class SiteAuthActivity : AppCompatActivity() {
             }
           }
         }
-        for ((url, header) in items) {
+        for ((url, header) in ops) {
           try {
             cm.setCookie(url, header) { doneOne() }
           } catch (_: RuntimeException) {
@@ -569,9 +589,48 @@ class SiteAuthActivity : AppCompatActivity() {
         probeUrls += "https://accounts.$clean/"
       }
     }
-    val seen = linkedMapOf<Pair<String, String>, String>()
+    val seen = linkedMapOf<Pair<String, String>, Pair<String, String?>>()
+    val supportsCookieInfo = WebViewFeature.isFeatureSupported(WebViewFeature.GET_COOKIE_INFO)
     for (u in probeUrls) {
       val host = runCatching { Uri.parse(u).host.orEmpty() }.getOrDefault("")
+      val infoList = if (supportsCookieInfo) {
+        runCatching { CookieManagerCompat.getCookieInfo(cm, u) }.getOrNull()
+      } else {
+        null
+      }
+      if (!infoList.isNullOrEmpty()) {
+        for (rawHeader in infoList) {
+          val fields = rawHeader.split(';')
+          val pair = fields.firstOrNull()?.trim().orEmpty()
+          val idx = pair.indexOf('=')
+          if (idx <= 0) continue
+          val name = pair.substring(0, idx).trim()
+          val value = pair.substring(idx + 1).trim()
+          if (name.isEmpty()) continue
+          var domainAttr: String? = null
+          for (i in 1 until fields.size) {
+            val f = fields[i].trim()
+            val eq = f.indexOf('=')
+            if (eq > 0 && f.substring(0, eq).trim().equals("domain", ignoreCase = true)) {
+              val d = f.substring(eq + 1).trim()
+              if (d.isNotEmpty()) domainAttr = d
+            }
+          }
+          val effectiveDomain = domainAttr?.removePrefix(".")?.lowercase()?.takeIf { it.isNotEmpty() } ?: host
+          val normalizedHeader = fields.filterIndexed { index, field ->
+            val hostOnlyDomain =
+              field.substringBefore('=').trim().equals("domain", ignoreCase = true) &&
+                field.substringAfter('=', "").trim().equals(host, ignoreCase = true)
+            index == 0 || !hostOnlyDomain
+          }.joinToString(";")
+          val key = effectiveDomain to name
+          val prev = seen[key]
+          if (prev == null || preferCookieValue(prev.first, value) || (prev.first == value && prev.second == null)) {
+            seen[key] = value to normalizedHeader
+          }
+        }
+        continue
+      }
       val raw = cm.getCookie(u) ?: continue
       for (part in raw.split(';')) {
         val idx = part.indexOf('=')
@@ -580,14 +639,17 @@ class SiteAuthActivity : AppCompatActivity() {
         val value = part.substring(idx + 1).trim()
         if (name.isEmpty()) continue
         val key = host to name
-        if (preferCookieValue(seen[key], value)) {
-          seen[key] = value
+        val prev = seen[key]
+        if (prev == null || preferCookieValue(prev.first, value)) {
+          seen[key] = value to prev?.second
         }
       }
     }
     val arr = JSONArray()
     for ((k, v) in seen) {
-      arr.put(JSONObject().put("domain", k.first).put("name", k.second).put("value", v))
+      val obj = JSONObject().put("domain", k.first).put("name", k.second).put("value", v.first)
+      if (!v.second.isNullOrBlank()) obj.put("header", v.second)
+      arr.put(obj)
     }
     return arr
   }

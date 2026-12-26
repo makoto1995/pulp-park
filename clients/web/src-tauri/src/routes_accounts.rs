@@ -1,4 +1,4 @@
-use crate::state::{now_ms, random_hex, ApiError, AppState, LoginWindowSession};
+use crate::state::{now_ms, random_hex, ApiError, AppState, LoginWindowSession, SyncedWebviewCookie};
 use axum::{
     extract::{Path, State},
     http::StatusCode,
@@ -768,8 +768,27 @@ fn should_drop_downgraded_verify_cookie(
     prev.contains('_') && !incoming_val.contains('_')
 }
 
-fn parse_seed_cookie_entries(seeds: &[(String, String)]) -> HashMap<String, (Option<String>, String)> {
-    let mut map: HashMap<String, (Option<String>, String)> = HashMap::new();
+fn is_ephemeral_cf_bot_cookie(name: &str) -> bool {
+    let trimmed = name.trim();
+    trimmed.eq_ignore_ascii_case("__cf_bm") || trimmed.eq_ignore_ascii_case("_cfuvid")
+}
+
+fn seed_cookie_name(header: &str) -> &str {
+    let pair = header.split(';').next().unwrap_or("").trim();
+    pair.split('=').next().unwrap_or("").trim()
+}
+
+fn filter_verification_seed_cookies(seeds: Vec<(String, String)>) -> Vec<(String, String)> {
+    seeds
+        .into_iter()
+        .filter(|(_, header)| !is_ephemeral_cf_bot_cookie(seed_cookie_name(header)))
+        .collect()
+}
+
+fn parse_seed_cookie_entries(
+    seeds: &[(String, String)],
+) -> HashMap<String, (Option<String>, String, String)> {
+    let mut map: HashMap<String, (Option<String>, String, String)> = HashMap::new();
     for (url, header) in seeds {
         let mut parts = header.split(';');
         let pair = parts.next().unwrap_or("").trim();
@@ -804,13 +823,13 @@ fn parse_seed_cookie_entries(seeds: &[(String, String)]) -> HashMap<String, (Opt
         }
         let replace = match map.get(name) {
             None => true,
-            Some((_, prev)) => {
+            Some((_, prev, _)) => {
                 (val.contains('_') && !prev.contains('_'))
                     || (val.contains('_') == prev.contains('_') && val.len() >= prev.len())
             }
         };
         if replace {
-            map.insert(name.to_string(), (domain, val.to_string()));
+            map.insert(name.to_string(), (domain, val.to_string(), header.clone()));
         }
     }
     map
@@ -819,7 +838,7 @@ fn parse_seed_cookie_entries(seeds: &[(String, String)]) -> HashMap<String, (Opt
 fn parse_seed_cookie_values(seeds: &[(String, String)]) -> HashMap<String, String> {
     parse_seed_cookie_entries(seeds)
         .into_iter()
-        .map(|(k, (_dom, val))| (k, val))
+        .map(|(k, (_dom, val, _raw))| (k, val))
         .collect()
 }
 
@@ -829,6 +848,7 @@ fn preserve_verify_required_cookies(
     required_cookies: &[String],
     existing_seeds: &[(String, String)],
     cur_host: &str,
+    allowed_domains: &[String],
     is_https: bool,
 ) {
     if required_cookies.is_empty() || existing_seeds.is_empty() {
@@ -847,10 +867,17 @@ fn preserve_verify_required_cookies(
         if present_names.contains(req_name) {
             continue;
         }
-        if let Some((dom, val)) = entries.get(req_name) {
-            if let Some(header) =
+        if let Some((dom, val, raw_header)) = entries.get(req_name) {
+            let restored = normalize_raw_webview_cookie_header(
+                raw_header,
+                cur_host,
+                allowed_domains,
+                is_https,
+            )
+            .or_else(|| {
                 build_webview_cookie_header(dom.as_deref(), req_name, val, cur_host, is_https)
-            {
+            });
+            if let Some(header) = restored {
                 if seen_headers.insert(header.clone()) {
                     cookie_headers.push(header);
                 }
@@ -909,10 +936,17 @@ async fn android_seed_login_browser(
 
     let st = state.clone();
     let cookies: Vec<Value> = tokio::task::spawn_blocking(move || {
-        read_service_seed_cookies(&st, &source, doc_opt.as_ref(), &url)
-            .into_iter()
-            .map(|(url, header)| json!({ "url": url, "header": header }))
-            .collect()
+        // 站点人工验证预置登录态时跳过短期 Cloudflare Bot Management Cookie（__cf_bm / _cfuvid），
+        // 防止把旧的/被风控标记的 __cf_bm 带进验证窗口导致 Cloudflare 复用旧票据而不签发新票据。
+        filter_verification_seed_cookies(read_service_seed_cookies(
+            &st,
+            &source,
+            doc_opt.as_ref(),
+            &url,
+        ))
+        .into_iter()
+        .map(|(url, header)| json!({ "url": url, "header": header }))
+        .collect()
     })
     .await
     .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))?;
@@ -928,7 +962,7 @@ async fn android_sync_login_browser(
     Path(id): Path<String>,
     Json(body): Json<Value>,
 ) -> Result<Json<Value>, ApiError> {
-    let mut cookies_out: Vec<(Option<String>, String, String)> = Vec::new();
+    let mut cookies_out: Vec<SyncedWebviewCookie> = Vec::new();
     if let Some(arr) = body["cookies"].as_array() {
         for item in arr {
             let name = item["name"].as_str().unwrap_or("").trim().to_string();
@@ -940,7 +974,16 @@ async fn android_sync_login_browser(
                 .as_str()
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty());
-            cookies_out.push((domain, name, value));
+            let raw_header = item["header"]
+                .as_str()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty() && s.len() <= 16_000);
+            cookies_out.push(SyncedWebviewCookie {
+                domain,
+                name,
+                value,
+                raw_header,
+            });
         }
     }
     let mut storage_out: HashMap<String, String> = HashMap::new();
@@ -1062,6 +1105,134 @@ fn build_webview_cookie_header(
     } else {
         Some(format!("{name}={val}; Path=/{secure_attr}"))
     }
+}
+
+/// 校验并规整来自 WebView `CookieManagerCompat.getCookieInfo` / WebView2 的完整 Set-Cookie 头，
+/// 保留原始 `Expires`、`Max-Age`、`HttpOnly`、`SameSite`、`Path`、`Domain` 属性；
+/// 对于 `__cf_bm` / `_cfuvid` 等短期 Cloudflare 机器人票据，缺少到期时间时拒绝入库，
+/// 防止其退化为永不过期的会话 Cookie 反复注入后续浏览器会话。
+fn normalize_raw_webview_cookie_header(
+    raw_header: &str,
+    cur_host: &str,
+    allowed_domains: &[String],
+    is_https: bool,
+) -> Option<String> {
+    if raw_header.len() > 16_000 || raw_header.bytes().any(|b| !(0x20..=0x7e).contains(&b)) {
+        return None;
+    }
+    let mut parts = raw_header.split(';');
+    let pair = parts.next()?.trim();
+    let (raw_name, raw_val) = pair.split_once('=')?;
+    let name = raw_name.trim();
+    let val = raw_val.trim();
+    if !is_valid_cookie_name(name) || !is_valid_cookie_value(val) {
+        return None;
+    }
+    if name.starts_with("__Secure-") && !is_https {
+        return None;
+    }
+    if name.starts_with("__Host-") && (!is_https || cur_host.is_empty()) {
+        return None;
+    }
+
+    let mut domain: Option<String> = None;
+    let mut path: Option<String> = None;
+    let mut expires: Option<String> = None;
+    let mut max_age: Option<String> = None;
+    let mut same_site: Option<&'static str> = None;
+    let mut http_only = false;
+    let mut secure = is_https;
+
+    for attr in parts {
+        let trimmed = attr.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Some((k, v)) = trimmed.split_once('=') {
+            let key = k.trim();
+            let v = v.trim();
+            if key.eq_ignore_ascii_case("domain") {
+                let d = v.trim_start_matches('.').to_ascii_lowercase();
+                if d.is_empty() {
+                    continue;
+                }
+                if name.starts_with("__Host-") {
+                    if d != cur_host {
+                        return None;
+                    }
+                    continue;
+                }
+                if !cookie_matches_domains(Some(&d), allowed_domains) {
+                    return None;
+                }
+                if cur_host.is_empty() || (cur_host != d && !cur_host.ends_with(&format!(".{d}")))
+                {
+                    return None;
+                }
+                if v.starts_with('.') || cur_host != d {
+                    domain = Some(d);
+                }
+            } else if key.eq_ignore_ascii_case("path") {
+                if v.starts_with('/') && v.len() <= 512 {
+                    if name.starts_with("__Host-") && v != "/" {
+                        return None;
+                    }
+                    path = Some(v.to_string());
+                }
+            } else if key.eq_ignore_ascii_case("expires") {
+                if !v.is_empty() && v.len() <= 64 {
+                    expires = Some(v.to_string());
+                }
+            } else if key.eq_ignore_ascii_case("max-age") {
+                if v.parse::<i64>().is_ok() {
+                    max_age = Some(v.to_string());
+                }
+            } else if key.eq_ignore_ascii_case("samesite") {
+                if v.eq_ignore_ascii_case("strict") {
+                    same_site = Some("Strict");
+                } else if v.eq_ignore_ascii_case("lax") {
+                    same_site = Some("Lax");
+                } else if v.eq_ignore_ascii_case("none") {
+                    same_site = Some("None");
+                }
+            }
+        } else if trimmed.eq_ignore_ascii_case("httponly") {
+            http_only = true;
+        } else if trimmed.eq_ignore_ascii_case("secure") {
+            secure = true;
+        }
+    }
+
+    if is_ephemeral_cf_bot_cookie(name) && expires.is_none() && max_age.is_none() {
+        return None;
+    }
+
+    let mut out = format!("{name}={val}");
+    if let Some(d) = domain {
+        out.push_str("; Domain=");
+        out.push_str(&d);
+    }
+    out.push_str("; Path=");
+    out.push_str(path.as_deref().unwrap_or("/"));
+    if let Some(exp) = expires {
+        out.push_str("; Expires=");
+        out.push_str(&exp);
+    }
+    if let Some(ma) = max_age {
+        out.push_str("; Max-Age=");
+        out.push_str(&ma);
+    }
+    if let Some(ss) = same_site {
+        out.push_str("; SameSite=");
+        out.push_str(ss);
+    }
+    if http_only {
+        out.push_str("; HttpOnly");
+    }
+    if secure {
+        out.push_str("; Secure");
+    }
+    Some(out)
 }
 
 fn commit_webview_verification(
@@ -1469,7 +1640,7 @@ async fn complete_login_browser(
     #[allow(unused_mut)]
     let mut cur_url = sess.android_url.clone().unwrap_or_else(|| sess.url.clone());
     #[allow(unused_mut)]
-    let mut raw_cookies: Vec<(Option<String>, String, String)> = sess.android_cookies.clone();
+    let mut raw_cookies: Vec<SyncedWebviewCookie> = sess.android_cookies.clone();
     #[allow(unused_mut)]
     let mut storage: HashMap<String, String> = sess.android_storage.clone();
     #[allow(unused_mut)]
@@ -1484,11 +1655,12 @@ async fn complete_login_browser(
                 }
                 if let Ok(cookies) = win.cookies() {
                     for c in cookies {
-                        raw_cookies.push((
-                            c.domain().map(str::to_string),
-                            c.name().to_string(),
-                            c.value().to_string(),
-                        ));
+                        raw_cookies.push(SyncedWebviewCookie {
+                            domain: c.domain().map(str::to_string),
+                            name: c.name().to_string(),
+                            value: c.value().to_string(),
+                            raw_header: Some(c.to_string()),
+                        });
                     }
                 }
                 webview_ua = read_webview_user_agent(&win).await;
@@ -1553,17 +1725,17 @@ async fn complete_login_browser(
             .is_some_and(|u| u.scheme().eq_ignore_ascii_case("https"));
         let mut domain_scoped_pairs: std::collections::HashSet<(String, String)> =
             std::collections::HashSet::new();
-        for (dom, name, val) in &raw_cookies {
-            if !cookie_matches_domains(dom.as_deref(), &allowed_domains) {
+        for item in &raw_cookies {
+            let dom = item.domain.as_deref();
+            if !cookie_matches_domains(dom, &allowed_domains) {
                 continue;
             }
             if let Some(d) = dom
-                .as_deref()
                 .map(|raw| raw.trim().trim_start_matches('.').to_ascii_lowercase())
                 .filter(|d| !d.is_empty())
             {
                 if !cur_host.is_empty() && cur_host != d && cur_host.ends_with(&format!(".{d}")) {
-                    domain_scoped_pairs.insert((name.clone(), val.clone()));
+                    domain_scoped_pairs.insert((item.name.clone(), item.value.clone()));
                 }
             }
         }
@@ -1583,8 +1755,11 @@ async fn complete_login_browser(
         let mut cookie_headers: Vec<String> = Vec::new();
         let mut seen_headers: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut cookie_map: HashMap<String, String> = HashMap::new();
-        for (dom, name, val) in &raw_cookies {
-            if !cookie_matches_domains(dom.as_deref(), &allowed_domains) {
+        for item in &raw_cookies {
+            let dom = item.domain.as_deref();
+            let name = item.name.as_str();
+            let val = item.value.as_str();
+            if !cookie_matches_domains(dom, &allowed_domains) {
                 continue;
             }
             if is_verify
@@ -1601,15 +1776,25 @@ async fn complete_login_browser(
             // 已存在父域 Domain= 条目时跳过冗余的 host-only 副本，避免重复发送同名 Cookie。
             let is_redundant_host_only = !name.starts_with("__Host-")
                 && dom
-                    .as_deref()
                     .map(|raw| raw.trim().trim_start_matches('.').to_ascii_lowercase())
                     .as_deref()
                     == Some(cur_host.as_str())
-                && domain_scoped_pairs.contains(&(name.clone(), val.clone()));
+                && domain_scoped_pairs.contains(&(item.name.clone(), item.value.clone()));
             if !is_redundant_host_only {
-                if let Some(header) =
-                    build_webview_cookie_header(dom.as_deref(), name, val, &cur_host, is_https)
-                {
+                let header_opt = if let Some(raw_hdr) = item.raw_header.as_deref() {
+                    normalize_raw_webview_cookie_header(
+                        raw_hdr,
+                        &cur_host,
+                        &allowed_domains,
+                        is_https,
+                    )
+                } else if is_ephemeral_cf_bot_cookie(name) {
+                    // 无完整到期属性的 __cf_bm / _cfuvid 不持久化，避免退化为永不过期僵尸 Cookie。
+                    None
+                } else {
+                    build_webview_cookie_header(dom, name, val, &cur_host, is_https)
+                };
+                if let Some(header) = header_opt {
                     if seen_headers.insert(header.clone()) {
                         cookie_headers.push(header);
                     }
@@ -1626,7 +1811,7 @@ async fn complete_login_browser(
                     }
                 };
                 if replace {
-                    cookie_map.insert(name.clone(), val.clone());
+                    cookie_map.insert(item.name.clone(), item.value.clone());
                 }
             }
         }
@@ -1647,6 +1832,7 @@ async fn complete_login_browser(
                 &required_cookies,
                 &existing_verify_seeds,
                 &cur_host,
+                &allowed_domains,
                 is_https,
             );
             let committed = commit_webview_verification(
@@ -2263,8 +2449,9 @@ mod tests {
         // When finish_verification replaces cookies, missing/filtered requiredCookies are restored from existing seeds.
         let seeds = vec![(
             "https://fanbox.cc/".to_string(),
-            "FANBOXSESSID=6874116_validtoken123; Domain=fanbox.cc; Path=/; Secure".to_string(),
+            "FANBOXSESSID=6874116_validtoken123; Domain=fanbox.cc; Path=/; Expires=Mon, 25 Jan 2027 07:22:35 GMT; HttpOnly; Secure".to_string(),
         )];
+        let domains = vec!["fanbox.cc".to_string()];
         let mut headers = vec!["cf_clearance=cf_new_token; Domain=fanbox.cc; Path=/; Secure".to_string()];
         let mut seen: std::collections::HashSet<String> = headers.iter().cloned().collect();
         preserve_verify_required_cookies(
@@ -2273,13 +2460,60 @@ mod tests {
             &reqs,
             &seeds,
             "www.fanbox.cc",
+            &domains,
             true,
         );
-        assert!(headers
-            .iter()
-            .any(|h| h == "FANBOXSESSID=6874116_validtoken123; Domain=fanbox.cc; Path=/; Secure"));
+        assert!(headers.iter().any(|h| h.starts_with("FANBOXSESSID=6874116_validtoken123;")
+            && h.contains("Expires=Mon, 25 Jan 2027 07:22:35 GMT")
+            && h.contains("HttpOnly")));
         assert!(headers
             .iter()
             .any(|h| h == "cf_clearance=cf_new_token; Domain=fanbox.cc; Path=/; Secure"));
+    }
+
+    #[test]
+    fn verification_seed_drops_ephemeral_cf_bm_and_preserves_expiry_attributes() {
+        let seeds = vec![
+            (
+                "https://fanbox.cc/".to_string(),
+                "FANBOXSESSID=6874116_validtoken; Domain=fanbox.cc; Path=/; Secure; HttpOnly"
+                    .to_string(),
+            ),
+            (
+                "https://fanbox.cc/".to_string(),
+                "__cf_bm=stale_bot_token; Domain=fanbox.cc; Path=/; Secure; HttpOnly".to_string(),
+            ),
+            (
+                "https://fanbox.cc/".to_string(),
+                "cf_clearance=valid_cf; Domain=fanbox.cc; Path=/; Secure; HttpOnly".to_string(),
+            ),
+        ];
+        let filtered = filter_verification_seed_cookies(seeds);
+        assert_eq!(filtered.len(), 2);
+        assert!(filtered
+            .iter()
+            .all(|(_, h)| !h.starts_with("__cf_bm=")));
+
+        let domains = vec!["fanbox.cc".to_string()];
+        // __cf_bm WITH explicit Expires is preserved with its real expiry & SameSite=None.
+        let with_exp = normalize_raw_webview_cookie_header(
+            "__cf_bm=fresh_tok; Domain=fanbox.cc; Path=/; Expires=Sat, 26 Dec 2026 08:30:00 GMT; SameSite=None; HttpOnly; Secure",
+            "www.fanbox.cc",
+            &domains,
+            true,
+        );
+        assert!(with_exp.as_deref().is_some_and(|h| {
+            h.contains("Expires=Sat, 26 Dec 2026 08:30:00 GMT")
+                && h.contains("SameSite=None")
+                && h.contains("HttpOnly")
+        }));
+        // __cf_bm WITHOUT Expires/Max-Age is dropped so it never becomes an immortal zombie cookie.
+        let without_exp = normalize_raw_webview_cookie_header(
+            "__cf_bm=immortal_tok; Domain=fanbox.cc; Path=/; Secure",
+            "www.fanbox.cc",
+            &domains,
+            true,
+        );
+        assert_eq!(without_exp, None);
     }
 }

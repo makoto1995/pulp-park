@@ -141,7 +141,10 @@ export function SettingsPage({ navigate }: { navigate: (url: string, replace?: b
     setBusy(true);
     setSaveMessage(t('正在保存…'));
     try {
-      const value = await api.updateSettings(settings, version);
+      const cleanPatch = Object.fromEntries(
+        Object.entries(settings).filter(([k]) => k !== 'settings' && k !== 'version' && k !== 'requestKey'),
+      );
+      const value = await api.updateSettings(cleanPatch, version);
       setSettings(value.settings);
       setVersion(value.version);
       currentVersion.current = value.version;

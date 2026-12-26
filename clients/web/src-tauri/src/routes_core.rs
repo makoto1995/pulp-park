@@ -184,7 +184,7 @@ async fn patch_settings(
         .unwrap_or_else(|_| json!({}));
     if let Some(obj) = next.as_object_mut() {
         for (k, v) in patch_obj {
-            if k == "requestKey" || k == "version" {
+            if matches!(k.as_str(), "requestKey" | "version" | "settings") {
                 continue;
             }
             obj.insert(k.clone(), v.clone());
@@ -195,6 +195,7 @@ async fn patch_settings(
             }
         }
     }
+    crate::state::sanitize_settings_value(&mut next);
     let block_changed = patch_obj.keys().any(|k| {
         matches!(
             k.as_str(),

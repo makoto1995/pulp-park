@@ -12,6 +12,35 @@ use std::{
 };
 use url::Url;
 
+fn is_ephemeral_cf_bot_cookie_header(header: &str) -> bool {
+    let pair = header.split(';').next().unwrap_or("").trim();
+    let name = pair.split('=').next().unwrap_or("").trim();
+    name.eq_ignore_ascii_case("__cf_bm") || name.eq_ignore_ascii_case("_cfuvid")
+}
+
+fn has_ephemeral_cf_bot_cookie(cookies: &Value) -> bool {
+    cookies.as_array().is_some_and(|arr| {
+        arr.iter().any(|row| {
+            row["header"]
+                .as_str()
+                .is_some_and(is_ephemeral_cf_bot_cookie_header)
+        })
+    })
+}
+
+fn strip_ephemeral_cf_bot_cookies(cookies: &mut Value) -> bool {
+    let Some(arr) = cookies.as_array_mut() else {
+        return false;
+    };
+    let before = arr.len();
+    arr.retain(|row| {
+        !row["header"]
+            .as_str()
+            .is_some_and(is_ephemeral_cf_bot_cookie_header)
+    });
+    arr.len() < before
+}
+
 fn read_adult_confirmed(root: &Path) -> bool {
     std::fs::read(root.join("settings.json"))
         .ok()
@@ -444,6 +473,7 @@ impl NativeHost {
         let mut response = None;
         let mut reset_context = false;
         let mut cleared_stale_cookies = false;
+        let mut cleared_stale_cf_bm = false;
         for attempt in 0..max_attempts {
             call.check()?;
             if attempt > 0 {
@@ -495,11 +525,35 @@ impl NativeHost {
                     reset_context = true;
                     payload["cookies"] = json!([]);
                 }
+                // 仅剥离短期 Cloudflare 机器人管理 Cookie（__cf_bm / _cfuvid）并重建干净浏览器上下文重试一次，
+                // 保留用户登录态（如 FANBOXSESSID）与 cf_clearance，避免过期或被污染的 __cf_bm 锁死真实 WebView。
+                Ok(value)
+                    if attempt + 1 < max_attempts
+                        && !cleared_stale_cf_bm
+                        && !replay
+                        && !has_site_headers
+                        && method == Method::GET
+                        && body.is_none()
+                        && value["confirmationRequired"] != true
+                        && value["firewallBlocked"] != true
+                        && value["headers"]["cf-mitigated"] != "challenge"
+                        && value["recoveryAttempted"] != true
+                        && value["status"].as_u64() == Some(403)
+                        && has_ephemeral_cf_bot_cookie(&payload["cookies"]) =>
+                {
+                    cleared_stale_cf_bm = true;
+                    reset_context = true;
+                    strip_ephemeral_cf_bot_cookies(&mut payload["cookies"]);
+                }
                 Ok(value) => {
                     response = Some(value);
                     break;
                 }
                 Err(Error::Network | Error::Connection) if attempt + 1 < max_attempts => {
+                    if !cleared_stale_cf_bm && strip_ephemeral_cf_bot_cookies(&mut payload["cookies"])
+                    {
+                        cleared_stale_cf_bm = true;
+                    }
                     reset_context = true;
                 }
                 Err(error) => return Err(error),
@@ -1015,5 +1069,91 @@ mod browser_tests {
             &Invocation::new(Duration::from_secs(5)),
         );
         assert!(matches!(undeclared, Err(Error::Blocked)));
+    }
+
+    #[test]
+    fn browser_strips_stale_cf_bm_on_403_and_network_retry_while_keeping_session() {
+        struct CfBmBrowser {
+            fail_with_network: bool,
+            calls: Mutex<Vec<Value>>,
+        }
+        impl BrowserTransport for CfBmBrowser {
+            fn request(&self, _: &str, input: Value, _: &Invocation) -> Result<Value, Error> {
+                self.calls.lock().unwrap().push(input.clone());
+                let has_cf_bm = has_ephemeral_cf_bot_cookie(&input["cookies"]);
+                if has_cf_bm {
+                    if self.fail_with_network {
+                        return Err(Error::Network);
+                    }
+                    return Ok(json!({
+                        "status": 403,
+                        "url": input["url"],
+                        "headers": {"content-type": "text/html"},
+                        "bodyBase64": "",
+                    }));
+                }
+                Ok(json!({
+                    "status": 200,
+                    "url": input["url"],
+                    "headers": {"content-type": "application/json"},
+                    "cookies": ["__cf_bm=fresh_ok; Domain=fanbox.cc; Path=/; Secure; HttpOnly"],
+                    "bodyBase64": "e30=",
+                }))
+            }
+        }
+
+        for fail_with_network in [false, true] {
+            let root = tempfile::tempdir().unwrap();
+            let sessions = Sessions::new(root.path());
+            let session = sessions.partition("fanbox", Purpose::Source).unwrap();
+            session
+                .sync_browser_verification(
+                    &Url::parse("https://www.fanbox.cc/").unwrap(),
+                    &["fanbox.cc".into()],
+                    &[
+                        "FANBOXSESSID=6874116_validtoken; Domain=fanbox.cc; Path=/; Secure; HttpOnly"
+                            .into(),
+                        "__cf_bm=poisoned_token; Domain=fanbox.cc; Path=/; Secure; HttpOnly".into(),
+                    ],
+                    "CleanUA",
+                )
+                .unwrap();
+            let transport = Arc::new(Transport::new(None, Transport::public_roots()).unwrap());
+            let browser = Arc::new(CfBmBrowser {
+                fail_with_network,
+                calls: Mutex::new(Vec::new()),
+            });
+            let host = NativeHost::registered_with_browser(
+                root.path(),
+                "fanbox",
+                vec!["fanbox.cc".into()],
+                Value::Null,
+                &sessions,
+                transport,
+                None,
+                Some(browser.clone()),
+            )
+            .unwrap();
+            let res = host
+                .browser_request(
+                    json!({
+                        "url": "https://api.fanbox.cc/post.info?postId=1",
+                        "origin": "https://www.fanbox.cc/",
+                        "method": "GET"
+                    }),
+                    &Invocation::new(Duration::from_secs(6)),
+                )
+                .unwrap();
+            assert_eq!(res["status"], 200);
+            let calls = browser.calls.lock().unwrap();
+            assert_eq!(calls.len(), 2);
+            assert!(has_ephemeral_cf_bot_cookie(&calls[0]["cookies"]));
+            assert_eq!(calls[1]["resetContext"], true);
+            assert!(!has_ephemeral_cf_bot_cookie(&calls[1]["cookies"]));
+            let retry_cookies = calls[1]["cookies"].as_array().unwrap();
+            assert!(retry_cookies.iter().any(|c| c["header"]
+                .as_str()
+                .is_some_and(|h| h.starts_with("FANBOXSESSID=6874116_validtoken"))));
+        }
     }
 }
