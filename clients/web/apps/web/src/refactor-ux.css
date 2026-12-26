@@ -1206,17 +1206,202 @@
   .download-work-header {
     display: grid;
     grid-template-columns: 56px minmax(0, 1fr) auto;
-    gap: 14px;
+    gap: 12px 14px;
     align-items: center;
+  }
+
+  .download-work-header-single {
+    grid-template-columns: auto 56px minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .downloads-grid .download-work-header-single {
+    grid-template-columns: auto 52px minmax(0, 1fr);
+  }
+
+  .download-work-title-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .download-work-title-row .download-work-title {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .download-work-meta {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.45;
+  }
+
+  .download-check-target {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-inline-start: -8px;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .download-status-pill {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    white-space: nowrap;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 1.35;
+    background: var(--control-surface);
+    color: var(--color-text-2);
+  }
+
+  .download-status-pill.is-completed {
+    background: color-mix(in srgb, var(--success, #277e52) 13%, transparent);
+    color: var(--success, #277e52);
+  }
+
+  .download-status-pill.is-failed {
+    background: color-mix(in srgb, var(--danger, #b43248) 12%, transparent);
+    color: var(--danger, #b43248);
+  }
+
+  .download-status-pill.is-active {
+    background: color-mix(in srgb, var(--action, #1268d5) 13%, transparent);
+    color: var(--control-accent, var(--action, #1268d5));
+  }
+
+  .download-error-banner {
+    margin: 10px 0 0;
+    padding: 8px 12px;
+    border-radius: 10px;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--danger, #b43248);
+    background: color-mix(in srgb, var(--danger, #b43248) 8%, transparent);
+    border: 1px solid color-mix(in srgb, var(--danger, #b43248) 22%, transparent);
+    overflow-wrap: anywhere;
+  }
+
+  html[data-theme='dark'] .download-status-pill.is-completed {
+    color: #6ee7b7;
+    background: rgb(110 231 183 / 14%);
+  }
+
+  html[data-theme='dark'] .download-status-pill.is-failed {
+    color: #fca5a5;
+    background: rgb(252 165 165 / 14%);
+  }
+
+  html[data-theme='dark'] .download-error-banner {
+    color: #fca5a5;
+    background: rgb(252 165 165 / 10%);
+    border-color: rgb(252 165 165 / 24%);
+  }
+
+  .download-task-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+  }
+
+  .download-primary-chip {
+    background: var(--action) !important;
+    color: var(--on-action, #fff) !important;
+    font-weight: 600;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .download-primary-chip:not(:disabled):hover {
+      background: color-mix(in srgb, var(--action) 86%, #000) !important;
+      color: var(--on-action, #fff) !important;
+    }
+  }
+
+  .download-chapter-list {
+    margin-top: 12px;
+  }
+
+  .download-chapter-list > li.download-task-item {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    padding: 12px 14px;
+  }
+
+  .download-task-top {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .download-task-summary {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    gap: 2px;
+  }
+
+  .download-task-summary a.download-content-link {
+    display: inline;
+    min-height: 0;
+    padding: 0;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+
+  .download-task-title {
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+
+  .download-task-meter {
+    max-width: none;
+    margin-top: 2px;
+  }
+
+  .download-task-item .download-error-banner {
+    margin-top: 4px;
+  }
+
+  .download-task-item .download-task-actions {
+    margin-top: 6px;
   }
 
   @media (max-width: 599px) {
     .download-work-header {
       grid-template-columns: 52px minmax(0, 1fr);
     }
+    .download-work-header-single {
+      grid-template-columns: auto 52px minmax(0, 1fr);
+      gap: 10px;
+    }
     .download-work-header > .action-row {
       grid-column: 1 / -1;
       margin: 4px 0 0;
+    }
+    .download-work-thumb {
+      width: 52px;
+    }
+    .download-work-card {
+      padding: 14px 0;
+    }
+    .download-task-actions {
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .download-task-actions :is(.chip, .button) {
+      padding: 6px 12px;
+      font-size: 13px;
     }
   }
 

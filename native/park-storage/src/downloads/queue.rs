@@ -284,6 +284,7 @@ pub fn record_failure(
     source: &str,
     work: &str,
     selection: Option<&Value>,
+    error: Option<&str>,
 ) -> Result<bool> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let uid = format!("{source}:{work}");
@@ -291,7 +292,10 @@ pub fn record_failure(
     let current = queued(&t) && selection.is_none_or(|choice| t["videoSelection"] == *choice);
     if current {
         t["status"] = Value::from(4);
-        t["error"] = Value::Null;
+        t["error"] = error
+            .filter(|code| !code.trim().is_empty())
+            .map(Value::from)
+            .unwrap_or(Value::Null);
         tx.execute(
             "UPDATE download_tasks SET json=? WHERE uid=?",
             params![t.to_string(), uid],

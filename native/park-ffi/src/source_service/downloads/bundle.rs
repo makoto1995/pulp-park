@@ -400,11 +400,13 @@ impl ChapterJob<'_> {
                 .service
                 .remote_images(self.source, self.store, manifest)?;
             let defaults = manifest["imageHeaders"].clone();
-            let host = Url::parse(field(&asset, "url")?)
+            let asset_url = field(&asset, "url")?;
+            let host = Url::parse(asset_url)
                 .map_err(|_| SourceFailure::Unsupported)?
                 .host_str()
                 .ok_or(SourceFailure::Unsupported)?
                 .to_owned();
+            let browser_session = remote.browser_session_for(asset_url);
             let image = remote
                 .load(
                     &stem,
@@ -412,7 +414,7 @@ impl ChapterJob<'_> {
                     false,
                     Route {
                         host,
-                        browser_session: None,
+                        browser_session,
                         max_in_flight: None,
                     },
                     Priority::Background,

@@ -104,6 +104,10 @@ pub fn router() -> Router<Arc<AppState>> {
 }
 
 fn load_all_sources_sync(state: &AppState) -> Result<Vec<Value>, ApiError> {
+    load_all_sources_with_mode(state, false)
+}
+
+fn load_all_sources_with_mode(state: &AppState, minimal: bool) -> Result<Vec<Value>, ApiError> {
     let reg_str = state
         .service
         .plugin_registry(Request::new())
@@ -121,17 +125,30 @@ fn load_all_sources_sync(state: &AppState) -> Result<Vec<Value>, ApiError> {
             continue;
         }
         let enabled = row["enabled"].as_bool().unwrap_or(true);
-        let manifest = state.manifest_value(&key).unwrap_or_else(|_| {
+        let manifest = if minimal {
             json!({
                 "key": key,
                 "name": row["name"].as_str().unwrap_or(&key),
                 "category": row["category"].as_str().unwrap_or("other"),
                 "version": row["version"].as_str().unwrap_or("0.0.0"),
             })
-        });
+        } else {
+            state.manifest_value(&key).unwrap_or_else(|_| {
+                json!({
+                    "key": key,
+                    "name": row["name"].as_str().unwrap_or(&key),
+                    "category": row["category"].as_str().unwrap_or("other"),
+                    "version": row["version"].as_str().unwrap_or("0.0.0"),
+                })
+            })
+        };
         let official = row["origin"].as_str() == Some("bundled")
             || row["official"].as_bool().unwrap_or(true);
-        let account_summary = state.account_status_summary(&key, &manifest);
+        let account_summary = if minimal {
+            None
+        } else {
+            state.account_status_summary(&key, &manifest)
+        };
         let mut entry = json!({
             "source": key,
             "enabled": enabled,
@@ -156,8 +173,11 @@ async fn list_sources(
     State(state): State<Arc<AppState>>,
     Query(q): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, ApiError> {
+    let minimal = q
+        .get("summary")
+        .is_some_and(|v| v.eq_ignore_ascii_case("minimal"));
     let st = state.clone();
-    let mut items = tokio::task::spawn_blocking(move || load_all_sources_sync(&st))
+    let mut items = tokio::task::spawn_blocking(move || load_all_sources_with_mode(&st, minimal))
         .await
         .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
     let offset: usize = q.get("cursor").and_then(|s| s.parse().ok()).unwrap_or(0);

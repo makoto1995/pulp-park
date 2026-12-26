@@ -163,26 +163,91 @@ impl SourceCatalog {
         browser: &dyn RecoveryBrowser,
         call: Invocation,
     ) -> Result<(), Error> {
-        let _lock = self.lock(true, &call)?;
+        // 使用共享恢复锁（仍与全量备份恢复的排他锁互斥）+ 按站点写锁，
+        // 避免后台其他站点的订阅检查或下载阻塞单站点 Cookie 清除。
+        let _lock = self.lock(false, &call)?;
+        if !crate::source_key(key) {
+            return Err(Error::Config);
+        }
+        let gate = {
+            let mut writers = self.writers.lock().map_err(|_| Error::Storage)?;
+            writers.retain(|_, gate| gate.strong_count() > 0);
+            if let Some(g) = writers.get(key).and_then(Weak::upgrade) {
+                g
+            } else {
+                let g = Arc::new(Mutex::new(()));
+                writers.insert(key.into(), Arc::downgrade(&g));
+                g
+            }
+        };
+        let _exclusive = loop {
+            call.check()?;
+            match gate.try_lock() {
+                Ok(g) => break g,
+                Err(std::sync::TryLockError::WouldBlock) => {
+                    std::thread::sleep(Duration::from_millis(8))
+                }
+                Err(_) => return Err(Error::Storage),
+            }
+        };
         let list = registry(&self.root).map_err(|_| Error::Storage)?;
         let row = list["sources"]
             .as_array()
             .and_then(|rows| rows.iter().find(|row| row["key"] == key))
             .ok_or(Error::Config)?;
-        let manifest = installed_manifest(
-            &self.root,
-            key,
-            row["sha256"].as_str().unwrap_or(""),
-            &self.polyfills,
-            call.clone(),
-        )?;
+        let sha256 = row["sha256"].as_str().unwrap_or("");
+        let bytes = read_script(&self.root, key, sha256)?;
+        let (manifest, _) = self.inspect_script_cached(key, &bytes, call.clone())?;
         call.check()?;
-        self.sessions
-            .partition(key, Purpose::Source)?
-            .invalidate()?;
+        let allowed = domains(&manifest);
+        let session = self.sessions.partition(key, Purpose::Source)?;
+        let existing = session.browser_seed(&allowed).unwrap_or_default();
+        if !existing.is_empty() {
+            let mut touched = false;
+            for (url, header) in existing {
+                let mut parts = header.split(';');
+                let Some(pair) = parts.next() else {
+                    continue;
+                };
+                let Some((raw_name, _)) = pair.split_once('=') else {
+                    continue;
+                };
+                let name = raw_name.trim();
+                if name.is_empty() {
+                    continue;
+                }
+                let mut attrs: Vec<String> = vec![format!("{name}=")];
+                let mut has_secure = false;
+                for attr in parts {
+                    let trimmed = attr.trim();
+                    if trimmed.is_empty() {
+                        continue;
+                    }
+                    let key = trimmed.split('=').next().unwrap_or("").trim();
+                    if key.eq_ignore_ascii_case("max-age") || key.eq_ignore_ascii_case("expires") {
+                        continue;
+                    }
+                    if key.eq_ignore_ascii_case("secure") {
+                        has_secure = true;
+                    }
+                    attrs.push(trimmed.to_owned());
+                }
+                attrs.push("Max-Age=0".to_owned());
+                if !has_secure && (name.starts_with("__Host-") || name.starts_with("__Secure-")) {
+                    attrs.push("Secure".to_owned());
+                }
+                if !browser.set_cookie(key, url, attrs.join("; ")) {
+                    return Err(Error::Storage);
+                }
+                touched = true;
+            }
+            if touched && !browser.flush() {
+                return Err(Error::Storage);
+            }
+        }
+        session.clear()?;
         self.warm.invalidate(key);
-        park_storage::backup::clear_site_cookies(&self.root, key, domains(&manifest), browser)
-            .map_err(|_| Error::Storage)
+        Ok(())
     }
     pub fn move_site(
         &self,

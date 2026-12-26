@@ -408,6 +408,13 @@ async fn post_source_logout(
     })
     .await
     .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))?;
+    let _ = state
+        .sessions
+        .partition(&key, park_net::Purpose::Source)
+        .and_then(|s| s.invalidate());
+    if let Some(bridge) = state.android_browser.as_ref() {
+        bridge.clear_source_async(&key);
+    }
     state.record_account_snapshot(&key, false, None, false);
     state.log("info", "auth.logout", Some(&key), Some("OK"), None);
     Ok(Json(json!({
@@ -443,6 +450,13 @@ async fn delete_source_cookies(
     })
         .await
         .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    let _ = state
+        .sessions
+        .partition(&key, park_net::Purpose::Source)
+        .and_then(|s| s.invalidate());
+    if let Some(bridge) = state.android_browser.as_ref() {
+        bridge.clear_source_async(&key);
+    }
     state.record_account_snapshot(&key, false, None, false);
     Ok(Json(json!({
         "source": key,

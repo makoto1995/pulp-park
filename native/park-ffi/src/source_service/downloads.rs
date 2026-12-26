@@ -585,6 +585,25 @@ impl ChapterJob<'_> {
         Ok((name, size))
     }
 }
+fn failure_code(err: &SourceFailure) -> &'static str {
+    match err {
+        SourceFailure::LoginRequired => "LOGIN_REQUIRED",
+        SourceFailure::ConfirmationRequired => "VERIFICATION_REQUIRED",
+        SourceFailure::NotFound => "NOT_FOUND",
+        SourceFailure::Unsupported => "UNSUPPORTED",
+        SourceFailure::Timeout | SourceFailure::ReceiveTimeout => "TIMEOUT",
+        SourceFailure::Cancelled => "CANCELLED",
+        SourceFailure::AccessDenied => "BLOCKED",
+        SourceFailure::FirewallBlocked => "FIREWALL_BLOCKED",
+        SourceFailure::Limit => "RATE_LIMITED",
+        SourceFailure::Configuration => "CONFIG",
+        SourceFailure::Parse => "PARSE",
+        SourceFailure::Dns | SourceFailure::Connection | SourceFailure::Network => "NETWORK",
+        SourceFailure::Storage => "STORAGE",
+        SourceFailure::Unavailable => "UNAVAILABLE",
+    }
+}
+
 #[uniffi::export]
 impl SourceService {
     pub fn run_download(
@@ -613,7 +632,7 @@ impl SourceService {
             match queue::plan(&db, &source, &work) {
                 Ok(plan) => plan,
                 Err(_) => {
-                    let _ = queue::record_failure(&mut db, &source, &work, None);
+                    let _ = queue::record_failure(&mut db, &source, &work, None, Some("STORAGE"));
                     return Err(SourceFailure::Storage);
                 }
             }
@@ -660,13 +679,21 @@ impl SourceService {
             }
             Ok(complete)
         })();
-        if result.is_err() && !request.cancelled.is_cancelled() {
-            let mut db = store.lock().map_err(storage)?;
-            if !queue::record_failure(&mut db, &source, &work, selection)
+        if let Err(ref err) = result {
+            if !request.cancelled.is_cancelled() {
+                let mut db = store.lock().map_err(storage)?;
+                if !queue::record_failure(
+                    &mut db,
+                    &source,
+                    &work,
+                    selection,
+                    Some(failure_code(err)),
+                )
                 .map_err(|_| SourceFailure::Storage)?
-            {
-                // 书库已接受其他窗口的选择，由调度器领取最新任务。
-                return Ok(false);
+                {
+                    // 书库已接受其他窗口的选择，由调度器领取最新任务。
+                    return Ok(false);
+                }
             }
         }
         result

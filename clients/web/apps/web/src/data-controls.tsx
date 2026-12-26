@@ -1225,7 +1225,7 @@ export function SubscriptionUpdates({
 }
 
 /** Zero-Base64 Server-Side Lossless Streaming Export (CBZ with ComicInfo.xml, lossless PDF, or raw media). */
-export function DownloadExtras({ task }: { task: DownloadTask }) {
+export function DownloadExtras({ task, inline = false }: { task: DownloadTask; inline?: boolean }) {
   const navigate = useContext(AppNavigate);
   const [sharing, setSharing] = useState(false);
   const offlineHref = '/offline/' + encodeURIComponent(task.taskId);
@@ -1253,10 +1253,10 @@ export function DownloadExtras({ task }: { task: DownloadTask }) {
     return new File([blob], name, { type: archive ? 'application/zip' : 'video/mp4' });
   }, [rawUrl, task.chapterTitle]);
   if (task.status !== 'completed') return null;
-  return (
-    <div className="action-row" style={{ marginTop: 8 }}>
+  const content = (
+    <>
       <a
-        className="chip navigation-link"
+        className="chip download-primary-chip navigation-link"
         href={offlineHref}
         onClick={(event) => navigateClick(event, navigate, offlineHref)}
       >
@@ -1296,8 +1296,10 @@ export function DownloadExtras({ task }: { task: DownloadTask }) {
       )}
       {sharing && <FileActionsDialog label={task.chapterTitle || task.workTitle}
         loadFile={loadVideo} shareLabel={t('分享')} close={() => setSharing(false)} />}
-    </div>
+    </>
   );
+  if (inline) return content;
+  return <div className="action-row" style={{ marginTop: 8 }}>{content}</div>;
 }
 
 export function ImportComic() {

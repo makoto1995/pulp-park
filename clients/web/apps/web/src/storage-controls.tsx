@@ -14,12 +14,18 @@ export function StorageControls(){
  const [chosen,setChosen]=useState('');
  const siteName=(site:Source)=>typeof site.manifest?.name==='string'?site.manifest.name:site.source;
  const chooseSite=async()=>{
-  setBusy(true);setNotice('');
+  setNotice('');
+  if(sites.length){
+   setChosen('');
+   cookieDialog.current?.showModal();
+   return;
+  }
+  setBusy(true);
   try {
    const installed:Source[]=[];
    let cursor:string|null=null;
    do {
-    const page=await api.sources({limit:100,cursor:cursor??undefined});
+    const page=await api.sources({limit:500,cursor:cursor??undefined,summary:'minimal'});
     installed.push(...page.items.filter(site=>site.installed!==false));
     cursor=page.page?.nextCursor ?? null;
    } while(cursor);

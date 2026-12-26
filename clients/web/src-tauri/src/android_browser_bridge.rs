@@ -191,6 +191,26 @@ impl AndroidBrowserBridge {
         }
     }
 
+    pub fn clear_source_async(&self, source: &str) {
+        if !self.worker_online.load(Ordering::SeqCst) {
+            return;
+        }
+        let job_id = format!(
+            "jb_{}",
+            self.next_job_id.fetch_add(1, Ordering::Relaxed)
+        );
+        let job = BrowserJob {
+            job_id,
+            source: source.to_string(),
+            payload: r#"{"clearSource":true}"#.to_string(),
+            control: true,
+        };
+        if let Ok(mut q) = self.queue.lock() {
+            q.push_front(job);
+        }
+        self.queue_notify.notify_one();
+    }
+
     fn execute(&self, source: String, payload: String) -> String {
         let parsed = serde_json::from_str::<Value>(&payload).ok();
         let is_cancel = parsed
@@ -203,7 +223,12 @@ impl AndroidBrowserBridge {
             .and_then(|v| v.get("closeSession"))
             .and_then(Value::as_str)
             .is_some_and(|s| !s.is_empty());
-        let is_control = is_cancel || is_close;
+        let is_clear_source = parsed
+            .as_ref()
+            .and_then(|v| v.get("clearSource"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let is_control = is_cancel || is_close || is_clear_source;
 
         if is_control {
             if !self.worker_online.load(Ordering::SeqCst) {

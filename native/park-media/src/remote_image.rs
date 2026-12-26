@@ -442,10 +442,14 @@ impl RemoteImages {
         self.browser.as_ref()?;
         let url = Url::parse(address).ok()?;
         let host = url.host_str()?;
-        let remembered = self
-            .browser_routes
-            .lock()
-            .is_ok_and(|routes| routes.contains(&(self.source.clone(), host.to_owned())));
+        let credentialed_browser_image = self.image_network.as_ref().is_some_and(|spec| {
+            spec.include_credentials && park_net::authorize(&url, &spec.domains).is_ok()
+        });
+        let remembered = credentialed_browser_image
+            || self
+                .browser_routes
+                .lock()
+                .is_ok_and(|routes| routes.contains(&(self.source.clone(), host.to_owned())));
         remembered.then(|| self.source.clone())
     }
     pub fn load(
@@ -593,9 +597,10 @@ impl RemoteImages {
                         .filter(|spec| park_net::authorize(&url, &spec.domains).is_ok());
                     let can_browser = loader.browser.is_some() && browser_spec.is_some();
                     let prefer_browser = can_browser
-                        && loader.browser_routes.lock().is_ok_and(|routes| {
-                            routes.contains(&(loader.source.clone(), host.clone()))
-                        });
+                        && (browser_spec.is_some_and(|spec| spec.include_credentials)
+                            || loader.browser_routes.lock().is_ok_and(|routes| {
+                                routes.contains(&(loader.source.clone(), host.clone()))
+                            }));
                     if !prefer_browser {
                         match Self::fetch_native(
                             &loader,

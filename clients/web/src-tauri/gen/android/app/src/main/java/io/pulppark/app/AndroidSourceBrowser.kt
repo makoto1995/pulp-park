@@ -180,6 +180,17 @@ internal object BrowserProfiles {
       Handler(Looper.getMainLooper()).post { cleanup(context) }
     }
   }
+
+  /** Marks every pooled slot previously owned by `source` for full wipe on next reuse. */
+  fun invalidateSourceOwners(source: String) {
+    val prefix = "$source\u0000"
+    val keys = slotOwner.entries
+      .filter { it.value.startsWith(prefix) }
+      .map { it.key }
+    for (slot in keys) {
+      slotOwner.remove(slot)
+    }
+  }
 }
 
 /**
@@ -374,6 +385,18 @@ internal class AndroidSourceBrowser(
 
   fun request(source: String, payload: String): String {
     val input = runCatching { JSONObject(payload) }.getOrNull() ?: return """{"error":"CONFIG"}"""
+
+    if (input.optBoolean("clearSource")) {
+      handler.post {
+        entries.entries
+          .filter { it.value.source == source }
+          .map { it.key }
+          .forEach { key -> entries.remove(key)?.let { destroyEntry(it, clearOwner = true) } }
+        BrowserProfiles.invalidateSourceOwners(source)
+        drainAdmission()
+      }
+      return "{}"
+    }
 
     val closeSession = input.optString("closeSession")
     if (closeSession.isNotEmpty()) {
@@ -969,7 +992,11 @@ internal class AndroidSourceBrowser(
   ): Entry {
     val view = WebView(context)
     val isAnon = entryKey.endsWith("\u0000anon")
-    val bucket = "$source\u0000${if (isAnon) "anon" else "auth"}"
+    val parts = entryKey.split('\u0000')
+    val originHost = parts.getOrNull(1)
+      ?.let { runCatching { Uri.parse(it).host?.lowercase() }.getOrNull() }
+      .orEmpty()
+    val bucket = "$source\u0000$originHost\u0000${if (isAnon) "anon" else "auth"}"
     val lease = BrowserProfiles.openSlot(view, bucket, anonymous = isAnon, forceWipe = forceWipe)
     val profile = lease?.name
     lateinit var entry: Entry

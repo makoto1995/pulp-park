@@ -525,8 +525,8 @@ impl NativeHost {
                     reset_context = true;
                     payload["cookies"] = json!([]);
                 }
-                // 仅剥离短期 Cloudflare 机器人管理 Cookie（__cf_bm / _cfuvid）并重建干净浏览器上下文重试一次，
-                // 保留用户登录态（如 FANBOXSESSID）与 cf_clearance，避免过期或被污染的 __cf_bm 锁死真实 WebView。
+                // 遇到非防火墙/非挑战的 403 且存在已登录/持久化 Cookie 时，剥离短期 Cloudflare 机器人管理 Cookie
+                // 并以 resetContext: true 擦除 WebView 内部过期的临时 __cf_bm，仅重新注入持久化登录态重试一次。
                 Ok(value)
                     if attempt + 1 < max_attempts
                         && !cleared_stale_cf_bm
@@ -539,7 +539,8 @@ impl NativeHost {
                         && value["headers"]["cf-mitigated"] != "challenge"
                         && value["recoveryAttempted"] != true
                         && value["status"].as_u64() == Some(403)
-                        && has_ephemeral_cf_bot_cookie(&payload["cookies"]) =>
+                        && (has_ephemeral_cf_bot_cookie(&payload["cookies"])
+                            || !payload["cookies"].as_array().is_none_or(|a| a.is_empty())) =>
                 {
                     cleared_stale_cf_bm = true;
                     reset_context = true;
@@ -586,10 +587,15 @@ impl NativeHost {
             .into_iter()
             .flatten()
             .filter_map(Value::as_str)
+            .filter(|header| !is_ephemeral_cf_bot_cookie_header(header))
             .map(str::to_owned)
             .collect();
         let returned_ua = response["userAgent"].as_str().unwrap_or("");
-        if !returned_cookies.is_empty() || !returned_ua.is_empty() {
+        if status < 400
+            && response["confirmationRequired"] != true
+            && response["firewallBlocked"] != true
+            && (!returned_cookies.is_empty() || !returned_ua.is_empty())
+        {
             self.session.sync_browser_verification(
                 &final_url,
                 &self.domains,
@@ -1080,8 +1086,8 @@ mod browser_tests {
         impl BrowserTransport for CfBmBrowser {
             fn request(&self, _: &str, input: Value, _: &Invocation) -> Result<Value, Error> {
                 self.calls.lock().unwrap().push(input.clone());
-                let has_cf_bm = has_ephemeral_cf_bot_cookie(&input["cookies"]);
-                if has_cf_bm {
+                let is_reset = input["resetContext"].as_bool() == Some(true);
+                if !is_reset {
                     if self.fail_with_network {
                         return Err(Error::Network);
                     }
@@ -1089,6 +1095,7 @@ mod browser_tests {
                         "status": 403,
                         "url": input["url"],
                         "headers": {"content-type": "text/html"},
+                        "cookies": ["__cf_bm=poisoned_token; Domain=fanbox.cc; Path=/; Secure; HttpOnly"],
                         "bodyBase64": "",
                     }));
                 }
@@ -1096,7 +1103,10 @@ mod browser_tests {
                     "status": 200,
                     "url": input["url"],
                     "headers": {"content-type": "application/json"},
-                    "cookies": ["__cf_bm=fresh_ok; Domain=fanbox.cc; Path=/; Secure; HttpOnly"],
+                    "cookies": [
+                        "__cf_bm=fresh_ok; Domain=fanbox.cc; Path=/; Secure; HttpOnly",
+                        "cf_clearance=good_clearance; Domain=fanbox.cc; Path=/; Secure; HttpOnly"
+                    ],
                     "bodyBase64": "e30=",
                 }))
             }
@@ -1147,13 +1157,20 @@ mod browser_tests {
             assert_eq!(res["status"], 200);
             let calls = browser.calls.lock().unwrap();
             assert_eq!(calls.len(), 2);
-            assert!(has_ephemeral_cf_bot_cookie(&calls[0]["cookies"]));
+            assert!(!has_ephemeral_cf_bot_cookie(&calls[0]["cookies"]));
             assert_eq!(calls[1]["resetContext"], true);
             assert!(!has_ephemeral_cf_bot_cookie(&calls[1]["cookies"]));
             let retry_cookies = calls[1]["cookies"].as_array().unwrap();
             assert!(retry_cookies.iter().any(|c| c["header"]
                 .as_str()
                 .is_some_and(|h| h.starts_with("FANBOXSESSID=6874116_validtoken"))));
+            let seeded_after = session.browser_seed(&["fanbox.cc".into()]).unwrap();
+            assert!(seeded_after
+                .iter()
+                .all(|(_, h)| !is_ephemeral_cf_bot_cookie_header(h)));
+            assert!(seeded_after
+                .iter()
+                .any(|(_, h)| h.starts_with("cf_clearance=good_clearance")));
         }
     }
 }

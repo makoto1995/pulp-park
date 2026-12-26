@@ -846,7 +846,7 @@ export const api = {
       '/api/v1/discovery' + query({ ...params, refresh: params.refresh ? 'true' : undefined }),
       { signal },
     ),
-  sources: (params: { limit?: number; cursor?: string } = {}) =>
+  sources: (params: { limit?: number; cursor?: string; summary?: 'minimal' } = {}) =>
     sharedGet<ApiEnvelope<Source>>('/api/v1/sources' + query(params)),
   source: (source: string, signal?: AbortSignal) => request<Source>('/api/v1/sources/' + enc(source), { signal }),
   sourceCheckUpdate: (source: string, signal?: AbortSignal) =>
