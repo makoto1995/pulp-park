@@ -155,6 +155,10 @@ pub fn router() -> Router<Arc<AppState>> {
             post(android_sync_login_browser),
         )
         .route(
+            "/api/v1/source-logins/{id}/android-seed",
+            get(android_seed_login_browser),
+        )
+        .route(
             "/api/v1/source-packages/repository",
             post(pkg_repository),
         )
@@ -508,25 +512,8 @@ async fn open_native_webview_session(
             }
 
             let manifest = st.manifest_value(&src_c)?;
-            let url = if is_login {
-                manifest["account"]["loginUrl"]
-                    .as_str()
-                    .or_else(|| manifest["baseUrl"].as_str())
-                    .map(str::to_string)
-            } else {
-                manifest["baseUrl"]
-                    .as_str()
-                    .or_else(|| manifest["account"]["loginUrl"].as_str())
-                    .map(str::to_string)
-            }
-            .or_else(|| {
-                manifest["domains"]
-                    .as_array()
-                    .and_then(|a| a.first())
-                    .and_then(Value::as_str)
-                    .map(|d| format!("https://{}", d.trim_start_matches("*.")))
-            })
-            .ok_or_else(|| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "UNSUPPORTED"))?;
+            let url = resolve_auth_browser_url(&manifest, is_login)
+                .ok_or_else(|| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "UNSUPPORTED"))?;
 
             let doc = if is_login {
                 st.service
@@ -633,6 +620,7 @@ async fn open_native_webview_session(
                     android_url: None,
                     android_ua: None,
                     android_ready: false,
+                    android_seed_consumed: false,
                 },
             );
         }
@@ -677,6 +665,13 @@ async fn open_native_webview_session(
         };
         let port = state.loopback_port.load(std::sync::atomic::Ordering::Relaxed);
         let sync_url = format!("http://127.0.0.1:{port}/api/v1/source-logins/{login_id}/android-sync");
+        let seed_url = if is_login {
+            None
+        } else {
+            Some(format!(
+                "http://127.0.0.1:{port}/api/v1/source-logins/{login_id}/android-seed"
+            ))
+        };
 
         if let Ok(mut map) = state.login_sessions.lock() {
             map.insert(
@@ -698,6 +693,7 @@ async fn open_native_webview_session(
                     android_url: None,
                     android_ua: ua_opt.clone(),
                     android_ready: false,
+                    android_seed_consumed: false,
                 },
             );
         }
@@ -717,11 +713,214 @@ async fn open_native_webview_session(
                 "localStorageKeys": ls_keys,
                 "userAgent": ua_opt,
                 "syncUrl": sync_url,
+                "seedUrl": seed_url,
                 "isLogin": is_login,
             },
             "requestId": state.req_id(),
         })))
     }
+}
+
+fn resolve_auth_browser_url(manifest: &Value, is_login: bool) -> Option<String> {
+    fn pick(v: &Value) -> Option<&str> {
+        v.as_str().map(str::trim).filter(|s| !s.is_empty())
+    }
+    if is_login {
+        pick(&manifest["account"]["loginUrl"])
+            .or_else(|| pick(&manifest["baseUrl"]))
+            .or_else(|| pick(&manifest["homepage"]))
+            .map(str::to_string)
+    } else {
+        pick(&manifest["baseUrl"])
+            .or_else(|| pick(&manifest["homepage"]))
+            .or_else(|| pick(&manifest["account"]["loginUrl"]))
+            .map(str::to_string)
+    }
+    .or_else(|| {
+        manifest["domains"]
+            .as_array()
+            .and_then(|a| a.first())
+            .and_then(Value::as_str)
+            .map(|d| format!("https://{}", d.trim_start_matches("*.")))
+    })
+}
+
+fn should_drop_downgraded_verify_cookie(
+    name: &str,
+    incoming_val: &str,
+    required_cookies: &[String],
+    existing_auth: &HashMap<String, String>,
+) -> bool {
+    if !required_cookies.iter().any(|req| req == name) {
+        return false;
+    }
+    let Some(prev) = existing_auth.get(name) else {
+        return false;
+    };
+    if prev.is_empty() {
+        return false;
+    }
+    if incoming_val.trim().is_empty() {
+        return true;
+    }
+    // 防止站点人工验证窗口未带入原登录态时，站点下发的匿名会话 Cookie（如 FANBOX 无 `_` 的游客 FANBOXSESSID）
+    // 覆盖并销毁原有已登录凭据（如 `<uid>_<token>`）。
+    prev.contains('_') && !incoming_val.contains('_')
+}
+
+fn parse_seed_cookie_entries(seeds: &[(String, String)]) -> HashMap<String, (Option<String>, String)> {
+    let mut map: HashMap<String, (Option<String>, String)> = HashMap::new();
+    for (url, header) in seeds {
+        let mut parts = header.split(';');
+        let pair = parts.next().unwrap_or("").trim();
+        let Some((name, val)) = pair.split_once('=') else {
+            continue;
+        };
+        let name = name.trim();
+        let val = val.trim();
+        if name.is_empty() || val.is_empty() {
+            continue;
+        }
+        let mut domain = None;
+        for attr in parts {
+            let trimmed = attr.trim();
+            if let Some((k, v)) = trimmed.split_once('=') {
+                if k.trim().eq_ignore_ascii_case("domain") {
+                    let d = v.trim();
+                    if !d.is_empty() {
+                        domain = Some(if d.starts_with('.') {
+                            d.to_string()
+                        } else {
+                            format!(".{d}")
+                        });
+                    }
+                }
+            }
+        }
+        if domain.is_none() {
+            domain = Url::parse(url)
+                .ok()
+                .and_then(|u| u.host_str().map(str::to_string));
+        }
+        let replace = match map.get(name) {
+            None => true,
+            Some((_, prev)) => {
+                (val.contains('_') && !prev.contains('_'))
+                    || (val.contains('_') == prev.contains('_') && val.len() >= prev.len())
+            }
+        };
+        if replace {
+            map.insert(name.to_string(), (domain, val.to_string()));
+        }
+    }
+    map
+}
+
+fn parse_seed_cookie_values(seeds: &[(String, String)]) -> HashMap<String, String> {
+    parse_seed_cookie_entries(seeds)
+        .into_iter()
+        .map(|(k, (_dom, val))| (k, val))
+        .collect()
+}
+
+fn preserve_verify_required_cookies(
+    cookie_headers: &mut Vec<String>,
+    seen_headers: &mut std::collections::HashSet<String>,
+    required_cookies: &[String],
+    existing_seeds: &[(String, String)],
+    cur_host: &str,
+    is_https: bool,
+) {
+    if required_cookies.is_empty() || existing_seeds.is_empty() {
+        return;
+    }
+    let present_names: std::collections::HashSet<String> = cookie_headers
+        .iter()
+        .filter_map(|line| {
+            let pair = line.split(';').next()?.trim();
+            let (name, val) = pair.split_once('=')?;
+            (!val.trim().is_empty()).then(|| name.trim().to_string())
+        })
+        .collect();
+    let entries = parse_seed_cookie_entries(existing_seeds);
+    for req_name in required_cookies {
+        if present_names.contains(req_name) {
+            continue;
+        }
+        if let Some((dom, val)) = entries.get(req_name) {
+            if let Some(header) =
+                build_webview_cookie_header(dom.as_deref(), req_name, val, cur_host, is_https)
+            {
+                if seen_headers.insert(header.clone()) {
+                    cookie_headers.push(header);
+                }
+            }
+        }
+    }
+}
+
+fn read_service_seed_cookies(
+    st: &AppState,
+    source: &str,
+    doc_opt: Option<&Arc<park_ffi::SiteDocumentSession>>,
+    fallback_url: &str,
+) -> Vec<(String, String)> {
+    let from_doc = |doc: &park_ffi::SiteDocumentSession| -> Vec<(String, String)> {
+        doc.for_webview()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|c| (c.address, c.header))
+            .collect()
+    };
+    if let Some(doc) = doc_opt {
+        let seeds = from_doc(doc);
+        if !seeds.is_empty() {
+            return seeds;
+        }
+    }
+    if let Ok(fresh) = st.service.site_verification_document(
+        source.to_string(),
+        fallback_url.to_string(),
+        park_ffi::Request::new(),
+    ) {
+        return from_doc(&fresh);
+    }
+    Vec::new()
+}
+
+async fn android_seed_login_browser(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let (source, url, doc_opt) = {
+        let mut guard = state
+            .login_sessions
+            .lock()
+            .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))?;
+        let sess = guard
+            .get_mut(&id)
+            .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))?;
+        if sess.mode != "verification" || sess.android_seed_consumed {
+            return Ok(Json(json!({ "cookies": [], "requestId": state.req_id() })));
+        }
+        sess.android_seed_consumed = true;
+        (sess.source.clone(), sess.url.clone(), sess.document.clone())
+    };
+
+    let st = state.clone();
+    let cookies: Vec<Value> = tokio::task::spawn_blocking(move || {
+        read_service_seed_cookies(&st, &source, doc_opt.as_ref(), &url)
+            .into_iter()
+            .map(|(url, header)| json!({ "url": url, "header": header }))
+            .collect()
+    })
+    .await
+    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))?;
+
+    Ok(Json(json!({
+        "cookies": cookies,
+        "requestId": state.req_id(),
+    })))
 }
 
 async fn android_sync_login_browser(
@@ -1368,11 +1567,34 @@ async fn complete_login_browser(
                 }
             }
         }
+        let required_cookies: Vec<String> = manifest_opt
+            .as_ref()
+            .and_then(|m| m["account"]["requiredCookies"].as_array())
+            .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+            .unwrap_or_default();
+        let existing_verify_seeds: Vec<(String, String)> =
+            if is_verify && !required_cookies.is_empty() {
+                read_service_seed_cookies(&st, &source, doc_opt.as_ref(), &finish_url)
+            } else {
+                Vec::new()
+            };
+        let existing_verify_auth: HashMap<String, String> =
+            parse_seed_cookie_values(&existing_verify_seeds);
         let mut cookie_headers: Vec<String> = Vec::new();
         let mut seen_headers: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut cookie_map: HashMap<String, String> = HashMap::new();
         for (dom, name, val) in &raw_cookies {
             if !cookie_matches_domains(dom.as_deref(), &allowed_domains) {
+                continue;
+            }
+            if is_verify
+                && should_drop_downgraded_verify_cookie(
+                    name,
+                    val,
+                    &required_cookies,
+                    &existing_verify_auth,
+                )
+            {
                 continue;
             }
             // Android CookieManager 对 fanbox.cc 与 www.fanbox.cc 会返回相同的根域 Cookie；
@@ -1417,6 +1639,16 @@ async fn complete_login_browser(
         }
 
         if is_verify {
+            // `finish_verification` 会用本次列表更新目标站 Cookie 快照；
+            // 若原会话的 requiredCookies 在验证过程中缺失或因游客态降级被过滤，则补回原权威凭据避免登出。
+            preserve_verify_required_cookies(
+                &mut cookie_headers,
+                &mut seen_headers,
+                &required_cookies,
+                &existing_verify_seeds,
+                &cur_host,
+                is_https,
+            );
             let committed = commit_webview_verification(
                 &st,
                 &source,
@@ -1978,5 +2210,76 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn verify_browser_prefers_homepage_over_login_url() {
+        let fanbox_manifest = json!({
+            "homepage": "https://www.fanbox.cc",
+            "domains": ["fanbox.cc", "pixiv.pximg.net"],
+            "account": {
+                "loginUrl": "https://www.fanbox.cc/login",
+                "requiredCookies": ["FANBOXSESSID"]
+            }
+        });
+        assert_eq!(
+            resolve_auth_browser_url(&fanbox_manifest, false).as_deref(),
+            Some("https://www.fanbox.cc")
+        );
+        assert_eq!(
+            resolve_auth_browser_url(&fanbox_manifest, true).as_deref(),
+            Some("https://www.fanbox.cc/login")
+        );
+    }
+
+    #[test]
+    fn verify_sync_preserves_authenticated_required_cookie_against_guest_downgrade() {
+        let reqs = vec!["FANBOXSESSID".to_string()];
+        let existing = parse_seed_cookie_values(&[(
+            "https://fanbox.cc/".to_string(),
+            "FANBOXSESSID=6874116_validtoken123; Domain=fanbox.cc; Path=/; Secure".to_string(),
+        )]);
+        // Anonymous guest FANBOXSESSID without `_` must not overwrite existing logged-in session.
+        assert!(should_drop_downgraded_verify_cookie(
+            "FANBOXSESSID",
+            "f947d0ccfdd0569906f794ccdba8222a",
+            &reqs,
+            &existing,
+        ));
+        // Fresh authenticated FANBOXSESSID with `_` is allowed to update.
+        assert!(!should_drop_downgraded_verify_cookie(
+            "FANBOXSESSID",
+            "6874116_refreshedtoken456",
+            &reqs,
+            &existing,
+        ));
+        // Unrelated Cloudflare cookies are never blocked.
+        assert!(!should_drop_downgraded_verify_cookie(
+            "cf_clearance",
+            "cf_new_token",
+            &reqs,
+            &existing,
+        ));
+        // When finish_verification replaces cookies, missing/filtered requiredCookies are restored from existing seeds.
+        let seeds = vec![(
+            "https://fanbox.cc/".to_string(),
+            "FANBOXSESSID=6874116_validtoken123; Domain=fanbox.cc; Path=/; Secure".to_string(),
+        )];
+        let mut headers = vec!["cf_clearance=cf_new_token; Domain=fanbox.cc; Path=/; Secure".to_string()];
+        let mut seen: std::collections::HashSet<String> = headers.iter().cloned().collect();
+        preserve_verify_required_cookies(
+            &mut headers,
+            &mut seen,
+            &reqs,
+            &seeds,
+            "www.fanbox.cc",
+            true,
+        );
+        assert!(headers
+            .iter()
+            .any(|h| h == "FANBOXSESSID=6874116_validtoken123; Domain=fanbox.cc; Path=/; Secure"));
+        assert!(headers
+            .iter()
+            .any(|h| h == "cf_clearance=cf_new_token; Domain=fanbox.cc; Path=/; Secure"));
     }
 }

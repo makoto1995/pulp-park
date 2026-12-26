@@ -1025,6 +1025,107 @@ fn is_allowed_external_url(raw: &str) -> bool {
     }
 }
 
+#[cfg_attr(any(target_os = "android", target_os = "ios"), allow(dead_code))]
+fn normalize_https_origin_referer(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.contains('\0')
+        || trimmed.contains('\r')
+        || trimmed.contains('\n')
+        || !is_allowed_external_url(trimmed)
+    {
+        return None;
+    }
+    let parsed = Url::parse(trimmed).ok()?;
+    if parsed.scheme() != "https" || !parsed.username().is_empty() || parsed.password().is_some() {
+        return None;
+    }
+    let host = parsed.host_str()?;
+    Some(match parsed.port() {
+        Some(p) if p != 443 => format!("https://{host}:{p}/"),
+        _ => format!("https://{host}/"),
+    })
+}
+
+#[cfg(target_os = "windows")]
+fn open_windows_external_webview_with_referer(
+    state: &AppState,
+    url: &str,
+    referer: &str,
+) -> bool {
+    use tauri::{WebviewUrl, WebviewWindowBuilder};
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2Environment2, ICoreWebView2_2,
+    };
+    use windows_core::{Interface, HSTRING};
+
+    let Some(app) = state.tauri_handle.read().ok().and_then(|g| g.clone()) else {
+        return false;
+    };
+    let Ok(blank) = Url::parse("about:blank") else {
+        return false;
+    };
+    let label = format!("ext-link-{}", &crate::state::random_hex(6));
+    let title = Url::parse(url)
+        .ok()
+        .and_then(|u| u.host_str().map(|h| format!("PulpPark · {h}")))
+        .unwrap_or_else(|| "PulpPark".to_string());
+    let profile_dir = state.cache_dir.join("external-link-profile");
+    let _ = fs::create_dir_all(&profile_dir);
+
+    let Ok(win) = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(blank))
+        .title(title)
+        .inner_size(1120.0, 820.0)
+        .center()
+        .resizable(true)
+        .focused(true)
+        .data_directory(profile_dir)
+        .on_new_window(|target, _features| {
+            let scheme = target.scheme();
+            if matches!(scheme, "https" | "http" | "about") || target.as_str().is_empty() {
+                tauri::webview::NewWindowResponse::Allow
+            } else {
+                tauri::webview::NewWindowResponse::Deny
+            }
+        })
+        .build()
+    else {
+        return false;
+    };
+
+    let url_s = url.to_string();
+    let header_s = format!("Referer: {referer}\r\n");
+    let nav_ok = win
+        .with_webview(move |wv| unsafe {
+            let ctrl = wv.controller();
+            let env = wv.environment();
+            let Ok(core) = ctrl.CoreWebView2() else {
+                return;
+            };
+            let Ok(core2) = core.cast::<ICoreWebView2_2>() else {
+                let _ = core.Navigate(&HSTRING::from(&url_s));
+                return;
+            };
+            let Ok(env2) = env.cast::<ICoreWebView2Environment2>() else {
+                let _ = core.Navigate(&HSTRING::from(&url_s));
+                return;
+            };
+            let uri_h = HSTRING::from(&url_s);
+            let method_h = HSTRING::from("GET");
+            let headers_h = HSTRING::from(&header_s);
+            if let Ok(req) = env2.CreateWebResourceRequest(&uri_h, &method_h, None, &headers_h) {
+                let _ = core2.NavigateWithWebResourceRequest(&req);
+            } else {
+                let _ = core.Navigate(&uri_h);
+            }
+        })
+        .is_ok();
+    if !nav_ok {
+        let _ = win.close();
+    }
+    nav_ok
+}
+
 async fn open_external_url(
     State(state): State<Arc<AppState>>,
     Json(body): Json<Value>,
@@ -1035,9 +1136,17 @@ async fn open_external_url(
         .filter(|s| !s.contains('\0') && is_allowed_external_url(s))
         .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"))?
         .to_string();
+    let referer = body["referer"]
+        .as_str()
+        .and_then(normalize_https_origin_referer);
 
     #[cfg(target_os = "windows")]
     {
+        if let Some(ref ref_origin) = referer {
+            if open_windows_external_webview_with_referer(&state, &url, ref_origin) {
+                return Ok(Json(json!({ "opened": true, "requestId": state.req_id() })));
+            }
+        }
         use std::iter;
         use windows_sys::Win32::UI::Shell::ShellExecuteW;
         use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -1057,28 +1166,31 @@ async fn open_external_url(
         if rc <= 32 {
             return Err(ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"));
         }
+        Ok(Json(json!({ "opened": true, "requestId": state.req_id() })))
     }
     #[cfg(target_os = "linux")]
     {
+        let _ = referer;
         std::process::Command::new("xdg-open")
             .arg(&url)
             .spawn()
             .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))?;
+        Ok(Json(json!({ "opened": true, "requestId": state.req_id() })))
     }
     #[cfg(target_os = "macos")]
     {
+        let _ = referer;
         std::process::Command::new("open")
             .arg(&url)
             .spawn()
             .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))?;
+        Ok(Json(json!({ "opened": true, "requestId": state.req_id() })))
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {
-        let _ = url;
-        return Err(ApiError::new(StatusCode::BAD_REQUEST, "UNSUPPORTED"));
+        let _ = (&state, &url, &referer);
+        Err(ApiError::new(StatusCode::BAD_REQUEST, "UNSUPPORTED"))
     }
-
-    Ok(Json(json!({ "opened": true, "requestId": state.req_id() })))
 }
 
 #[cfg(test)]

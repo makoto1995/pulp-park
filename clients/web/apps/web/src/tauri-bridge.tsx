@@ -11,6 +11,7 @@ export type AndroidSiteAuthPayload = {
   localStorageKeys?: string[];
   userAgent?: string | null;
   syncUrl: string;
+  seedUrl?: string | null;
   isLogin?: boolean;
 };
 
@@ -23,6 +24,7 @@ type AndroidNativeBridge = {
   isPackageInstalled?: (packageName: string) => boolean;
   downloadAndSendToPackage?: (url: string, filename: string, mimeType: string, packageName: string) => boolean;
   shareTextToPackage?: (text: string, subject: string, packageName: string) => boolean;
+  openExternalLink?: (url: string, referer: string) => boolean;
   openExternalUrl?: (url: string) => boolean;
 };
 
@@ -121,11 +123,28 @@ export function sendAndroidUrlToTauriTavern(url: string, subject = ''): boolean 
   }
 }
 
-/** Opens a public HTTP(S) external URL in the system browser across Android, desktop Tauri, and Web. */
-export async function openExternalUrl(url: string): Promise<boolean> {
+/** Opens a public HTTP(S) external URL in the system browser (or an isolated in-app browser when a source Referer origin is provided). */
+export async function openExternalUrl(url: string, referer?: string): Promise<boolean> {
   const trimmed = url.trim();
   if (!/^https?:\/\//i.test(trimmed)) return false;
+  const cleanReferer = (() => {
+    const raw = (referer ?? '').trim();
+    if (!raw) return '';
+    try {
+      const parsed = new URL(raw);
+      return parsed.protocol === 'https:' ? `${parsed.origin}/` : '';
+    } catch {
+      return '';
+    }
+  })();
   const bridge = getAndroidBridge();
+  if (cleanReferer && bridge?.openExternalLink) {
+    try {
+      if (bridge.openExternalLink(trimmed, cleanReferer)) return true;
+    } catch {
+      /* fall through */
+    }
+  }
   if (bridge?.openExternalUrl) {
     try {
       if (bridge.openExternalUrl(trimmed)) return true;
@@ -139,7 +158,7 @@ export async function openExternalUrl(url: string): Promise<boolean> {
         method: 'POST',
         credentials: 'include',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ url: trimmed }),
+        body: JSON.stringify(cleanReferer ? { url: trimmed, referer: cleanReferer } : { url: trimmed }),
       });
       if (resp.ok) return true;
     } catch {

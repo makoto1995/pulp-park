@@ -67,6 +67,7 @@ class MainActivity : TauriActivity() {
     super.onCreate(savedInstanceState)
 
     browserWorker = AndroidBrowserWorker(applicationContext).also { worker ->
+      AndroidBrowserHost.register(worker.browser)
       worker.browser.attach(this)
       worker.start()
     }
@@ -159,11 +160,12 @@ class MainActivity : TauriActivity() {
   }
 
   override fun onPause() {
-    browserWorker?.browser?.detach()
+    browserWorker?.browser?.detach(this)
     super.onPause()
   }
 
   override fun onDestroy() {
+    browserWorker?.browser?.let { AndroidBrowserHost.unregister(it) }
     browserWorker?.stop()
     browserWorker = null
     super.onDestroy()
@@ -495,6 +497,27 @@ class MainActivity : TauriActivity() {
         controller.isAppearanceLightStatusBars = lightIcons
         controller.isAppearanceLightNavigationBars = lightIcons
       }
+    }
+
+    @JavascriptInterface
+    fun openExternalLink(url: String, referer: String?): Boolean {
+      val trimmed = url.trim()
+      if (!ExternalLinkActivity.isPublicHttpUrl(trimmed)) return false
+      val ref = ExternalLinkActivity.normalizeHttpsOriginReferer(referer)
+      runOnUiThread {
+        try {
+          val intent = Intent(this@MainActivity, ExternalLinkActivity::class.java).apply {
+            putExtra(ExternalLinkActivity.EXTRA_URL, trimmed)
+            if (ref.isNotEmpty()) {
+              putExtra(ExternalLinkActivity.EXTRA_REFERER, ref)
+            }
+          }
+          startActivity(intent)
+        } catch (_: Throwable) {
+          Toast.makeText(this@MainActivity, "无法打开链接", Toast.LENGTH_SHORT).show()
+        }
+      }
+      return true
     }
 
     @JavascriptInterface

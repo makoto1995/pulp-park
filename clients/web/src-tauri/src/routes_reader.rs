@@ -926,6 +926,7 @@ async fn get_reader(
                                     android_url: None,
                                     android_ua: None,
                                     android_ready: false,
+                                    android_seed_consumed: false,
                                 },
                             );
                         }
@@ -1097,6 +1098,7 @@ async fn get_article_media(
                                 android_url: None,
                                 android_ua: None,
                                 android_ready: false,
+                                android_seed_consumed: false,
                             },
                         );
                     }

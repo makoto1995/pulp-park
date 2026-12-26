@@ -264,7 +264,7 @@
   "ru":{"创作者目录订阅，支持公开预览与登录后查看已支持内容":"Подписки на авторов: публичные превью и материалы для спонсоров после входа","支持公开目录与封面预览；登录 pixivFANBOX 后可读取已支持创作者的正文与原图。":"Доступны публичные каталоги и обложки; войдите, чтобы читать посты и оригиналы поддерживаемых авторов.","pixivFANBOX 账号":"Аккаунт pixivFANBOX","登录后可查看已支持与关注创作者的正文与原图；Cookie 仅保存在本机。":"Войдите для просмотра постов и оригинальных изображений поддерживаемых авторов. Cookie хранятся только на устройстве.","粘贴 pixivFANBOX 的 FANBOXSESSID 值":"Вставьте значение FANBOXSESSID pixivFANBOX","请登录 pixivFANBOX；Cookie 可能已过期，请重新登录":"Войдите в pixivFANBOX. Возможно, срок действия Cookie истёк","pixivFANBOX Cookie 格式无效":"Некорректный формат Cookie pixivFANBOX","pixivFANBOX 请求失败，请检查网络后重试":"Запрос pixivFANBOX не удался. Проверьте сеть и повторите"},
   "ar":{"创作者目录订阅，支持公开预览与登录后查看已支持内容":"اشتراكات المبدعين مع معاينات عامة ومحتوى الداعمين بعد تسجيل الدخول","支持公开目录与封面预览；登录 pixivFANBOX 后可读取已支持创作者的正文与原图。":"يدعم القوائم والمعاينات العامة؛ سجّل الدخول لقراءة منشورات وصور المبدعين الذين تدعمهم.","pixivFANBOX 账号":"حساب pixivFANBOX","登录后可查看已支持与关注创作者的正文与原图；Cookie 仅保存在本机。":"سجّل الدخول لعرض منشورات وصور المبدعين الذين تدعمهم أو تتابعهم. تُحفظ ملفات Cookie على الجهاز فقط.","粘贴 pixivFANBOX 的 FANBOXSESSID 值":"الصق قيمة FANBOXSESSID من pixivFANBOX","请登录 pixivFANBOX；Cookie 可能已过期，请重新登录":"سجّل الدخول إلى pixivFANBOX. قد تكون صلاحية Cookie قد انتهت","pixivFANBOX Cookie 格式无效":"تنسيق Cookie الخاص بـ pixivFANBOX غير صالح","pixivFANBOX 请求失败，请检查网络后重试":"فشل طلب pixivFANBOX. تحقّق من الشبكة وحاول مجدداً"}
  },
- key:'fanbox',name:'pixivFANBOX',version:'0.0.18',minAppVersion:'0.13.6',type:'comic',category:'other',homepage:HOME,domains:['fanbox.cc','pixiv.pximg.net'],imageHeaders:{Referer:HOME+'/'},imageNetwork:{mode:'browser',origin:'https://downloads.fanbox.cc/',domains:['downloads.fanbox.cc']},network:{vpnHint:true},description:'创作者目录订阅，支持公开预览与登录后查看已支持内容',idExample:'rosuuri',
+ key:'fanbox',name:'pixivFANBOX',version:'0.0.19',minAppVersion:'0.13.6',type:'comic',category:'other',homepage:HOME,domains:['fanbox.cc','pixiv.pximg.net'],imageHeaders:{Referer:HOME+'/'},imageNetwork:{mode:'browser',origin:'https://downloads.fanbox.cc/',domains:['downloads.fanbox.cc']},network:{vpnHint:true},description:'创作者目录订阅，支持公开预览与登录后查看已支持内容',idExample:'rosuuri',
  account:{
   type:'cookies',title:'pixivFANBOX 账号',required:false,
   hint:'登录后可查看已支持与关注创作者的正文与原图；Cookie 仅保存在本机。',
@@ -276,11 +276,18 @@
    const session=String(values.FANBOXSESSID||'').trim();
    if(!session)throw Park.error('LOGIN_REQUIRED',LOGIN);
    if(!VALID_SESSION.test(session))throw Park.error('CONFIG','pixivFANBOX Cookie 格式无效');
-   const r=await this.http.get(BASE+'/creator.listFollowing',{headers:{Origin:HOME,Referer:HOME+'/',Accept:'application/json, text/plain, */*',Cookie:'FANBOXSESSID='+session}});
-   if([400,401,403].includes(r.status))throw Park.error('LOGIN_REQUIRED',LOGIN);
-   if(!r.ok)throw Park.error('HTTP','pixivFANBOX 请求失败，请检查网络后重试',{status:r.status});
-   const userId=session.split('_')[0];
+   const prev=await sessionCookie(this);
    await this.cookies.set(ROOT,{FANBOXSESSID:session});
+   try{
+    await api(this,BASE+'/creator.listFollowing',undefined,true);
+   }catch(err){
+    try{
+     if(prev&&prev!==session)await this.cookies.set(ROOT,{FANBOXSESSID:prev});
+     else if(!prev)await this.cookies.set(ROOT,{FANBOXSESSID:''});
+    }catch(_){}
+    throw err;
+   }
+   const userId=session.split('_')[0];
    this.store.set('account',{id:userId,name:'Pixiv '+userId});
    await this.store.flush();
    return {name:'Pixiv '+userId};

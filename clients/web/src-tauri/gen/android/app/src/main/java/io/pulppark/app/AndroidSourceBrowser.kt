@@ -132,6 +132,26 @@ internal object BrowserProfiles {
  * - Never clicks, solves, or bypasses CAPTCHA / Cloudflare Turnstile challenges; surfaces
  *   `confirmationRequired: true` promptly so the user can complete verification visibly.
  */
+internal object AndroidBrowserHost {
+  @Volatile private var current: AndroidSourceBrowser? = null
+
+  fun register(browser: AndroidSourceBrowser) {
+    current = browser
+  }
+
+  fun unregister(browser: AndroidSourceBrowser) {
+    if (current === browser) current = null
+  }
+
+  fun attach(owner: Activity) {
+    current?.attach(owner)
+  }
+
+  fun detach(owner: Activity) {
+    current?.detach(owner)
+  }
+}
+
 internal class AndroidSourceBrowser(
   private val context: Context,
   private val confirmationScriptProvider: () -> String?,
@@ -219,8 +239,11 @@ internal class AndroidSourceBrowser(
     }
   }
 
-  fun detach() {
+  fun detach(owner: Activity? = null) {
     handler.post {
+      if (owner != null && activityRef?.get() != null && activityRef?.get() !== owner) {
+        return@post
+      }
       if (backgroundSince == 0L) backgroundSince = SystemClock.elapsedRealtime()
       entries.values.forEach { (it.view.parent as? ViewGroup)?.removeView(it.view) }
       activityRef = null

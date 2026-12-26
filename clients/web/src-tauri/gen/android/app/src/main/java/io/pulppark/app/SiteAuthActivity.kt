@@ -53,6 +53,7 @@ class SiteAuthActivity : AppCompatActivity() {
   private var loginId: String = ""
   private var startUrl: String = ""
   private var syncUrl: String = ""
+  private var seedUrl: String = ""
   private var cookieUrl: String = ""
   private var defaultTitle: String = "PulpPark 登录"
   private var customUa: String? = null
@@ -71,6 +72,7 @@ class SiteAuthActivity : AppCompatActivity() {
     startUrl = payload.optString("url")
     cookieUrl = payload.optString("cookieUrl").ifBlank { startUrl }
     syncUrl = payload.optString("syncUrl")
+    seedUrl = payload.optString("seedUrl").takeIf { it.isNotBlank() && it != "null" }.orEmpty()
     defaultTitle = payload.optString("title").ifBlank { "PulpPark 登录" }
     isLoginMode = payload.optBoolean("isLogin", true)
     customUa = payload.optString("userAgent").takeIf { it.isNotBlank() && it != "null" }
@@ -206,7 +208,75 @@ class SiteAuthActivity : AppCompatActivity() {
       }
     })
 
-    webView.loadUrl(startUrl)
+    if (!isLoginMode && seedUrl.isNotBlank()) {
+      seedCookiesAndLoadStartUrl()
+    } else {
+      webView.loadUrl(startUrl)
+    }
+  }
+
+  private fun seedCookiesAndLoadStartUrl() {
+    val targetSeedUrl = seedUrl
+    Thread {
+      val items = runCatching {
+        val conn = (URL(targetSeedUrl).openConnection(java.net.Proxy.NO_PROXY) as HttpURLConnection).apply {
+          requestMethod = "GET"
+          connectTimeout = 3000
+          readTimeout = 3000
+        }
+        val code = conn.responseCode
+        val rawBody = readResponseBody(conn)
+        conn.disconnect()
+        if (code !in 200..299 || rawBody.isBlank()) {
+          emptyList()
+        } else {
+          val arr = JSONObject(rawBody).optJSONArray("cookies")
+          buildList {
+            if (arr != null) {
+              for (i in 0 until arr.length()) {
+                val row = arr.optJSONObject(i) ?: continue
+                val url = row.optString("url").trim()
+                val header = row.optString("header").trim()
+                if (url.startsWith("https://", ignoreCase = true) &&
+                  header.isNotEmpty() &&
+                  hostMatchesConfiguredDomains(url)
+                ) {
+                  add(url to header)
+                }
+              }
+            }
+          }
+        }
+      }.getOrDefault(emptyList())
+
+      runOnUiThread {
+        if (isFinishing || isDestroyed) return@runOnUiThread
+        if (items.isEmpty()) {
+          webView.loadUrl(startUrl)
+          return@runOnUiThread
+        }
+        val cm = CookieManager.getInstance()
+        var remaining = items.size
+        var loaded = false
+        fun doneOne() {
+          remaining--
+          if (remaining <= 0 && !loaded) {
+            loaded = true
+            runCatching { cm.flush() }
+            if (!isFinishing && !isDestroyed) {
+              webView.loadUrl(startUrl)
+            }
+          }
+        }
+        for ((url, header) in items) {
+          try {
+            cm.setCookie(url, header) { doneOne() }
+          } catch (_: RuntimeException) {
+            doneOne()
+          }
+        }
+      }
+    }.start()
   }
 
   private fun activeWebView(): WebView = popupStack.lastOrNull() ?: webView
@@ -536,8 +606,8 @@ class SiteAuthActivity : AppCompatActivity() {
     if (msg.isNotEmpty() && msg != errCode) return msg
     return when {
       code == 401 || errCode == "LOGIN_REQUIRED" -> "未检测到已登录状态，请确认已在页面登录成功后再点「完成并同步」"
+      code == 0 || errCode == "TIMEOUT" -> "验证账号超时，请检查网络或代理后重试"
       errCode == "NETWORK" || code == 502 || code == 504 -> "验证账号时连接原站失败，请在设置中检查网络/代理配置"
-      errCode == "TIMEOUT" -> "验证账号超时，请检查网络或代理后重试"
       errCode.isNotEmpty() -> "同步验证失败（$errCode），请重试"
       else -> "同步验证失败（HTTP $code），请重试"
     }
@@ -592,7 +662,7 @@ class SiteAuthActivity : AppCompatActivity() {
           val conn = (URL(completeUrl).openConnection(java.net.Proxy.NO_PROXY) as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 10000
-            readTimeout = 20000
+            readTimeout = 35000
             doOutput = true
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
           }
@@ -654,11 +724,13 @@ class SiteAuthActivity : AppCompatActivity() {
 
   override fun onResume() {
     super.onResume()
+    AndroidBrowserHost.attach(this)
     if (::webView.isInitialized) webView.onResume()
     for (popup in popupStack) popup.onResume()
   }
 
   override fun onPause() {
+    AndroidBrowserHost.detach(this)
     for (popup in popupStack) popup.onPause()
     if (::webView.isInitialized) webView.onPause()
     super.onPause()

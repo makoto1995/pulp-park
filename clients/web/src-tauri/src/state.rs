@@ -360,6 +360,7 @@ pub struct LoginWindowSession {
     pub android_url: Option<String>,
     pub android_ua: Option<String>,
     pub android_ready: bool,
+    pub android_seed_consumed: bool,
 }
 
 #[derive(Clone)]

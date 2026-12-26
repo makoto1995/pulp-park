@@ -52,7 +52,18 @@ function trimMatchedUrl(raw: string): { url: string; trailing: string } {
   return { url: raw.slice(0, end), trailing: raw.slice(end) };
 }
 
-function renderLinkedText(text: string): ReactNode {
+function originRefererOf(rawUrl: unknown): string {
+  const raw = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+  if (!raw) return '';
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'https:' ? `${parsed.origin}/` : '';
+  } catch {
+    return '';
+  }
+}
+
+function renderLinkedText(text: string, referer?: string): ReactNode {
   POST_URL_RE.lastIndex = 0;
   const parts: ReactNode[] = [];
   let cursor = 0;
@@ -81,7 +92,7 @@ function renderLinkedText(text: string): ReactNode {
           onClick={(event) => {
             event.preventDefault();
             event.stopPropagation();
-            void openExternalUrl(href);
+            void openExternalUrl(href, referer);
           }}
         >
           {url}
@@ -540,7 +551,7 @@ function PostCard({
       {postText ? (
         <div className="editorial-post-text-wrap">
           <p className={`editorial-post-text${isLongText && !expandedText ? ' is-clamped' : ''}`}>
-            {renderLinkedText(postText)}
+            {renderLinkedText(postText, originRefererOf(post.url))}
           </p>
           {isLongText ? (
             <button
