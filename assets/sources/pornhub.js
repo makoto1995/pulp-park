@@ -9,7 +9,7 @@ Park.register({
     "ru": {"成人视频播放数据解析失败": "Не удалось разобрать данные воспроизведения видео для взрослых", "综合成人视频，支持推荐、搜索和多清晰度播放": "Видео для взрослых с рекомендациями, поиском и выбором качества"},
     "ar": {"成人视频播放数据解析失败": "تعذر تحليل بيانات تشغيل الفيديو للبالغين", "综合成人视频，支持推荐、搜索和多清晰度播放": "فيديوهات للبالغين مع توصيات وبحث وخيارات جودة متعددة"},
   },
-  key: 'pornhub', name: 'Pornhub', version: '0.0.16', minAppVersion: '0.13.6', type: 'video', category: 'adult',
+  key: 'pornhub', name: 'Pornhub', version: '0.0.18', minAppVersion: '0.13.6', type: 'video', category: 'adult',
   color: '#FF9900', description: '综合成人视频，支持推荐、搜索和多清晰度播放',
   homepage: 'https://www.pornhub.com', domains: ['pornhub.com'], language: 'en',
   network: {mode: 'auto', origin: 'https://www.pornhub.com', vpnHint: true},
@@ -177,6 +177,12 @@ Park.register({
     if (!internal) throw Park.error('PARSE', '评论数据无效');
     const response = this.http.ensureOk(await this.http.get(this.BASE + '/comment/show', {params: {id: internal, popular: sort === 'popular' ? 1 : 0, what: 'video', page: 1}, headers: {Referer: url}}));
     const doc = Park.html.parse(response.body), area = doc.querySelector('#commentsWrapper');
+    // 移动页的零计数在详情标签上，接口只返回空容器和表单。
+    const tab = detail.doc.querySelector('a.loadComments[href="#comments"]');
+    if (area && /\(\s*0\s*\)$/.test(Park.html.text(tab)) &&
+        !area.querySelector('.commentBlock, .commentMessage')) {
+      return {items: [], page, hasNext: false, sorts};
+    }
     if (!area) throw Park.error('PARSE', '评论数据无效');
     const items = [], seen = new Set();
     for (const row of area.querySelectorAll('.commentBlock[data-id]')) {

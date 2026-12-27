@@ -1066,9 +1066,18 @@ export const api = {
     ),
   downloads: (params: { cursor?: string; limit?: number } = {}) =>
     request<ApiEnvelope<DownloadTask>>('/api/v1/downloads' + query(params)),
+  downloadLines: (
+    input: Pick<DownloadIdentity, 'source' | 'workId' | 'chapterId'>,
+    signal?: AbortSignal,
+  ) =>
+    request<{ items: { key: string; label: string; format?: string; quality?: number }[] }>(
+      '/api/v1/downloads/lines' + query(input),
+      { signal },
+    ),
   createDownload: (input: DownloadIdentity & {
     chapterTitle?: string;
     mediaKind?: string;
+    lineKey?: string;
     node?: Record<string, unknown> | string;
     downloadScope?: Record<string, unknown>;
   }) =>
@@ -1322,9 +1331,9 @@ export const api = {
       method: 'DELETE',
       body: JSON.stringify({ requestKey: requestKey() }),
     }),
-  checkAppUpdate: (lang?: string) =>
+  checkAppUpdate: (lang?: string, force = false) =>
     request<AppUpdateInfo>(
-      '/api/v1/app/update-check' + (lang ? '?lang=' + encodeURIComponent(lang) : ''),
+      '/api/v1/app/update-check' + query({ lang: lang || undefined, force: force ? '1' : undefined }),
     ),
   gameSavesExport: (gameId: string) =>
     request<{source:string;game:string;origin:string;localStorage:Record<string,string>}>('/api/v1/game-sessions/' + enc(gameId) + '/saves'),

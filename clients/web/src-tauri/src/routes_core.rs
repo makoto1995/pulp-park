@@ -857,11 +857,98 @@ fn select_platform_asset(assets: &[Value], os: &str, arch: &str) -> Option<Value
     }))
 }
 
+const UPDATE_CHECK_SUCCESS_TTL: Duration = Duration::from_secs(6 * 60 * 60);
+const UPDATE_CHECK_ERROR_BACKOFF: Duration = Duration::from_secs(30 * 60);
+
+struct UpdateCheckCache {
+    release: Option<(std::time::Instant, Value)>,
+    last_error: Option<(std::time::Instant, StatusCode, &'static str)>,
+}
+
+fn update_check_cache() -> &'static std::sync::Mutex<UpdateCheckCache> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<UpdateCheckCache>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| {
+        std::sync::Mutex::new(UpdateCheckCache {
+            release: None,
+            last_error: None,
+        })
+    })
+}
+
+fn build_update_response(
+    state: &AppState,
+    release: &Value,
+    current_version: &str,
+    prefer_zh: bool,
+) -> Result<Value, ApiError> {
+    let tag_name = release["tag_name"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| ApiError::new(StatusCode::BAD_GATEWAY, "PARSE"))?;
+    let html_url = release["html_url"]
+        .as_str()
+        .map(str::trim)
+        .unwrap_or("");
+    let expected_url = format!("{OFFICIAL_RELEASE_TAG_PREFIX}{tag_name}");
+    if html_url != expected_url {
+        return Err(ApiError::new(StatusCode::BAD_GATEWAY, "PARSE"));
+    }
+
+    let latest_version = tag_name.trim_start_matches(['v', 'V']).to_string();
+    let cmp = compare_semver(current_version, &latest_version)
+        .ok_or_else(|| ApiError::new(StatusCode::BAD_GATEWAY, "PARSE"))?;
+    let (status_str, has_update, is_rollback) = match cmp {
+        CmpOrdering::Less => ("update_available", true, false),
+        CmpOrdering::Equal => ("up_to_date", false, false),
+        CmpOrdering::Greater => ("rollback", true, true),
+    };
+
+    let os = std::env::consts::OS;
+    let arch = std::env::consts::ARCH;
+    let assets = release["assets"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let asset = select_platform_asset(assets, os, arch);
+    let body_text = release["body"].as_str().unwrap_or("");
+    let notes = extract_release_notes(body_text, prefer_zh);
+    let title = release["name"]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("PulpPark {tag_name}"));
+
+    Ok(json!({
+        "repo": OFFICIAL_REPO_SLUG,
+        "currentVersion": current_version,
+        "latestVersion": latest_version,
+        "tagName": tag_name,
+        "title": title,
+        "status": status_str,
+        "hasUpdate": has_update,
+        "isRollback": is_rollback,
+        "publishedAt": release["published_at"].as_str(),
+        "releaseUrl": html_url,
+        "asset": asset,
+        "notes": notes,
+        "platform": os,
+        "arch": arch,
+        "checkedAt": iso_now(),
+        "requestId": state.req_id(),
+    }))
+}
+
 async fn check_app_update(
     State(state): State<Arc<AppState>>,
     Query(q): Query<std::collections::HashMap<String, String>>,
 ) -> Result<Json<Value>, ApiError> {
     let current_version = env!("CARGO_PKG_VERSION").to_string();
+    let force = q
+        .get("force")
+        .or_else(|| q.get("manual"))
+        .is_some_and(|v| matches!(v.as_str(), "1" | "true" | "yes"));
     let lang = q
         .get("lang")
         .cloned()
@@ -875,6 +962,29 @@ async fn check_app_update(
         })
         .unwrap_or_else(|| "zh-Hans".to_string());
     let prefer_zh = lang.to_ascii_lowercase().starts_with("zh");
+
+    if !force {
+        let cached = update_check_cache().lock().ok().map(|guard| {
+            let now = std::time::Instant::now();
+            if let Some((at, ref rel)) = guard.release {
+                if now.saturating_duration_since(at) < UPDATE_CHECK_SUCCESS_TTL {
+                    return Some(Ok(rel.clone()));
+                }
+            }
+            if let Some((at, status, code)) = guard.last_error {
+                if now.saturating_duration_since(at) < UPDATE_CHECK_ERROR_BACKOFF {
+                    return Some(Err((status, code)));
+                }
+            }
+            None
+        }).flatten();
+        if let Some(hit) = cached {
+            return match hit {
+                Ok(rel) => Ok(Json(build_update_response(&state, &rel, &current_version, prefer_zh)?)),
+                Err((status, code)) => Err(ApiError::new(status, code)),
+            };
+        }
+    }
 
     let session = state
         .sessions
@@ -906,6 +1016,9 @@ async fn check_app_update(
         .execute(&session, &[], req, 512 * 1024, Duration::from_secs(12), &cancel)
         .await
         .map_err(|_| {
+            if let Ok(mut cache) = update_check_cache().lock() {
+                cache.last_error = Some((std::time::Instant::now(), StatusCode::BAD_GATEWAY, "NETWORK"));
+            }
             state.log("warn", "app.update_check", None, Some("NETWORK"), None);
             ApiError::new(StatusCode::BAD_GATEWAY, "NETWORK")
         })?;
@@ -919,6 +1032,14 @@ async fn check_app_update(
         } else {
             "UNAVAILABLE"
         };
+        let http_status = if status_code == 403 || status_code == 429 {
+            StatusCode::TOO_MANY_REQUESTS
+        } else {
+            StatusCode::BAD_GATEWAY
+        };
+        if let Ok(mut cache) = update_check_cache().lock() {
+            cache.last_error = Some((std::time::Instant::now(), http_status, code));
+        }
         state.log(
             "warn",
             "app.update_check",
@@ -926,76 +1047,19 @@ async fn check_app_update(
             Some(code),
             Some(status_code),
         );
-        return Err(ApiError::new(
-            if status_code == 403 || status_code == 429 {
-                StatusCode::TOO_MANY_REQUESTS
-            } else {
-                StatusCode::BAD_GATEWAY
-            },
-            code,
-        ));
+        return Err(ApiError::new(http_status, code));
     }
 
     let release: Value = serde_json::from_slice(&resp.body)
         .map_err(|_| ApiError::new(StatusCode::BAD_GATEWAY, "PARSE"))?;
-    let tag_name = release["tag_name"]
-        .as_str()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| ApiError::new(StatusCode::BAD_GATEWAY, "PARSE"))?;
-    let html_url = release["html_url"]
-        .as_str()
-        .map(str::trim)
-        .unwrap_or("");
-    let expected_url = format!("{OFFICIAL_RELEASE_TAG_PREFIX}{tag_name}");
-    if html_url != expected_url {
-        return Err(ApiError::new(StatusCode::BAD_GATEWAY, "PARSE"));
+    let payload = build_update_response(&state, &release, &current_version, prefer_zh)?;
+    if let Ok(mut cache) = update_check_cache().lock() {
+        cache.release = Some((std::time::Instant::now(), release));
+        cache.last_error = None;
     }
 
-    let latest_version = tag_name.trim_start_matches(['v', 'V']).to_string();
-    let cmp = compare_semver(&current_version, &latest_version)
-        .ok_or_else(|| ApiError::new(StatusCode::BAD_GATEWAY, "PARSE"))?;
-    let (status_str, has_update, is_rollback) = match cmp {
-        CmpOrdering::Less => ("update_available", true, false),
-        CmpOrdering::Equal => ("up_to_date", false, false),
-        CmpOrdering::Greater => ("rollback", true, true),
-    };
-
-    let os = std::env::consts::OS;
-    let arch = std::env::consts::ARCH;
-    let assets = release["assets"]
-        .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or(&[]);
-    let asset = select_platform_asset(assets, os, arch);
-    let body_text = release["body"].as_str().unwrap_or("");
-    let notes = extract_release_notes(body_text, prefer_zh);
-    let title = release["name"]
-        .as_str()
-        .filter(|s| !s.trim().is_empty())
-        .map(str::to_string)
-        .unwrap_or_else(|| format!("PulpPark {tag_name}"));
-
     state.log("info", "app.update_check", None, None, Some(200));
-
-    Ok(Json(json!({
-        "repo": OFFICIAL_REPO_SLUG,
-        "currentVersion": current_version,
-        "latestVersion": latest_version,
-        "tagName": tag_name,
-        "title": title,
-        "status": status_str,
-        "hasUpdate": has_update,
-        "isRollback": is_rollback,
-        "publishedAt": release["published_at"].as_str(),
-        "releaseUrl": html_url,
-        "asset": asset,
-        "notes": notes,
-        "platform": os,
-        "arch": arch,
-        "checkedAt": iso_now(),
-        "requestId": state.req_id(),
-    })))
+    Ok(Json(payload))
 }
 
 fn is_allowed_external_url(raw: &str) -> bool {

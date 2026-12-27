@@ -4,7 +4,7 @@
 
 - 工程结构、数据迁移、备份契约、检查命令及发布格式见[开发说明](docs/DEVELOPMENT.md)；桌面与移动三端（Windows / Linux / Android）及自托管 Web 统一在 `clients/web/`（含 `src-tauri`），详见[Web 与 Tauri 工程说明](docs/web/DEVELOPMENT.md)。
 - 修改界面时，先读[公共设计准则](docs/DESIGN.md)及[Web 界面准则](docs/design/WEB.md)。
-- 插件字段、方法和权限见[插件协议](docs/SOURCE_API.md)。新增或大改插件使用[新增站点技能](.agents/skills/add-source/SKILL.md)，实测使用[验证技能](.agents/skills/verify-source/SKILL.md)，本地真机验收使用[Android 本地验收技能](.agents/skills/android-local-test/SKILL.md)，发布前使用[发布检查技能](.agents/skills/release-check/SKILL.md)。
+- 插件字段、方法和权限见[插件协议](docs/SOURCE_API.md)。新增或大改插件使用[新增站点技能](.agents/skills/add-source/SKILL.md)，实测使用[验证技能](.agents/skills/verify-source/SKILL.md)，本地真机验收使用[Android 本地验收技能](.agents/skills/android-local-test/SKILL.md)，吸纳上游更新使用[吸纳上游技能](.agents/skills/sync-upstream/SKILL.md)，发布前使用[发布检查技能](.agents/skills/release-check/SKILL.md)。
 
 ## 修改边界
 

@@ -205,6 +205,42 @@ impl Download {
     }
 }
 
+// Skip malformed records and retain failed intents for the download page.
+pub(crate) fn resume_deletions(db: &mut rusqlite::Connection) -> rusqlite::Result<()> {
+    let pending = {
+        let mut query = db.prepare(
+            "SELECT uid,source,json,created_at FROM download_tasks WHERE instr(json,'deletingChapters')>0",
+        )?;
+        let mut rows = query.query([])?;
+        let mut pending = Vec::new();
+        while let Some(row) = rows.next()? {
+            let (Ok(uid), Ok(source), Ok(raw), Ok(stamp)) = (
+                row.get::<_, String>(0),
+                row.get::<_, String>(1),
+                row.get::<_, String>(2),
+                row.get::<_, i64>(3),
+            ) else {
+                continue;
+            };
+            let Some(work) = uid.strip_prefix(&source).and_then(|s| s.strip_prefix(':')) else {
+                continue;
+            };
+            if !source.is_empty()
+                && !work.is_empty()
+                && Download::from_record(&raw, &source, work)
+                    .is_some_and(|t| t.deleting_chapters.is_some())
+            {
+                pending.push((source, work.to_owned(), stamp));
+            }
+        }
+        pending
+    };
+    for (source, work, stamp) in pending {
+        let _ = park_storage::downloads::retry_deletion(db, &source, &work, stamp);
+    }
+    Ok(())
+}
+
 #[derive(Deserialize)]
 struct Manifest {
     pages: Vec<Page>,
@@ -856,6 +892,21 @@ impl ProgressStore {
             }
         }
         Ok(out)
+    }
+
+    /// Resume only the persisted scope, even if another window has already retried.
+    pub fn retry_download_deletion(
+        &self,
+        source: String,
+        work: String,
+        created_at: i64,
+    ) -> Result<bool, StorageError> {
+        Ok(park_storage::downloads::retry_deletion(
+            &mut *self.lock()?,
+            &source,
+            &work,
+            created_at,
+        )?)
     }
 
     pub fn remove_invalid_download(

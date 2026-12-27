@@ -1,6 +1,6 @@
 # 开发说明
 
-[环境与构建](#环境与构建) · [项目结构](#项目结构) · [运行与资源生命周期](#运行与资源生命周期) · [检查与验证](#检查与验证) · [发布](#发布) · [术语](#术语) · [数据语义](#数据语义)
+[环境与构建](#环境与构建) · [项目结构](#项目结构) · [运行与资源生命周期](#运行与资源生命周期) · [检查与验证](#检查与验证) · [吸纳上游更新](#吸纳上游更新) · [发布](#发布) · [术语](#术语) · [数据语义](#数据语义)
 
 本文件维护工程结构、构建、运行机制和数据契约，不定义视觉与页面设计。代理执行约束见 [AGENTS.md](../AGENTS.md)，公共设计与界面规范见 [DESIGN.md](DESIGN.md) 与 [Web 设计准则](design/WEB.md)，站点插件协议见 [SOURCE_API.md](SOURCE_API.md)。
 
@@ -127,6 +127,14 @@ pnpm --dir clients/web install --frozen-lockfile
 - 默认只运行与改动相关的测试。修复要有能复现原问题的针对性验证；记录本次运行的输入、结果及未验证范围。
 - 界面改动按[公共设计验收要求](DESIGN.md#设计验收边界)和[Web 设计准则](design/WEB.md)，同时检查宽屏桌面与窄屏移动布局、深浅主题和关键状态；缺少任一视口核对时不得声明视觉验收完成。
 - 离线校验不能代替真实请求。修改插件后用共享运行时（见 SOURCE_API.md 的“在 Node 中试跑”）真实请求首页、分页、搜索、详情、封面解码，以及漫画章节或视频分集/媒体。
+
+## 吸纳上游更新
+
+本地日常迭代与发版前可定期从上游仓库（`upstream`：`https://github.com/twobirdsfly/Hentai-Park.git`）排查并吸纳高价值修复，具体代理执行顺序见[吸纳上游技能](../.agents/skills/sync-upstream/SKILL.md)：
+
+- **分层同步边界**：`native/` 共享 Rust 核心（下载恢复、磁盘图片缓存、书库迁移、备份兼容与网络隔离）和 `assets/sources/` 站点解析修复优先吸收；`clients/web/apps/web/` 的前端优化同步在 `clients/web/src-tauri/` 补齐对应原生路由；上游独立原生壳（`clients/android/`、`clients/apple/`、`clients/linux/`、`clients/windows/`）只借鉴思路并在 Tauri 统一客户端中等价落地。
+- **保护本地定制**：合并站点插件前必须先核对 `git log --oneline upstream/main..HEAD -- assets/sources/<file>`，凡含本地提交的脚本采用三方补丁或手工合入，严禁整文件覆盖 `fanbox.js`、`pixiv.js`、`contentnetwork.js`、55 站登录/订阅增强、移动端下载页长按悬浮批量栏以及 `makoto1995/pulp-park` 发布地址。
+- **版本与验证收口**：被改动的插件版本号与 `assets/sources/index.json` 必须严格高于当前本地版本，新增前端文案同步补齐八语言 `locales/*.json`，完成后按顺序运行 `pnpm --dir clients/web run typecheck`、`pnpm --dir clients/web run build:frontend`、`.\tools\check.ps1`、受影响 `native/*` 与 `clients/web/src-tauri` 单元测试及 `git diff --check`。
 
 ## 发布
 

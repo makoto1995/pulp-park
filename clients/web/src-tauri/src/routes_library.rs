@@ -47,6 +47,7 @@ pub fn router() -> Router<Arc<AppState>> {
             patch(patch_history),
         )
         .route("/api/v1/downloads", get(list_downloads).post(create_download))
+        .route("/api/v1/downloads/lines", get(get_download_lines_query))
         .route("/api/v1/downloads/{id}", delete(delete_download))
         .route("/api/v1/downloads/{id}/pause", post(pause_download))
         .route("/api/v1/downloads/{id}/resume", post(resume_download))
@@ -1104,6 +1105,10 @@ async fn create_download(
         .filter(|s| !s.trim().is_empty())
         .unwrap_or(&chapter_id)
         .to_string();
+    let line_key = body["lineKey"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
     let variant = body["variant"]
         .as_str()
         .filter(|s| !s.is_empty())
@@ -1292,8 +1297,9 @@ async fn create_download(
                         "UNSUPPORTED",
                     ));
                 }
-                let chosen_idx = variant
+                let chosen_idx = line_key
                     .as_deref()
+                    .or(variant.as_deref())
                     .and_then(|v| v.parse::<usize>().ok())
                     .filter(|&i| i < opts.len())
                     .or_else(|| opts.iter().position(|o| o.preferred))
@@ -1438,25 +1444,21 @@ async fn create_download(
     Ok(Json(task))
 }
 
-async fn get_download_lines(
-    State(state): State<Arc<AppState>>,
-    Path(id): Path<String>,
-) -> Result<Json<Value>, ApiError> {
-    let (source, work_id, chapter_opt) = split_download_task_id(&id)?;
-    let st = state.clone();
-    let payload = tokio::task::spawn_blocking(move || -> Result<Value, ApiError> {
-        let chapter_id = match chapter_opt {
-            Some(c) => c,
-            None => st
-                .store
-                .download_row_info(source.clone(), work_id.clone())
-                .ok()
-                .and_then(|i| i.chapters.into_iter().next().map(|c| c.id))
-                .unwrap_or_else(|| "_".to_string()),
-        };
+async fn fetch_video_download_lines(
+    st: Arc<AppState>,
+    source: String,
+    work_id: String,
+    chapter_id: String,
+) -> Result<Value, ApiError> {
+    tokio::task::spawn_blocking(move || -> Result<Value, ApiError> {
         let lines = st
             .service
-            .video_lines(source.clone(), work_id.clone(), chapter_id.clone(), Request::new())
+            .video_lines(
+                source.clone(),
+                work_id.clone(),
+                chapter_id.clone(),
+                Request::new(),
+            )
             .map_err(ApiError::from)?;
         if lines.web_playback().is_some() {
             return Err(ApiError::source_error(
@@ -1489,7 +1491,55 @@ async fn get_download_lines(
         }))
     })
     .await
-    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))?
+}
+
+async fn get_download_lines_query(
+    State(state): State<Arc<AppState>>,
+    Query(q): Query<HashMap<String, String>>,
+) -> Result<Json<Value>, ApiError> {
+    let source = q
+        .get("source")
+        .filter(|s| !s.is_empty())
+        .cloned()
+        .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"))?;
+    let work_id = q
+        .get("workId")
+        .filter(|s| !s.is_empty())
+        .cloned()
+        .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"))?;
+    let chapter_id = q
+        .get("chapterId")
+        .filter(|s| !s.is_empty())
+        .cloned()
+        .unwrap_or_else(|| "_".to_string());
+    let payload = fetch_video_download_lines(state, source, work_id, chapter_id).await?;
+    Ok(Json(payload))
+}
+
+async fn get_download_lines(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let (source, work_id, chapter_opt) = split_download_task_id(&id)?;
+    let chapter_id = match chapter_opt {
+        Some(c) => c,
+        None => {
+            let st = state.clone();
+            let s = source.clone();
+            let w = work_id.clone();
+            tokio::task::spawn_blocking(move || {
+                st.store
+                    .download_row_info(s, w)
+                    .ok()
+                    .and_then(|i| i.chapters.into_iter().next().map(|c| c.id))
+                    .unwrap_or_else(|| "_".to_string())
+            })
+            .await
+            .unwrap_or_else(|_| "_".to_string())
+        }
+    };
+    let payload = fetch_video_download_lines(state, source, work_id, chapter_id).await?;
     Ok(Json(payload))
 }
 

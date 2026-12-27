@@ -2499,5 +2499,8 @@
   "没有找到": "No encontrado",
   "每行预览数": "Vistas previas por fila",
   "每行 {count} 个": "{count} por fila",
-  "自动翻译搜索关键词": "Traducir automáticamente palabras clave de búsqueda"
+  "自动翻译搜索关键词": "Traducir automáticamente palabras clave de búsqueda",
+  "下载线路": "Fuente de descarga",
+  "可按集选择线路。未指定时自动选择，已有任务保持原线路。": "Elige una fuente por episodio o deja la selección automática. Las descargas existentes conservan su fuente.",
+  "自动选择可下载的线路": "Elegir automáticamente una fuente descargable"
 }

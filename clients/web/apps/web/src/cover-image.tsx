@@ -10,15 +10,20 @@ let cacheVersion = 0;
 const refreshKey = 'hp:cover-refresh';
 let coverRevision = '';
 try { coverRevision = localStorage.getItem(refreshKey) ?? ''; } catch { /* 无持久存储时仅刷新当前页面。 */ }
-const versionListeners = new Set<() => void>();
+const sourceVersions = new Map<string, number>();
+const versionListeners = new Set<(source?: string) => void>();
 
 export function configureCoverCache(_mb: number) {
   /* Server-side partitioned LRU + native HTTP ETag/Cache-Control now manages cover storage without JS Blob duplication. */
 }
 
-export function clearCoverImages(_source?: string) {
-  cacheVersion++;
-  versionListeners.forEach((fn) => fn());
+export function clearCoverImages(source?: string) {
+  if (source) sourceVersions.set(source, (sourceVersions.get(source) ?? 0) + 1);
+  else {
+    cacheVersion++;
+    sourceVersions.clear();
+  }
+  versionListeners.forEach((fn) => fn(source));
 }
 
 export async function clearBrowserCoverCache() {
@@ -31,7 +36,9 @@ export async function clearBrowserCoverCache() {
 }
 
 if (typeof window !== 'undefined') {
-  window.addEventListener('hp:browse-invalidated', () => clearCoverImages());
+  window.addEventListener('hp:browse-invalidated', (event) =>
+    clearCoverImages((event as CustomEvent).detail?.source),
+  );
   window.addEventListener('storage', event => {
     if (event.key === refreshKey) {
       coverRevision = event.newValue ?? '';
@@ -45,16 +52,7 @@ if (typeof window !== 'undefined') {
  * (zero `POST /api/v1/media/tokens` preflight storm, zero JS ReadableStream/Blob duplication, native HTTP cache).
  * Falls back to `api.mediaToken` only for legacy payloads lacking `directUrl`.
  */
-export const CoverImage = memo(function CoverImage({
-  authorization,
-  alt,
-  className = '',
-  retryLabel = t('重试图片'),
-  scope: _scope = 'transient',
-  eager = false,
-  allowUnblur = false,
-  openOnError = false,
-}: {
+type CoverProps = {
   authorization: MediaTokenRequest;
   alt: string;
   className?: string;
@@ -63,7 +61,23 @@ export const CoverImage = memo(function CoverImage({
   eager?: boolean;
   allowUnblur?: boolean;
   openOnError?: boolean;
-}) {
+};
+
+export const CoverImage = memo(function CoverImage(props: CoverProps) {
+  const { source, resourceKey, authorizationId } = props.authorization;
+  return <CoverContent key={JSON.stringify([source, resourceKey, authorizationId])} {...props} />;
+});
+
+function CoverContent({
+  authorization,
+  alt,
+  className = '',
+  retryLabel = t('重试图片'),
+  scope: _scope = 'transient',
+  eager = false,
+  allowUnblur = false,
+  openOnError = false,
+}: CoverProps) {
   const coverBlur = useSharedSelector((s) => s.coverBlur);
   const direct = directImageUrl(authorization);
   const [attempt, setAttempt] = useState(0);
@@ -71,15 +85,24 @@ export const CoverImage = memo(function CoverImage({
   const [fallbackToken, setFallbackToken] = useState<string>();
   const [error, setError] = useState<string>();
   const [unblurred, setUnblurred] = useState(false);
-  const [buster, setBuster] = useState(cacheVersion);
+  const readVersion = () => `${cacheVersion}:${sourceVersions.get(authorization.source) ?? 0}`;
+  const [buster, setBuster] = useState(readVersion);
 
   useEffect(() => {
-    const listener = () => setBuster(cacheVersion);
+    const listener = (source?: string) => {
+      if (!source || source === authorization.source) {
+        setBuster(readVersion());
+        setUseTokenFallback(false);
+        setFallbackToken(undefined);
+        setError(undefined);
+        setUnblurred(false);
+      }
+    };
     versionListeners.add(listener);
     return () => {
       versionListeners.delete(listener);
     };
-  }, []);
+  }, [authorization.source]);
 
   useEffect(() => {
     setUseTokenFallback(false);
@@ -105,14 +128,14 @@ export const CoverImage = memo(function CoverImage({
         }
       });
     return () => abort.abort();
-  }, [preferDirect, authorization.authorizationId, authorization.resourceKey, attempt]);
+  }, [preferDirect, authorization.authorizationId, authorization.resourceKey, attempt, buster]);
 
   const base = preferDirect ? direct : fallbackToken ? mediaUrl(fallbackToken) : undefined;
   let resolvedSrc = base;
-  if (base && (coverRevision || attempt || buster)) {
+  if (base && (coverRevision || attempt || buster !== '0:0')) {
     const url = new URL(base, window.location.href);
     if (coverRevision) url.searchParams.set('coverRefresh', coverRevision);
-    if (buster) url.searchParams.set('v', String(buster));
+    if (buster !== '0:0') url.searchParams.set('v', String(buster));
     if (attempt) url.searchParams.set('retry', String(attempt));
     resolvedSrc = url.href;
   }
@@ -178,4 +201,4 @@ export const CoverImage = memo(function CoverImage({
       )}
     </div>
   );
-});
+}

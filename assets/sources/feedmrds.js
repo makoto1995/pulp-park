@@ -205,7 +205,7 @@
     return {root, blocks, videos};
   }
   Park.register({
-    key: SITE.key, name: SITE.name, version: '0.0.15', minAppVersion: '0.13.6',
+    key: SITE.key, name: SITE.name, version: '0.0.17', minAppVersion: '0.13.6',
     type: 'article', category: 'feed', color: '#488A7B', language: 'zh',
     description: '吃瓜图文，支持分类、标签、搜索与视频',
     i18n: {
@@ -232,6 +232,21 @@
       ]},
     ],
     async document(path) {
+      // 搜索和标签页需要浏览器加载。仅在当前线路为声明的站点时使用同源文档。
+      if (/^\/(?:search\/|tag\/|tags[./])/.test(path) && resolver.current(this) === SITE.home) {
+        const url = new URL(path, SITE.home);
+        try {
+          const response = this.http.ensureOk(await this.http.get(url.href, {
+            mode: 'browser', origin: SITE.home, document: true, timeout: 30000,
+          }));
+          if (Park.url.response(this, response, url.href).origin !== SITE.home) throw Park.error('BLOCKED', '访问受限');
+          const doc = Park.html.parse(response.body);
+          doc.__feedOrigin = SITE.home;
+          return doc;
+        } catch (error) {
+          if (error.code !== 'UNSUPPORTED') throw error;
+        }
+      }
       const {response: res, origin} = resolver
         ? await resolver.request(this, path, {method: 'GET', timeout: 20000})
         : {response: await this.http.get(new URL(path, SITE.home).href, {timeout: 20000}), origin: SITE.home};

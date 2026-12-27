@@ -2499,5 +2499,8 @@
   "没有找到": "Not found",
   "每行预览数": "Previews per row",
   "每行 {count} 个": "{count} per row",
-  "自动翻译搜索关键词": "Auto-translate search keywords"
+  "自动翻译搜索关键词": "Auto-translate search keywords",
+  "下载线路": "Download stream",
+  "可按集选择线路。未指定时自动选择，已有任务保持原线路。": "Choose a stream per episode or leave it on automatic. Existing downloads keep their stream.",
+  "自动选择可下载的线路": "Automatically select a downloadable stream"
 }

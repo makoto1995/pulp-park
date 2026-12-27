@@ -198,7 +198,7 @@ export function AppUpdatePanel({ currentVersion }: { currentVersion?: string }) 
     setBusy(true);
     setError('');
     try {
-      const res = await api.checkAppUpdate(language);
+      const res = await api.checkAppUpdate(language, true);
       setInfo(res);
       if (res.hasUpdate) {
         setSheetOpen(true);

@@ -1,7 +1,7 @@
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 mod queue;
@@ -168,11 +168,26 @@ pub fn owned_directory(db: &Connection, source: &str, work: &str, dir: &Path) ->
 }
 
 fn task(db: &Connection, uid: &str, source: &str, work: &str) -> Result<(PathBuf, Value)> {
-    let (dir, raw) = db
+    task_version(db, uid, source, work).map(|(dir, task, _)| (dir, task))
+}
+
+fn task_version(
+    db: &Connection,
+    uid: &str,
+    source: &str,
+    work: &str,
+) -> Result<(PathBuf, Value, i64)> {
+    let (dir, raw, created_at) = db
         .query_row(
-            "SELECT dir,json FROM download_tasks WHERE uid=? AND source=?",
+            "SELECT dir,json,created_at FROM download_tasks WHERE uid=? AND source=?",
             params![uid, source],
-            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i64>(2)?,
+                ))
+            },
         )
         .optional()?
         .ok_or(Error::Unavailable)?;
@@ -182,7 +197,7 @@ fn task(db: &Connection, uid: &str, source: &str, work: &str) -> Result<(PathBuf
     {
         return Err(Error::Invalid);
     }
-    Ok((dir.into(), value))
+    Ok((dir.into(), value, created_at))
 }
 
 /// 只替换仍有该未完分集的现有任务。确认期间删除、完成或进入删除流程时保留原状。
@@ -373,18 +388,44 @@ fn delete_selected(
     )?;
     tx.commit()?;
 
+    finish_deletion(db, source, work, None).map(|whole| (whole, count))
+}
+
+/// Only replay an existing intent. A stale retry must never create or widen a deletion.
+pub fn retry_deletion(db: &mut Connection, source: &str, work: &str, created: i64) -> Result<bool> {
+    finish_deletion(db, source, work, Some(created))
+}
+
+fn finish_deletion(
+    db: &mut Connection,
+    source: &str,
+    work: &str,
+    expected: Option<i64>,
+) -> Result<bool> {
+    let uid = format!("{source}:{work}");
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    // 重新读取最新待删集合，避免并发请求或另一个进程覆盖后来的章节。
-    let (dir, mut data) = match task(&tx, &uid, source, work) {
+    // Re-read under the same write lock used for file removal and final commit.
+    let (dir, mut data, created) = match task_version(&tx, &uid, source, work) {
         Ok(row) => row,
-        Err(Error::Unavailable) => return Ok((true, count)),
+        Err(Error::Unavailable) => return Ok(true),
         Err(e) => return Err(e),
     };
-    let Some(pending) = data.get("deletingChapters") else {
-        return Ok((false, count));
+    if expected.is_some_and(|stamp| stamp != created) {
+        return Err(Error::Unavailable);
+    }
+    let Some(pending) = data.get("deletingChapters").filter(|v| !v.is_null()) else {
+        return Ok(false);
     };
     let scope: BTreeSet<String> =
         serde_json::from_value(pending.clone()).map_err(|_| Error::Invalid)?;
+    let chapters = data["chapters"].as_array().ok_or(Error::Invalid)?;
+    let ids = chapters
+        .iter()
+        .map(|c| c["id"].as_str().ok_or(Error::Invalid))
+        .collect::<Result<HashSet<_>>>()?;
+    if ids.len() != chapters.len() || scope.iter().any(|id| !ids.contains(id.as_str())) {
+        return Err(Error::Invalid);
+    }
     let root = owned_directory(&tx, source, work, &dir)?;
     if scope.is_empty() {
         remove_owned(&root, true)?;
@@ -438,5 +479,5 @@ fn delete_selected(
         )?;
     }
     tx.commit()?;
-    Ok((scope.is_empty(), count))
+    Ok(scope.is_empty())
 }
