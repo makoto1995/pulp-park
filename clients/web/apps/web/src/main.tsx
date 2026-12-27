@@ -592,8 +592,14 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
     let generation = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let running = false;
-    let pending = false;
-    let pendingFull = false;
+    let pendingMode: 'none' | 'progress' | 'downloads' | 'full' = 'none';
+    const mergeMode = (
+      current: 'none' | 'progress' | 'downloads' | 'full',
+      next: 'progress' | 'downloads' | 'full',
+    ): 'progress' | 'downloads' | 'full' => {
+      if (current === 'none' || current === next) return next;
+      return 'full';
+    };
     const openedAt = Date.now();
     const buildProgressMap = (history: Awaited<ReturnType<typeof api.history>>['items']) => {
       const map: Record<string, { position: number; duration?: number; page?: number; pageCount?: number; updatedAt: number }> = {};
@@ -616,19 +622,35 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
       }
       return map;
     };
-    const refresh = async (progressOnly = false) => {
+    const refresh = async (mode: 'full' | 'progress' | 'downloads' = 'full') => {
       if (running) {
-        pending = true;
-        if (!progressOnly) pendingFull = true;
+        pendingMode = mergeMode(pendingMode, mode);
         return;
       }
       running = true;
       const id = ++generation;
       try {
-        if (progressOnly) {
+        if (mode === 'progress') {
           const history = await allPages(api.history);
           if (!live || id !== generation) return;
           sharedStateStore.setState({ progress: buildProgressMap(history) }, false);
+          setSyncError('');
+          return;
+        }
+        if (mode === 'downloads') {
+          const downloads = await allPages(api.downloads);
+          if (!live || id !== generation) return;
+          sharedStateStore.setState(
+            {
+              downloads: Object.fromEntries(
+                downloads.map((item) => {
+                  const key = downloadKey(item);
+                  return [key, { key, status: item.status, updatedAt: Date.parse(item.updatedAt ?? '') || 0 }];
+                }),
+              ),
+            },
+            false,
+          );
           setSyncError('');
           return;
         }
@@ -667,11 +689,14 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
         if (live) window.dispatchEvent(new CustomEvent('hp:sync-error', { detail: errorMessage(error) }));
       } finally {
         running = false;
-        if (pending && live) {
-          const nextFull = pendingFull;
-          pending = false;
-          pendingFull = false;
-          schedule(nextFull ? undefined : { eventType: 'chapter.progressed' });
+        if (pendingMode !== 'none' && live) {
+          const next = pendingMode;
+          pendingMode = 'none';
+          schedule(
+            next === 'full'
+              ? undefined
+              : { eventType: next === 'progress' ? 'chapter.progressed' : 'download.statusChanged' },
+          );
         }
       }
     };
@@ -691,13 +716,19 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
       generation++;
       if (timer) clearTimeout(timer);
       const onlyProgress = changedTypes.size === 1 && changedTypes.has('chapter.progressed');
+      const onlyDownloads = changedTypes.size === 1 && changedTypes.has('download.statusChanged');
       timer = setTimeout(() => {
         const eventTypes = [...changedTypes];
-        const progressOnly = eventTypes.length === 1 && eventTypes[0] === 'chapter.progressed';
+        const nextMode: 'full' | 'progress' | 'downloads' =
+          eventTypes.length === 1 && eventTypes[0] === 'chapter.progressed'
+            ? 'progress'
+            : eventTypes.length === 1 && eventTypes[0] === 'download.statusChanged'
+              ? 'downloads'
+              : 'full';
         changedTypes.clear();
         window.dispatchEvent(new CustomEvent('hp:server-update', { detail: { eventTypes } }));
-        void refresh(progressOnly);
-      }, onlyProgress ? 1200 : 140);
+        void refresh(nextMode);
+      }, onlyProgress ? 1200 : onlyDownloads ? 220 : 140);
     };
 
     const invalidateBrowse = () => clearBrowseSessions();
@@ -720,6 +751,16 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
         detail.eventTypes[0] === 'chapter.progressed'
       ) {
         schedule({ eventType: 'chapter.progressed' });
+        return;
+      }
+      if (
+        (typeof detail?.path === 'string' &&
+          (detail.path.startsWith('/api/v1/downloads') || detail.path.startsWith('/api/v1/download-labels'))) ||
+        (Array.isArray(detail?.eventTypes) &&
+          detail.eventTypes.length === 1 &&
+          detail.eventTypes[0] === 'download.statusChanged')
+      ) {
+        schedule({ eventType: 'download.statusChanged' });
         return;
       }
       schedule();

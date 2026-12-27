@@ -78,7 +78,7 @@ export function MediaDownloadButton({
   const [busy, setBusy] = useState(false);
   const [justQueued, setJustQueued] = useState<DownloadTask | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
-  const version = useServerVersion();
+  const version = useServerVersion(['download.statusChanged', 'backup.restored', 'sync.required']);
 
   // Only poll existing download tasks for work-level consumption views (skip heavy polling inside multi-post feeds)
   const shouldTrack = mediaKind !== 'post';

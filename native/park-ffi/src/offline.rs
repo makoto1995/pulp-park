@@ -52,6 +52,28 @@ pub struct DownloadRowInfo {
     pub video_quality: Option<u32>,
 }
 
+/// 轻量下载任务列表行：仅查询 `download_tasks` 联接 `works`/`history`，不扫描书库非下载项。
+#[derive(uniffi::Record)]
+pub struct DownloadEntry {
+    pub source: String,
+    pub work_id: String,
+    pub title: String,
+    pub media: String,
+    pub content_domain: Option<String>,
+    pub item_kind: Option<String>,
+    pub cover: Option<String>,
+    pub history_ms: Option<i64>,
+    pub created_at: i64,
+    pub invalid_download: bool,
+    pub status: i32,
+    pub chapters: Vec<OfflineChapter>,
+    pub completed: Vec<String>,
+    pub done: u64,
+    pub total: u64,
+    pub bytes: u64,
+    pub error: Option<String>,
+}
+
 #[derive(uniffi::Record)]
 pub struct DetailDownloadTask {
     pub created_at: i64,
@@ -718,6 +740,122 @@ impl ProgressStore {
                 .as_u64()
                 .and_then(|q| u32::try_from(q).ok()),
         })
+    }
+
+    /// 仅读取 `download_tasks` 表并轻量关联标题/封面/最近阅读时间，避免扫描整个书库与历史表。
+    pub fn download_entries(&self) -> Result<Vec<DownloadEntry>, StorageError> {
+        let db = self.lock()?;
+        let mut query = db.prepare(
+            "SELECT d.source, substr(d.uid, length(d.source)+2), d.json, d.created_at,
+                    w.title, h.time,
+                    COALESCE(
+                        json_extract(CASE WHEN json_valid(w.json) THEN w.json END, '$.cover'),
+                        json_extract(CASE WHEN json_valid(d.json) THEN d.json END, '$.item.cover')
+                    ),
+                    COALESCE(
+                        json_extract(CASE WHEN json_valid(w.json) THEN w.json END, '$.contentDomain'),
+                        json_extract(CASE WHEN json_valid(d.json) THEN d.json END, '$.item.contentDomain')
+                    ),
+                    CASE WHEN json_type(CASE WHEN json_valid(d.json) THEN d.json END, '$.item.mediaKind')='text'
+                         THEN json_extract(d.json, '$.item.mediaKind') END
+             FROM download_tasks d
+             LEFT JOIN works w ON w.source = d.source AND w.id = substr(d.uid, length(d.source)+2)
+             LEFT JOIN history h ON h.source = d.source AND h.work_id = substr(d.uid, length(d.source)+2)
+             WHERE substr(d.uid, 1, length(d.source)+1) = d.source || ':'
+             ORDER BY d.created_at DESC, d.source, d.uid",
+        )?;
+        let mut rows = query.query([])?;
+        let mut active: Option<park_storage::downloads::ActiveDownloads> = None;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next()? {
+            let source: String = row.get(0)?;
+            let work_id: String = row.get(1)?;
+            let raw: String = row.get(2)?;
+            let created_at: i64 = row.get(3)?;
+            let mut title: Option<String> = row.get(4)?;
+            let history_ms: Option<i64> = row.get(5)?;
+            let cover: Option<String> = row
+                .get::<_, Option<String>>(6)?
+                .filter(|s| !s.is_empty());
+            let content_domain: Option<String> = row.get(7)?;
+            let item_kind: Option<String> = row.get::<_, Option<String>>(8)?.filter(|kind| {
+                matches!(
+                    kind.as_str(),
+                    "comic"
+                        | "video"
+                        | "voice"
+                        | "novel"
+                        | "tavern"
+                        | "game"
+                        | "article"
+                        | "mixed"
+                        | "unknown"
+                )
+            });
+
+            if let (Some(task), Ok(record)) = (
+                Download::from_record(&raw, &source, &work_id),
+                serde_json::from_str::<serde_json::Value>(&raw),
+            ) {
+                if title.as_deref().map(str::trim).unwrap_or("").is_empty()
+                    && !task.item.title.trim().is_empty()
+                {
+                    title = Some(task.item.title.clone());
+                }
+                let status = if matches!(task.status, 0 | 1) {
+                    if active.is_none() {
+                        active = Some(park_storage::downloads::ActiveDownloads::read(&self.root)?);
+                    }
+                    i32::from(
+                        active
+                            .as_ref()
+                            .is_some_and(|owners| owners.contains(&source, &work_id)),
+                    )
+                } else {
+                    task.status
+                };
+                out.push(DownloadEntry {
+                    source,
+                    title: title.unwrap_or_else(|| work_id.clone()),
+                    work_id,
+                    media: task.media,
+                    content_domain,
+                    item_kind,
+                    cover,
+                    history_ms,
+                    created_at,
+                    invalid_download: false,
+                    status,
+                    chapters: task.chapters,
+                    completed: task.completed,
+                    done: record["done"].as_u64().unwrap_or(0),
+                    total: record["total"].as_u64().unwrap_or(0),
+                    bytes: record["bytes"].as_u64().unwrap_or(0),
+                    error: record["error"].as_str().map(str::to_owned),
+                });
+            } else {
+                out.push(DownloadEntry {
+                    source,
+                    title: title.unwrap_or_else(|| work_id.clone()),
+                    work_id,
+                    media: String::new(),
+                    content_domain,
+                    item_kind,
+                    cover,
+                    history_ms,
+                    created_at,
+                    invalid_download: true,
+                    status: 4,
+                    chapters: Vec::new(),
+                    completed: Vec::new(),
+                    done: 0,
+                    total: 1,
+                    bytes: 0,
+                    error: None,
+                });
+            }
+        }
+        Ok(out)
     }
 
     pub fn remove_invalid_download(

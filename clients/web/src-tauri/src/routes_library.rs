@@ -1,6 +1,6 @@
 use crate::state::{
-    iso_now, make_download_task_id, ms_to_iso, normalize_work, now_ms, random_hex,
-    spawn_worker_thread, split_download_task_id, ApiError, AppState,
+    iso_now, make_download_task_id, ms_to_iso, now_ms, random_hex, spawn_worker_thread,
+    split_download_task_id, ApiError, AppState,
 };
 use axum::{
     body::{Body, Bytes},
@@ -12,8 +12,8 @@ use axum::{
 };
 use base64::Engine as _;
 use park_ffi::{
-    BackupScope, BrowseMethod, ChapterKey, ComicFormat, DownloadBook, HistoryPosition,
-    MediaPosition, OfflineChapter, PageTurn, Request, SourceFailure,
+    BackupScope, ChapterKey, ComicFormat, DownloadBook, HistoryPosition, MediaPosition,
+    OfflineChapter, PageTurn, Request, SourceFailure,
 };
 use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use serde_json::{json, Value};
@@ -819,31 +819,94 @@ fn source_failure_code(err: &SourceFailure) -> &'static str {
     }
 }
 
+fn cancel_active_download(state: &AppState, source: &str, work_id: &str) {
+    let req = state
+        .active_downloads
+        .lock()
+        .ok()
+        .and_then(|mut map| map.remove(&(source.to_string(), work_id.to_string())));
+    if let Some(req) = req {
+        req.cancel();
+    }
+}
+
+fn kick_queued_downloads(state: Arc<AppState>) {
+    let queued: Vec<(String, String)> = state
+        .store
+        .download_entries()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|e| !e.invalid_download && e.status == 0)
+        .map(|e| (e.source, e.work_id))
+        .take(4)
+        .collect();
+    for (source, work_id) in queued {
+        spawn_download_runner(state.clone(), source, work_id);
+    }
+}
+
 fn spawn_download_runner(state: Arc<AppState>, source: String, work_id: String) {
+    let key = (source.clone(), work_id.clone());
+    let req = Request::new();
+    {
+        let Ok(mut active) = state.active_downloads.lock() else {
+            return;
+        };
+        if active.contains_key(&key) {
+            return;
+        }
+        active.insert(key.clone(), req.clone());
+    }
     let svc = state.service.clone();
     let store = state.store.clone();
     spawn_worker_thread("dl-run", move || {
-        match svc.run_download(
+        let run_result = svc.run_download(
             store,
             source.clone(),
             work_id.clone(),
             2,
             2,
             4,
-            Request::new(),
-        ) {
-            Ok(_) => {}
-            Err(err) => {
-                state.log(
-                    "warn",
-                    "download.error",
-                    Some(&source),
-                    Some(source_failure_code(&err)),
-                    None,
-                );
+            req.clone(),
+        );
+        let removed_self = state
+            .active_downloads
+            .lock()
+            .ok()
+            .is_some_and(|mut active| {
+                if active
+                    .get(&key)
+                    .is_some_and(|current| Arc::ptr_eq(current, &req))
+                {
+                    active.remove(&key);
+                    true
+                } else {
+                    false
+                }
+            });
+        match run_result {
+            Ok(ran) => {
+                if ran || removed_self {
+                    state.emit_download_event(json!({ "source": source, "workId": work_id }));
+                }
+            }
+            Err(ref err) => {
+                if !matches!(err, SourceFailure::Cancelled) {
+                    state.log(
+                        "warn",
+                        "download.error",
+                        Some(&source),
+                        Some(source_failure_code(err)),
+                        None,
+                    );
+                }
+                state.emit_download_event(json!({ "source": source, "workId": work_id }));
             }
         }
-        state.emit_download_event(json!({ "source": source, "workId": work_id }));
+        // 释放并发槽位后自动接力下一个等待中的下载任务。
+        if !matches!(run_result, Ok(false)) {
+            kick_queued_downloads(state);
+        }
     });
 }
 
@@ -893,94 +956,68 @@ async fn list_downloads(
         .clamp(1, 500);
     let st = state.clone();
     let items = tokio::task::spawn_blocking(move || -> Result<Vec<Value>, ApiError> {
-        let works = st.store.library_works()?;
+        let entries = st.store.download_entries()?;
         let label_map = st.store.all_download_labels().unwrap_or_default();
-        let mut out = Vec::new();
-        for w in works {
-            if !w.downloaded && w.download_status.is_none() && !w.invalid_download {
-                continue;
-            }
-            let info = st
-                .store
-                .download_row_info(w.source.clone(), w.work_id.clone())
-                .ok();
-            let stored: Option<Value> = st
-                .store
-                .stored_work(w.source.clone(), w.work_id.clone())
-                .ok()
-                .flatten()
-                .and_then(|s| serde_json::from_str(&s).ok());
-            let cover_auth = stored
-                .as_ref()
-                .and_then(|v| v["cover"].as_str())
+        let mut out = Vec::with_capacity(entries.len());
+        for e in entries {
+            let cover_auth = e
+                .cover
+                .as_deref()
                 .filter(|s| !s.is_empty())
-                .or_else(|| (w.downloaded || info.as_ref().is_some_and(|i| i.done > 0)).then_some("offline://cover"))
+                .or_else(|| (!e.invalid_download && (e.status == 3 || e.done > 0)).then_some("offline://cover"))
                 .map(|u| {
                     st.authorize_media(
-                        &w.source,
-                        &format!("cover:{}:{}", w.source, w.work_id),
+                        &e.source,
+                        &format!("cover:{}:{}", e.source, e.work_id),
                         u,
                         None,
                     )
                 });
-            let work_status_str = match info.as_ref().map(|i| i.status).or(w.download_status) {
-                Some(0) => "queued",
-                Some(1) => "running",
-                Some(2) => "paused",
-                Some(3) => "completed",
-                Some(4) => "failed",
-                _ if w.downloaded => "completed",
+            let work_status_str = match e.status {
+                0 => "queued",
+                1 => "running",
+                2 => "paused",
+                3 => "completed",
+                4 => "failed",
                 _ => "queued",
             };
-            let display_media = if w.media == "bundle" {
-                match w.content_domain.as_deref() {
+            let display_media = if e.media == "bundle" {
+                match e.content_domain.as_deref() {
                     Some("asmr") => "voice",
                     _ => "article",
                 }
-            } else if !w.media.is_empty() {
-                w.media.as_str()
+            } else if !e.media.is_empty() {
+                e.media.as_str()
             } else {
-                w.item_kind.as_deref().unwrap_or("comic")
+                e.item_kind.as_deref().unwrap_or("comic")
             };
 
-            let completed_set: HashSet<String> = info
-                .as_ref()
-                .map(|i| i.completed.iter().cloned().collect())
-                .unwrap_or_default();
-            let chapters: Vec<OfflineChapter> = match info.as_ref() {
-                Some(i) if !i.chapters.is_empty() => i
-                    .chapters
-                    .iter()
-                    .map(|c| OfflineChapter {
-                        id: c.id.clone(),
-                        title: c.title.clone(),
-                    })
-                    .collect(),
-                _ if !w.chapters.is_empty() => w
-                    .chapters
-                    .iter()
-                    .map(|c| OfflineChapter {
-                        id: c.id.clone(),
-                        title: c.title.clone(),
-                    })
-                    .collect(),
-                _ => vec![OfflineChapter {
+            let completed_set: HashSet<String> = e.completed.iter().cloned().collect();
+            let chapters: Vec<OfflineChapter> = if !e.chapters.is_empty() {
+                e.chapters
+            } else {
+                vec![OfflineChapter {
                     id: "_".to_string(),
-                    title: w.title.clone(),
-                }],
+                    title: e.title.clone(),
+                }]
             };
 
             let multi = chapters.len() > 1;
-            let total_bytes = info.as_ref().map(|i| i.bytes).unwrap_or(0);
-            let done_total = info.as_ref().map(|i| i.done).unwrap_or(0);
-            let count_total = info.as_ref().map(|i| i.total).unwrap_or(1).max(1);
-            let last_read_at = w.history_ms.map(ms_to_iso);
-            let work_label = label_map.get(&(w.source.clone(), w.work_id.clone())).cloned();
+            let total_bytes = e.bytes;
+            let done_total = e.done;
+            let count_total = e.total.max(1);
+            let last_read_at = e.history_ms.map(ms_to_iso);
+            let created_at = if e.created_at > 0 {
+                ms_to_iso(e.created_at)
+            } else {
+                last_read_at.clone().unwrap_or_else(iso_now)
+            };
+            let work_label = label_map.get(&(e.source.clone(), e.work_id.clone())).cloned();
 
             for (idx, ch) in chapters.iter().enumerate() {
                 let ch_completed = completed_set.contains(&ch.id)
-                    || (work_status_str == "completed" && !w.invalid_download);
-                let ch_status = if w.invalid_download {
+                    || (work_status_str == "completed" && !e.invalid_download);
+                let ch_status = if e.invalid_download {
                     "failed"
                 } else if ch_completed {
                     "completed"
@@ -1001,29 +1038,29 @@ async fn list_downloads(
                 } else {
                     (done_total, count_total)
                 };
-                let task_id = make_download_task_id(&w.source, &w.work_id, Some(&ch.id), multi);
+                let task_id = make_download_task_id(&e.source, &e.work_id, Some(&ch.id), multi);
                 let mut row = json!({
                     "taskId": task_id,
-                    "source": w.source,
-                    "workId": w.work_id,
+                    "source": e.source,
+                    "workId": e.work_id,
                     "chapterId": ch.id,
                     "chapterSort": idx,
                     "variant": "default",
-                    "workTitle": if w.title.is_empty() { &w.work_id } else { &w.title },
+                    "workTitle": if e.title.is_empty() { &e.work_id } else { &e.title },
                     "chapterTitle": if ch.title.is_empty() { &ch.id } else { &ch.title },
                     "mediaKind": display_media,
                     "speed": Value::Null,
-                    "createdAt": last_read_at.clone().unwrap_or_else(iso_now),
+                    "createdAt": created_at,
                     "lastReadAt": last_read_at,
                     "status": ch_status,
                     "completedCount": ch_done,
                     "totalCount": ch_total,
                     "bytes": if multi && idx > 0 { 0 } else { total_bytes },
-                    "failureCode": if ch_completed { Value::Null } else { json!(info.as_ref().and_then(|i| i.error.clone())) },
-                    "damaged": w.invalid_download,
+                    "failureCode": if ch_completed { Value::Null } else { json!(e.error.clone()) },
+                    "damaged": e.invalid_download,
                     "recoverable": true,
                     "downloadLabel": work_label,
-                    "updatedAt": iso_now(),
+                    "updatedAt": created_at,
                     "version": 1,
                 });
                 if let Some(ref auth) = cover_auth {
@@ -1073,6 +1110,12 @@ async fn create_download(
         .map(str::to_string);
     let requested_media = body["mediaKind"]
         .as_str()
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let requested_title = body["workTitle"]
+        .as_str()
+        .or_else(|| body["title"].as_str())
+        .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string);
     let requested_label = body["downloadLabel"]
@@ -1165,21 +1208,13 @@ async fn create_download(
                 cached = Some(post_work);
             }
         }
-        if cached.is_none() && stored.is_none() && s_c != "local" {
-            if let Some(ref m) = manifest {
-                if let Ok(raw_detail) =
-                    st.browse_value(&s_c, BrowseMethod::Detail, json!([w_c.clone()]))
-                {
-                    let norm = normalize_work(&st, &s_c, m, &raw_detail);
-                    cached = Some(norm);
-                }
-            }
-        }
-
+        // 入队阶段不再同步联网调 detail()，避免与正在下载同站点的后台线程死抢站点写锁导致连续添加卡死；
+        // 真正的详情与资源获取由后台 run_download 异步执行。
         let title = cached
             .as_ref()
             .and_then(|w| w["title"].as_str())
             .or_else(|| stored.as_ref().and_then(|w| w["title"].as_str()))
+            .or(requested_title.as_deref())
             .filter(|s| !s.trim().is_empty())
             .unwrap_or(&w_c)
             .to_string();
@@ -1513,10 +1548,15 @@ async fn pause_download(
     Path(id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
     let (s, w, _) = split_download_task_id(&id)?;
-    let store = state.store.clone();
-    tokio::task::spawn_blocking(move || store.set_download_queued(s, w, false))
-        .await
-        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    cancel_active_download(&state, &s, &w);
+    let st = state.clone();
+    tokio::task::spawn_blocking(move || -> Result<(), ApiError> {
+        st.store.set_download_queued(s, w, false)?;
+        kick_queued_downloads(st);
+        Ok(())
+    })
+    .await
+    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
     state.emit_download_event(json!({ "taskId": id, "status": "paused" }));
     Ok(Json(json!({ "taskId": id, "status": "paused", "requestId": state.req_id() })))
 }
@@ -1557,10 +1597,13 @@ async fn delete_download(
     Path(id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
     let (s, w, ch) = split_download_task_id(&id)?;
-    let store = state.store.clone();
-    tokio::task::spawn_blocking(move || {
+    cancel_active_download(&state, &s, &w);
+    let st = state.clone();
+    tokio::task::spawn_blocking(move || -> Result<(), ApiError> {
         let targets = ch.map(|c| vec![c]).unwrap_or_default();
-        store.delete_download(s, w, targets)
+        st.store.delete_download(s, w, targets)?;
+        kick_queued_downloads(st);
+        Ok(())
     })
     .await
     .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
@@ -1754,7 +1797,7 @@ async fn export_work_impl(
                 .map_err(ApiError::from)?;
             let work_meta = st
                 .store
-                .library_works()
+                .download_entries()
                 .ok()
                 .and_then(|list| {
                     list.into_iter()

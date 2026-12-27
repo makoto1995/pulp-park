@@ -66,17 +66,14 @@ async fn list_download_labels(State(state): State<Arc<AppState>>) -> Result<Json
     let payload = tokio::task::spawn_blocking(move || -> Result<Value, ApiError> {
         let (mut configured, default_label) = st.download_label_config();
         let label_map = st.store.all_download_labels()?;
-        let works = st.store.library_works()?;
+        let entries = st.store.download_entries()?;
 
         let mut counts: HashMap<String, usize> = HashMap::new();
         let mut total_works = 0usize;
         let mut uncategorized = 0usize;
-        for w in works {
-            if !w.downloaded && w.download_status.is_none() && !w.invalid_download {
-                continue;
-            }
+        for e in entries {
             total_works += 1;
-            if let Some(lbl) = label_map.get(&(w.source, w.work_id)) {
+            if let Some(lbl) = label_map.get(&(e.source, e.work_id)) {
                 *counts.entry(lbl.clone()).or_insert(0) += 1;
                 if !configured.iter().any(|x| x == lbl) {
                     configured.push(lbl.clone());

@@ -1,12 +1,11 @@
 import { uuid } from '../uuid.js';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { AdaptiveSheet, SegmentedTabs, StatusMessage, confirmAction } from '@hentai-park/design-system';
 import { allPages, api, ApiError, request, requestErrorMessage, type DownloadTask } from '../api.js';
 import { navigateClick } from '../app/app-context.js';
 import { mediaLabels } from '../browse-ui.js';
 import { DownloadExtras, ImportComic } from '../data-controls.js';
 import { CoverImage } from '../cover-image.js';
-import { CategoryEditor } from '../collection-controls.js';
 import {
   DownloadLabelManager,
   ExternalDirectoryImportPanel,
@@ -111,6 +110,7 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [previous, setPrevious] = useState<DownloadTask[]>([]);
+  const [selectionMode, setSelectionMode] = useState(false);
   const [selectedTasks, setSelectedTasks] = useState<string[]>([]);
   const [expandedWorks, setExpandedWorks] = useState<string[]>([]);
   const [batchBusy, setBatchBusy] = useState(false);
@@ -124,10 +124,23 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
   }>();
   const [labelRevision, setLabelRevision] = useState(0);
   const labelsState = useAsync((signal) => api.downloadLabels(signal), [version, reload, labelRevision]);
+  const longPressTimer = useRef<number | undefined>(undefined);
+  const longPressOrigin = useRef<{ x: number; y: number } | null>(null);
+  const suppressNextClick = useRef(false);
+  const selecting = selectionMode || selectedTasks.length > 0;
+  const exitSelection = () => {
+    setSelectionMode(false);
+    setSelectedTasks([]);
+  };
+  useBackDismissable(selecting && !moveLabelTarget, exitSelection);
   useBackDismissable(filterOpen, () => setFilterOpen(false));
   useBackDismissable(importOpen, () => setImportOpen(false));
   useBackDismissable(labelManagerOpen, () => setLabelManagerOpen(false));
   useBackDismissable(Boolean(moveLabelTarget), () => setMoveLabelTarget(undefined));
+
+  useEffect(() => () => {
+    if (longPressTimer.current !== undefined) window.clearTimeout(longPressTimer.current);
+  }, []);
 
   useEffect(() => {
     if (state.data) setPrevious(state.data);
@@ -145,7 +158,12 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
       : task;
   });
 
-  const sourceState = useAsync(() => allPages(api.sources), [version], undefined, { cacheKey: 'source-catalog' });
+  const sourceState = useAsync(
+    () => allPages((params) => api.sources({ ...params, limit: 500, summary: 'minimal' })),
+    [version],
+    undefined,
+    { cacheKey: 'source-catalog-minimal' },
+  );
   const sourceLabel = (id: string) =>
     id === 'local' || id === '_local'
       ? t('本地导入')
@@ -171,7 +189,10 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
   const exportFormat = params.get('exportFormat');
   const exportRetry = exportSource && exportWork && (exportFormat === 'pdf' || exportFormat === 'cbz')
     ? exportUrl(exportSource, exportWork, exportFormat, params.get('pagesPerFile')) : undefined;
-  useEffect(() => setSelectedTasks([]), [query, kind, status, source, activeLabel]);
+  useEffect(() => {
+    setSelectionMode(false);
+    setSelectedTasks([]);
+  }, [query, kind, status, source, activeLabel]);
 
   const filter = (name: string, value: string) => {
     const next = new URLSearchParams(window.location.search);
@@ -193,8 +214,82 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
   );
 
   const grouped = new Map<string, DownloadTask[]>();
+  const selectableVisible = visible.filter((task) => !task.damaged);
   const selectedSet = new Set(selectedTasks);
-  const selected = visible.filter((task) => !task.damaged && selectedSet.has(task.taskId));
+  const selected = selectableVisible.filter((task) => selectedSet.has(task.taskId));
+  const toggleTaskIds = (ids: string[]) => {
+    if (!ids.length) return;
+    setSelectedTasks((current) => {
+      const set = new Set(current);
+      const allSelected = ids.every((id) => set.has(id));
+      if (allSelected) {
+        ids.forEach((id) => set.delete(id));
+      } else {
+        ids.forEach((id) => set.add(id));
+      }
+      return [...set];
+    });
+  };
+  const cancelLongPress = () => {
+    if (longPressTimer.current !== undefined) {
+      window.clearTimeout(longPressTimer.current);
+      longPressTimer.current = undefined;
+    }
+    longPressOrigin.current = null;
+  };
+  const longPressHandlers = (ids: string[]) => ({
+    onPointerDown: (event: ReactPointerEvent) => {
+      if (batchBusy || selecting) return;
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('button, a, input, select, textarea')) return;
+      cancelLongPress();
+      longPressOrigin.current = { x: event.clientX, y: event.clientY };
+      longPressTimer.current = window.setTimeout(() => {
+        longPressTimer.current = undefined;
+        longPressOrigin.current = null;
+        suppressNextClick.current = true;
+        setSelectionMode(true);
+        setSelectedTasks((current) => {
+          const next = new Set(current);
+          ids.forEach((id) => next.add(id));
+          return [...next];
+        });
+        try {
+          navigator.vibrate?.(12);
+        } catch {
+          // Ignore vibration unsupported error.
+        }
+      }, 420);
+    },
+    onPointerMove: (event: ReactPointerEvent) => {
+      const start = longPressOrigin.current;
+      if (!start) return;
+      if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) {
+        cancelLongPress();
+      }
+    },
+    onPointerUp: cancelLongPress,
+    onPointerCancel: cancelLongPress,
+    onPointerLeave: cancelLongPress,
+    onContextMenu: (event: { preventDefault: () => void }) => {
+      if (longPressTimer.current !== undefined || suppressNextClick.current) {
+        event.preventDefault();
+      }
+    },
+    onClick: (event: { target: EventTarget | null; preventDefault: () => void }) => {
+      if (suppressNextClick.current) {
+        suppressNextClick.current = false;
+        event.preventDefault();
+        return;
+      }
+      if (!selecting) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('input[type="checkbox"]')) return;
+      event.preventDefault();
+      toggleTaskIds(ids);
+    },
+  });
   for (const item of visible) {
     if (item.damaged) continue;
     const key = JSON.stringify([item.source, item.workId]);
@@ -291,7 +386,11 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
       }));
       if (action === 'delete') {
         const removed = new Set(targets.filter((_, index) => results[index]?.status === 'fulfilled').map(task => task.taskId));
-        setSelectedTasks(current => current.filter(id => !removed.has(id)));
+        setSelectedTasks(current => {
+          const remaining = current.filter(id => !removed.has(id));
+          if (!remaining.length) setSelectionMode(false);
+          return remaining;
+        });
       }
       const failure = results.find((result) => result.status === 'rejected');
       if (failure) setError(errorMessage(failure.reason));
@@ -325,6 +424,16 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
         {hasResumable ? (
           <button className="chip" disabled={batchBusy} onClick={() => void batch('resume', items)}>
             {t('全部继续')}
+          </button>
+        ) : null}
+        {selectableVisible.length ? (
+          <button
+            type="button"
+            className={`chip ${selecting ? 'active' : ''}`}
+            disabled={batchBusy}
+            onClick={() => (selecting ? exitSelection() : setSelectionMode(true))}
+          >
+            {selecting ? t('取消选择') : t('批量选择')}
           </button>
         ) : null}
         <button type="button" className="chip" onClick={() => setImportOpen(true)}>
@@ -387,42 +496,6 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
       </div>
 
       <GameDownloadList active={active} />
-
-      {selected.length ? (
-        <div className="selection-toolbar action-row" role="toolbar">
-          <strong>{t('已选 {value0}', { value0: selected.length })}</strong>
-          <button
-            type="button"
-            className="chip"
-            disabled={batchBusy}
-            onClick={() => {
-              const uniqueWorks = [
-                ...new Map(
-                  selected.map((task) => [
-                    `${task.source}\0${task.workId}`,
-                    { source: task.source, workId: task.workId, title: task.workTitle },
-                  ]),
-                ).values(),
-              ];
-              setMoveLabelTarget({ works: uniqueWorks });
-            }}
-          >
-            {t('移动下载分类')}
-          </button>
-          <button className="chip" disabled={batchBusy || !selected.some(task => eligible(task, 'pause'))} onClick={() => void batch('pause')}>
-            {t('暂停')}
-          </button>
-          <button className="chip" disabled={batchBusy || !selected.some(task => eligible(task, 'resume'))} onClick={() => void batch('resume')}>
-            {t('恢复')}
-          </button>
-          <button className="chip danger-action" disabled={batchBusy} onClick={() => void batch('delete')}>
-            {t('删除')}
-          </button>
-          <button className="chip" disabled={batchBusy} onClick={() => setSelectedTasks([])}>
-            {t('取消选择')}
-          </button>
-        </div>
-      ) : null}
 
       <div className="library-compact-bar">
         <input
@@ -594,7 +667,7 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
             summary={labelsState.data}
             onDone={() => {
               setMoveLabelTarget(undefined);
-              setSelectedTasks([]);
+              exitSelection();
               setLabelRevision((v) => v + 1);
               retry();
             }}
@@ -630,6 +703,7 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
 
       <StateView
         loading={state.loading && !items.length}
+        skeleton="list"
         error={items.length ? undefined : state.error}
         empty={!state.loading && !state.error && !visible.length}
       >
@@ -683,7 +757,7 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
           const needsSiteAuth = (code?: string | null) =>
             code === 'VERIFICATION_REQUIRED' || code === 'LOGIN_REQUIRED';
 
-          const renderTaskActions = (item: DownloadTask, includeWorkControls: boolean) => {
+          const renderTaskActions = (item: DownloadTask) => {
             const id = item.taskId;
             const canOpenPartial = item.completedCount > 0 && item.status !== 'completed';
             const offlineHref =
@@ -740,33 +814,6 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
                     {t('线路与清晰度')}
                   </button>
                 ) : null}
-                {['queued', 'running', 'paused', 'failed'].includes(item.status) ? (
-                  <button type="button" className="chip" disabled={busy === id} onClick={() => void run(item, 'cancel')}>
-                    {t('取消')}
-                  </button>
-                ) : null}
-                {includeWorkControls ? (
-                  <>
-                    <button
-                      type="button"
-                      className={`chip ${head.downloadLabel ? 'active' : ''}`}
-                      onClick={() =>
-                        setMoveLabelTarget({
-                          works: [{ source: head.source, workId: head.workId, title: head.workTitle || head.workId }],
-                          currentLabel: head.downloadLabel,
-                        })
-                      }
-                    >
-                      {head.downloadLabel || t('下载分类')}
-                    </button>
-                    <CategoryEditor
-                      source={head.source}
-                      workId={head.workId}
-                      title={head.workTitle || head.workId}
-                      label={t('收藏分类')}
-                    />
-                  </>
-                ) : null}
                 <button
                   type="button"
                   className="chip danger-action"
@@ -788,24 +835,25 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
               single.status !== 'completed' && singleTotal > 0
                 ? ` · ${single.completedCount ?? 0}/${singleTotal}`
                 : '';
+            const isSelected = selectedSet.has(single.taskId);
             return (
-              <section className="download-work-card download-work-card-single" key={key}>
-                <div className="download-work-header download-work-header-single">
-                  <label className="download-check-target">
-                    <input
-                      type="checkbox"
-                      aria-label={t('选择下载任务') + ' ' + (single.workTitle || single.chapterTitle || single.chapterId)}
-                      checked={selectedTasks.includes(single.taskId)}
-                      disabled={batchBusy}
-                      onChange={() =>
-                        setSelectedTasks((value) =>
-                          value.includes(single.taskId)
-                            ? value.filter((x) => x !== single.taskId)
-                            : [...value, single.taskId],
-                        )
-                      }
-                    />
-                  </label>
+              <section
+                className={`download-work-card download-work-card-single${selecting ? ' is-selectable' : ''}${isSelected ? ' is-selected' : ''}`}
+                key={key}
+                {...longPressHandlers([single.taskId])}
+              >
+                <div className={`download-work-header download-work-header-single${selecting ? ' has-check' : ''}`}>
+                  {selecting ? (
+                    <label className="download-check-target">
+                      <input
+                        type="checkbox"
+                        aria-label={t('选择下载任务') + ' ' + (single.workTitle || single.chapterTitle || single.chapterId)}
+                        checked={isSelected}
+                        disabled={batchBusy}
+                        onChange={() => toggleTaskIds([single.taskId])}
+                      />
+                    </label>
+                  ) : null}
 
                   <div className="download-work-thumb">
                     {head.coverAuthorization ? (
@@ -817,14 +865,29 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
                       className="download-cover-target"
                       href={coverHref}
                       aria-label={(grid && readerHref ? t('开始阅读') : t('作品详情')) + ' · ' + (head.workTitle || head.workId)}
-                      onClick={(e) => navigateClick(e, navigate, coverHref)}
+                      onClick={(e) => {
+                        if (selecting) {
+                          e.preventDefault();
+                          return;
+                        }
+                        navigateClick(e, navigate, coverHref);
+                      }}
                     />
                   </div>
 
                   <div className="download-work-info">
                     <div className="download-work-title-row">
                       <h2 className="download-work-title">
-                        <a href={titleHref} onClick={(e) => navigateClick(e, navigate, titleHref)}>
+                        <a
+                          href={titleHref}
+                          onClick={(e) => {
+                            if (selecting) {
+                              e.preventDefault();
+                              return;
+                            }
+                            navigateClick(e, navigate, titleHref);
+                          }}
+                        >
                           {head.workTitle || head.workId}
                         </a>
                       </h2>
@@ -837,6 +900,7 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
                       {singleBytesText}
                       {singleCountText}
                       {activeSpeed > 0 ? ` · ${size(activeSpeed)}/s` : ''}
+                      {head.downloadLabel ? <span className="download-label-tag">{head.downloadLabel}</span> : null}
                     </p>
                     {showMeter ? (
                       <div className="download-inline-meter" aria-label={t('下载进度')}>
@@ -855,14 +919,31 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
                   </p>
                 ) : null}
 
-                {renderTaskActions(single, true)}
+                {!selecting ? renderTaskActions(single) : null}
               </section>
             );
           }
 
+          const groupIds = group.map((row) => row.taskId);
+          const groupAllSelected = groupIds.every((id) => selectedSet.has(id));
           return (
-            <section className="download-work-card" key={key}>
-              <div className="download-work-header">
+            <section
+              className={`download-work-card${selecting ? ' is-selectable' : ''}${groupAllSelected ? ' is-selected' : ''}`}
+              key={key}
+              {...longPressHandlers(groupIds)}
+            >
+              <div className={`download-work-header${selecting ? ' download-work-header-single has-check' : ''}`}>
+                {selecting ? (
+                  <label className="download-check-target">
+                    <input
+                      type="checkbox"
+                      aria-label={t('选择下载任务') + ' ' + (head.workTitle || head.workId)}
+                      checked={groupAllSelected}
+                      disabled={batchBusy}
+                      onChange={() => toggleTaskIds(groupIds)}
+                    />
+                  </label>
+                ) : null}
                 <div className="download-work-thumb">
                   {head.coverAuthorization ? (
                     <CoverImage authorization={head.coverAuthorization} alt="" scope="cards" />
@@ -873,19 +954,35 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
                     className="download-cover-target"
                     href={coverHref}
                     aria-label={(grid && readerHref ? t('开始阅读') : t('作品详情')) + ' · ' + (head.workTitle || head.workId)}
-                    onClick={(e) => navigateClick(e, navigate, coverHref)}
+                    onClick={(e) => {
+                      if (selecting) {
+                        e.preventDefault();
+                        return;
+                      }
+                      navigateClick(e, navigate, coverHref);
+                    }}
                   />
                 </div>
 
                 <div className="download-work-info">
                   <h2 className="download-work-title">
-                    <a href={titleHref} onClick={(e) => navigateClick(e, navigate, titleHref)}>
+                    <a
+                      href={titleHref}
+                      onClick={(e) => {
+                        if (selecting) {
+                          e.preventDefault();
+                          return;
+                        }
+                        navigateClick(e, navigate, titleHref);
+                      }}
+                    >
                       {head.workTitle || head.workId}
                     </a>
                   </h2>
                   <p className="chapter-state download-work-meta">
                     {sourceLabel(head.source)} · {completedChapters}/{group.length} {t('章节')} · {size(totalBytes)}
                     {activeSpeed > 0 ? ` · ${size(activeSpeed)}/s` : ''}
+                    {head.downloadLabel ? <span className="download-label-tag">{head.downloadLabel}</span> : null}
                   </p>
                   {progressPct < 100 ? (
                     <div className="download-inline-meter" aria-label={t('下载进度')}>
@@ -897,60 +994,49 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
                   ) : null}
                 </div>
 
-                <div className="action-row" style={{ margin: 0 }}>
-                  <button
-                    type="button"
-                    className={`chip ${head.downloadLabel ? 'active' : ''}`}
-                    onClick={() =>
-                      setMoveLabelTarget({
-                        works: [{ source: head.source, workId: head.workId, title: head.workTitle || head.workId }],
-                        currentLabel: head.downloadLabel,
-                      })
-                    }
-                  >
-                    {head.downloadLabel || t('下载分类')}
-                  </button>
-                  <CategoryEditor source={head.source} workId={head.workId} title={head.workTitle || head.workId} label={t('收藏分类')} />
-                  {completedChapters > 0 && head.mediaKind === 'comic' ? (
-                    <>
-                      <a
-                        className="chip"
-                        href={exportUrl(head.source, head.workId, 'cbz')}
-                        onClick={(event) => {
-                          if (
-                            isAndroidTauri() &&
-                            downloadAndroidFile(
-                              event.currentTarget.href,
-                              (head.workTitle || head.workId) + '.cbz',
-                              'application/vnd.comicbook+zip',
-                            )
-                          ) {
-                            event.preventDefault();
-                          }
-                        }}
-                      >
-                        {t('整部CBZ')}
-                      </a>
-                      <a className="chip" href={exportUrl(head.source, head.workId, 'pdf')} onClick={event => {
-                        if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-                        event.preventDefault();
-                        setPdfExport(event.currentTarget.href);
-                      }}>
-                        {t('整部PDF')}
-                      </a>
-                    </>
-                  ) : null}
-                  <button
-                    type="button"
-                    className="chip"
-                    aria-expanded={isOpen}
-                    onClick={() =>
-                      setExpandedWorks((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]))
-                    }
-                  >
-                    {isOpen ? t('收起') : t('展开')} ({group.length})
-                  </button>
-                </div>
+                {!selecting ? (
+                  <div className="action-row" style={{ margin: 0 }}>
+                    {completedChapters > 0 && head.mediaKind === 'comic' ? (
+                      <>
+                        <a
+                          className="chip"
+                          href={exportUrl(head.source, head.workId, 'cbz')}
+                          onClick={(event) => {
+                            if (
+                              isAndroidTauri() &&
+                              downloadAndroidFile(
+                                event.currentTarget.href,
+                                (head.workTitle || head.workId) + '.cbz',
+                                'application/vnd.comicbook+zip',
+                              )
+                            ) {
+                              event.preventDefault();
+                            }
+                          }}
+                        >
+                          {t('整部CBZ')}
+                        </a>
+                        <a className="chip" href={exportUrl(head.source, head.workId, 'pdf')} onClick={event => {
+                          if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                          event.preventDefault();
+                          setPdfExport(event.currentTarget.href);
+                        }}>
+                          {t('整部PDF')}
+                        </a>
+                      </>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="chip"
+                      aria-expanded={isOpen}
+                      onClick={() =>
+                        setExpandedWorks((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]))
+                      }
+                    >
+                      {isOpen ? t('收起') : t('展开')} ({group.length})
+                    </button>
+                  </div>
+                ) : null}
               </div>
 
               {isOpen ? (
@@ -964,26 +1050,44 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
                       '/offline/' + encodeURIComponent(id) + (canOpenPartial ? '?incomplete=1' : '');
                     const rawRowTitle = (item.chapterTitle ?? item.chapterId ?? '').trim();
                     const rowLabel = rawRowTitle || t('离线内容');
+                    const itemSelected = selectedSet.has(id);
                     return (
-                      <li key={id} className="download-task-item">
+                      <li
+                        key={id}
+                        className={`download-task-item${itemSelected ? ' is-selected' : ''}`}
+                        onClick={(event) => {
+                          if (!selecting) return;
+                          const target = event.target as HTMLElement | null;
+                          if (target?.closest('input[type="checkbox"]')) return;
+                          event.stopPropagation();
+                          event.preventDefault();
+                          toggleTaskIds([id]);
+                        }}
+                      >
                         <div className="download-task-top">
-                          <label className="download-check-target">
-                            <input
-                              type="checkbox"
-                              aria-label={t('选择下载任务') + ' ' + (item.chapterTitle ?? item.chapterId)}
-                              checked={selectedTasks.includes(id)}
-                              disabled={batchBusy}
-                              onChange={() =>
-                                setSelectedTasks((value) => (value.includes(id) ? value.filter((x) => x !== id) : [...value, id]))
-                              }
-                            />
-                          </label>
+                          {selecting ? (
+                            <label className="download-check-target">
+                              <input
+                                type="checkbox"
+                                aria-label={t('选择下载任务') + ' ' + (item.chapterTitle ?? item.chapterId)}
+                                checked={itemSelected}
+                                disabled={batchBusy}
+                                onChange={() => toggleTaskIds([id])}
+                              />
+                            </label>
+                          ) : null}
                           <div className="download-task-summary">
                             {item.status === 'completed' || canOpenPartial ? (
                               <a
                                 className="download-content-link"
                                 href={offlineHref}
-                                onClick={(event) => navigateClick(event, navigate, offlineHref)}
+                                onClick={(event) => {
+                                  if (selecting) {
+                                    event.preventDefault();
+                                    return;
+                                  }
+                                  navigateClick(event, navigate, offlineHref);
+                                }}
                               >
                                 <strong>{rowLabel}</strong>
                               </a>
@@ -1015,7 +1119,7 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
                             {requestErrorMessage(item.failureCode)}
                           </p>
                         ) : null}
-                        {renderTaskActions(item, false)}
+                        {!selecting ? renderTaskActions(item) : null}
                       </li>
                     );
                   })}
@@ -1026,6 +1130,65 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
         })}
         </div>
       </StateView>
+
+      {selecting ? (
+        <div className="download-floating-bar" role="toolbar" aria-label={t('批量选择')}>
+          <span className="download-floating-count">
+            {t('已选 {value0}', { value0: selected.length })}
+          </span>
+          <button
+            type="button"
+            className="chip"
+            disabled={batchBusy || !selectableVisible.length}
+            onClick={() => {
+              const allIds = selectableVisible.map((task) => task.taskId);
+              const allChecked = allIds.length > 0 && allIds.every((id) => selectedSet.has(id));
+              setSelectedTasks(allChecked ? [] : allIds);
+            }}
+          >
+            {t('全选')}
+          </button>
+          <button
+            type="button"
+            className="chip download-primary-chip"
+            disabled={batchBusy || !selected.length}
+            onClick={() => {
+              const uniqueWorks = [
+                ...new Map(
+                  selected.map((task) => [
+                    `${task.source}\0${task.workId}`,
+                    { source: task.source, workId: task.workId, title: task.workTitle },
+                  ]),
+                ).values(),
+              ];
+              setMoveLabelTarget({ works: uniqueWorks });
+            }}
+          >
+            {t('移动下载分类')}
+          </button>
+          {selected.some((task) => eligible(task, 'pause')) ? (
+            <button type="button" className="chip" disabled={batchBusy} onClick={() => void batch('pause')}>
+              {t('暂停')}
+            </button>
+          ) : null}
+          {selected.some((task) => eligible(task, 'resume')) ? (
+            <button type="button" className="chip" disabled={batchBusy} onClick={() => void batch('resume')}>
+              {t('恢复')}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="chip danger-action"
+            disabled={batchBusy || !selected.length}
+            onClick={() => void batch('delete')}
+          >
+            {t('删除')}
+          </button>
+          <button type="button" className="chip" disabled={batchBusy} onClick={exitSelection}>
+            {t('取消选择')}
+          </button>
+        </div>
+      ) : null}
     </>
   );
 }
