@@ -208,6 +208,7 @@ impl Chat {
                 https.set_scheme("https").map_err(|_| Error::Blocked)?;
                 let cookie = session.header(&https, &epoch)?;
                 let (socket, _) = connect(
+                    net,
                     &https,
                     None,
                     net.proxy.as_ref(),

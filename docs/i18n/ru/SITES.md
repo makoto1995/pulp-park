@@ -34,13 +34,13 @@
 | JAV | MissAV · JableTV · 123AV · SupJav |
 CamwhoresBay поддерживает новинки, рейтинги по просмотрам и оценкам, категории, теги и плейлисты. Периоды рейтинга — сегодня, неделя, месяц и всё время.
 
-| Видео для взрослых | Pornhub · XVideos · xHamster · 91porn · SpankBang · Eporner · Thumbzilla · iXXX · TubeSafari · 肉视频 · Jiuse · TangxinVlog |
+| Видео для взрослых | Pornhub · XVideos · xHamster · 91porn · SpankBang · Eporner · Thumbzilla · iXXX · TubeSafari · 肉视频 · Jiuse · TangxinVlog · Porn4Fans · NotFans · XXTHOTS |
 | Короткие видео | Tik.porn · Fyptt · SOOP 短视频 · Pornhub Shorties · SWAG 短视频 · PopkonTV 短视频 · RedGifs · Fansly · TangxinVlog |
 | ИИ-сериалы | 黄豆短剧 · 91短剧 · 黄果短剧 · 肉视频短剧 · Короткие сериалы 2048AI |
 | Записи | KoreanBJ.club 录播 · SOOP 录播 · PopkonTV 录播 · CamwhoresBay 亚洲录播 |
 | Трансляции | Stripchat 亚洲直播 · CAM4 · SOOP · XloveCam · SinParty |
 | Сообщества авторов | Pixiv · Reddit · X / Твиттер · myfans.jp · pixivFANBOX · Telegram · contentnetwork |
-| Романы | Cool18 · Book18 · Canovel · 69story · Literotica · Lush Stories · StoriesOnline · Diyibanzhu |
+| Романы | Cool18 · Book18 · Canovel · 69story · Literotica · Lush Stories · StoriesOnline · Diyibanzhu · Biqu100 |
 | Таверна | Chub AI · Character Tavern · RisuRealm |
 | Игровые ресурсы | KUN Galgame · GalgameX · 次元茶馆 · Shuishi Games |
 | Онлайн-игры | itch.io · Gamcore · H-Flash · 2 Adult Flash Games |

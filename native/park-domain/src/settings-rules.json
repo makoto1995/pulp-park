@@ -11,6 +11,7 @@
   "autoBackupKeep": {"choices": [1, 2, 3, 5, 10]},
   "autoDownloadNew": "bool",
   "autoSourceUpdates": "bool",
+  "autoTranslateSearch": "bool",
   "autoTranslateContent": "bool",
   "autoTranslateSearch": "bool",
   "badgeDownloaded": "bool",

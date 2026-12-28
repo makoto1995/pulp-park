@@ -29,6 +29,10 @@ pub enum Error {
     #[error("LIMIT")]
     Limit,
     #[error("BLOCKED")]
+    AddressRejected,
+    #[error("NETWORK")]
+    Proxy,
+    #[error("BLOCKED")]
     Blocked,
     #[error("STORAGE")]
     Storage,
@@ -253,6 +257,8 @@ impl SourceRuntime {
                         let reason = match error {
                             Error::Connection => Some("CONNECTION"),
                             Error::Dns => Some("DNS"),
+                            Error::AddressRejected => Some("PRIVATE_ADDRESS"),
+                            Error::Proxy => Some("PROXY"),
                             Error::ReceiveTimeout => Some("RECEIVE_TIMEOUT"),
                             _ => None,
                         };

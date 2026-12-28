@@ -409,6 +409,7 @@ export function validateManifest(input: unknown): asserts input is PluginManifes
   if (input.name !== undefined) string(input.name, 'name', 256);
   if (input.description !== undefined) string(input.description, 'description', 4096);
   if (input.searchHint !== undefined) string(input.searchHint, 'searchHint', 1024);
+  if (input.language !== undefined) string(input.language, 'language', 16);
   if (input.color !== undefined) validateColor(input.color, 'color');
   if (input.settings !== undefined) validateSettingList(input.settings, 'settings');
   if (input.i18n !== undefined) validateI18n(input.i18n);

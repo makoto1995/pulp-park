@@ -89,12 +89,26 @@ pub enum SourceFailure {
     Dns,
     #[error("limit")]
     Limit,
+    #[error("address_rejected")]
+    AddressRejected,
+    #[error("proxy")]
+    Proxy,
     #[error("access_denied")]
     AccessDenied,
     #[error("not_found")]
     NotFound,
 }
 type Result<T> = std::result::Result<T, SourceFailure>;
+
+#[uniffi::export]
+pub fn valid_site_doh(endpoint: String) -> bool {
+    park_net::valid_doh(&endpoint)
+}
+
+#[uniffi::export]
+pub fn configure_site_doh(endpoint: String) -> bool {
+    park_net::configure_doh(&endpoint)
+}
 
 #[uniffi::export(callback_interface)]
 pub trait SourceBrowser: Send + Sync {
@@ -186,6 +200,8 @@ impl From<park_runtime::Error> for SourceFailure {
             park_runtime::Error::Timeout => Self::Timeout,
             park_runtime::Error::Network => Self::Network,
             park_runtime::Error::Dns => Self::Dns,
+            park_runtime::Error::AddressRejected => Self::AddressRejected,
+            park_runtime::Error::Proxy => Self::Proxy,
             park_runtime::Error::Limit => Self::Limit,
             park_runtime::Error::Config => Self::Configuration,
             park_runtime::Error::Script => Self::Parse,

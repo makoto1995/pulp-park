@@ -1179,6 +1179,31 @@ function GlobalStatus({ syncError, navigate }: { syncError: string; navigate: (t
   );
 }
 
+function scrollActiveViewToTop(routePath: string) {
+  if (typeof window === 'undefined') return;
+  const behavior: ScrollBehavior = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    ? 'auto'
+    : 'smooth';
+  try {
+    window.scrollTo({ top: 0, behavior });
+  } catch {
+    window.scrollTo(0, 0);
+  }
+  const containers = document.querySelectorAll<HTMLElement>(
+    '#main-content, .main-column, [data-keep-alive-active="true"]',
+  );
+  for (const el of containers) {
+    if (el.scrollTop > 0) {
+      try {
+        el.scrollTo({ top: 0, behavior });
+      } catch {
+        el.scrollTop = 0;
+      }
+    }
+  }
+  window.dispatchEvent(new CustomEvent('hp:scroll-top', { detail: { path: routePath } }));
+}
+
 function NavLink({
   route,
   active,
@@ -1191,13 +1216,35 @@ function NavLink({
   replace?: boolean;
 }) {
   const href = route.href ?? route.path;
+  const lastActiveTapRef = useRef(0);
   return (
     <a
       href={href}
       className={'nav-link ' + (active ? 'active' : '')}
       title={t(route.label)}
       aria-current={active ? 'page' : undefined}
-      onClick={(event) => navigateClick(event, navigate, href, replace)}
+      onClick={(event) => {
+        if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+          return;
+        }
+        if (active) {
+          const now = Date.now();
+          if (now - lastActiveTapRef.current <= 380) {
+            event.preventDefault();
+            lastActiveTapRef.current = 0;
+            scrollActiveViewToTop(route.path);
+            return;
+          }
+          lastActiveTapRef.current = now;
+          if (currentRoute() === href) {
+            event.preventDefault();
+            return;
+          }
+        } else {
+          lastActiveTapRef.current = 0;
+        }
+        navigateClick(event, navigate, href, replace);
+      }}
     >
       <span aria-hidden="true" className="nav-icon">
         <NavigationIcon name={route.path} />

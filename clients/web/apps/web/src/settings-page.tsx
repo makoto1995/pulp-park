@@ -685,7 +685,7 @@ export function SettingsPage({ navigate }: { navigate: (url: string, replace?: b
               settings={settings}
               onChange={(patch) =>
                 setSettings({ ...settings, ...patch,
-                  ...(patch.autoTranslateContent === true ? { contentTranslationEnabled: true } : {}),
+                  ...(patch.autoTranslateContent === true || patch.autoTranslateSearch === true ? { contentTranslationEnabled: true } : {}),
                   ...(patch.tagDownloadReminders === true ? { tagDownloadIgnoredSources: [] } : {}) })
               }
             />

@@ -1910,7 +1910,13 @@ impl From<SourceFailure> for ApiError {
             SourceFailure::Limit => Self::source_error(StatusCode::TOO_MANY_REQUESTS, "RATE_LIMITED"),
             SourceFailure::Configuration => Self::source_error(StatusCode::BAD_REQUEST, "CONFIG"),
             SourceFailure::Parse => Self::source_error(StatusCode::BAD_GATEWAY, "PARSE"),
-            SourceFailure::Dns | SourceFailure::Connection | SourceFailure::Network => Self::source_error(StatusCode::BAD_GATEWAY, "NETWORK"),
+            SourceFailure::AddressRejected => {
+                Self::source_error(StatusCode::FORBIDDEN, "BLOCKED")
+            }
+            SourceFailure::Proxy
+            | SourceFailure::Dns
+            | SourceFailure::Connection
+            | SourceFailure::Network => Self::source_error(StatusCode::BAD_GATEWAY, "NETWORK"),
             SourceFailure::Storage => Self::new(StatusCode::INTERNAL_SERVER_ERROR, "STORAGE"),
             SourceFailure::Unavailable => Self::source_error(StatusCode::BAD_GATEWAY, "UNAVAILABLE"),
         }

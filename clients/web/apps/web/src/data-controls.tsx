@@ -1,6 +1,15 @@
 import { uuid } from './uuid.js';
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { confirmAction } from '@hentai-park/design-system';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
+import { AdaptiveSheet, confirmAction } from '@hentai-park/design-system';
 import { matchSubscriptionBlockReason } from '@hentai-park/domain-model';
 import { QuickBlockSheet } from './block-preferences.js';
 import {
@@ -15,9 +24,9 @@ import {
   type OfflineContent,
   type Source,
 } from './api.js';
-import {sharedStateStore, useMediaLifecycle, type ProgressState} from './native.js';
+import { sharedStateStore, useBackDismissable, useMediaLifecycle, type ProgressState } from './native.js';
 import { AppNavigate, CategoryCatalog, SourceNames, navigateClick } from './app/app-context.js';
-import { MediaPlaceholderIcon, ViewModeToggle } from './browse-ui.js';
+import { MediaPlaceholderIcon } from './browse-ui.js';
 import { CoverImage } from './cover-image.js';
 import { FilePicker } from './file-picker.js';
 import { FileActionsDialog } from './file-actions-dialog.js';
@@ -821,6 +830,55 @@ export function SubscriptionUpdates({
     title?: string;
     author?: string;
   } | null>(null);
+  const [actionTarget, setActionTarget] = useState<{
+    item: UpdateEvent;
+    eventId: string;
+    href: string;
+    label: string;
+    sourceName: string;
+    category: string;
+    brandColor?: string;
+    targetBadge: string;
+    relTime: string;
+    isUnread: boolean;
+    isBlockedPreview: boolean;
+  } | null>(null);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [sourcePickerOpen, setSourcePickerOpen] = useState(false);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const pressTimerRef = useRef<number | null>(null);
+  const pressOriginRef = useRef<{ x: number; y: number } | null>(null);
+  const suppressClickIdRef = useRef<string | null>(null);
+  const actionOpenedAtRef = useRef(0);
+
+  const cancelLongPress = useCallback(() => {
+    if (pressTimerRef.current !== null) {
+      window.clearTimeout(pressTimerRef.current);
+      pressTimerRef.current = null;
+    }
+    pressOriginRef.current = null;
+  }, []);
+
+  useEffect(() => cancelLongPress, [cancelLongPress]);
+
+  useBackDismissable(Boolean(actionTarget), () => setActionTarget(null));
+  useBackDismissable(moreMenuOpen, () => setMoreMenuOpen(false));
+  useBackDismissable(sourcePickerOpen, () => setSourcePickerOpen(false));
+  useBackDismissable(selectMode, () => {
+    setSelectMode(false);
+    setSelectedIds([]);
+  });
+
+  useEffect(() => {
+    if (!actionTarget) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setActionTarget(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [actionTarget]);
+
   const query = new URLSearchParams({ limit: '100' });
   if (cursor) query.set('cursor', cursor);
   if (unreadOnly) query.set('unread', '1');
@@ -873,6 +931,40 @@ export function SubscriptionUpdates({
     });
     if (confirmed) await run(() => write('/subscription-events', 'DELETE', item ? { eventId: item.event_id } : { all: true }));
   };
+  const removeSelected = async (ids: string[]) => {
+    if (!ids.length) return;
+    const confirmed = await confirmAction({
+      title: t('删除订阅更新'),
+      description: `${t('已选 {count}', { count: ids.length })} · ${t('仅删除更新记录，保留订阅和已检查状态，不会重复推送已发现的内容。')}`,
+      confirmLabel: t('删除'),
+      danger: true,
+    });
+    if (!confirmed) return;
+    await run(async () => {
+      for (const id of ids) {
+        await request('/api/v1/subscription-events', {
+          method: 'DELETE',
+          body: JSON.stringify({ eventId: id, requestKey: key() }),
+        });
+      }
+      changed();
+      setSelectedIds([]);
+      setSelectMode(false);
+    });
+  };
+  const markSelectedRead = async (ids: string[]) => {
+    if (!ids.length) return;
+    await run(async () => {
+      await api.readEvents(ids);
+      setSelectedIds([]);
+      setSelectMode(false);
+    });
+  };
+  const toggleSelected = useCallback((id: string) => {
+    if (!id) return;
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+  }, []);
+
   const rawItems = state.data?.items ?? [];
   const evaluated = useMemo(
     () =>
@@ -910,86 +1002,147 @@ export function SubscriptionUpdates({
     [allEntries, sourceFilter],
   );
   const visible = useMemo(() => visibleEntries.map((entry) => entry.item), [visibleEntries]);
+  const visibleIds = useMemo(
+    () => visible.map((item) => item.event_id ?? item.key ?? '').filter(Boolean),
+    [visible],
+  );
+  useEffect(() => {
+    if (!selectMode) return;
+    const valid = new Set(visibleIds);
+    setSelectedIds((prev) => prev.filter((id) => valid.has(id)));
+  }, [selectMode, visibleIds]);
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const selectedUnreadIds = useMemo(
+    () =>
+      visible
+        .filter((item) => {
+          const id = item.event_id ?? item.key ?? '';
+          return id && selectedSet.has(id) && Boolean(item.unread);
+        })
+        .map((item) => item.event_id ?? item.key ?? ''),
+    [visible, selectedSet],
+  );
+  const allSelected = visibleIds.length > 0 && selectedIds.length === visibleIds.length;
   const hasUnread = (unreadTotal ?? 0) > 0 || allItems.some((item) => Boolean(item.unread));
+  const hasMoreActions = hasUnread || allItems.length > 0;
 
   return (
-    <section className="section-block sub-feed-section" aria-label={t('更新内容')}>
+    <section className={`section-block sub-feed-section${selectMode ? ' is-selecting' : ''}`} aria-label={t('更新内容')}>
       <div className="sub-feed-toolbar">
         <div className="sub-feed-heading">
           <h2>{t('更新内容')}</h2>
           {allItems.length > 0 ? <span className="sub-feed-count">{visible.length}</span> : null}
         </div>
         <div className="sub-feed-controls">
-          <ViewModeToggle
-            value={viewMode}
-            onChange={switchView}
-            options={[
-              { value: 'grid', label: t('卡片视图') },
-              { value: 'list', label: t('信息流') },
-            ]}
-          />
           <button
             type="button"
-            className={`chip ${unreadOnly ? 'active' : ''}`}
+            className={`chip sub-feed-filter-chip ${unreadOnly ? 'active' : ''}`}
             aria-pressed={unreadOnly}
             onClick={() => page(null, !unreadOnly)}
           >
             {t('仅看未读')}
           </button>
-          {hasUnread ? (
+          <div className="sub-feed-view-switch" role="group" aria-label={t('视图')}>
             <button
               type="button"
-              className="chip"
-              disabled={busy}
-              onClick={() => void run(() => write('/subscription-events/read-all', 'POST'))}
+              className={`sub-feed-icon-btn ${viewMode === 'grid' ? 'active' : ''}`}
+              aria-pressed={viewMode === 'grid'}
+              aria-label={t('卡片视图')}
+              title={t('卡片视图')}
+              onClick={() => switchView('grid')}
             >
-              {t('全部标为已读')}
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+                <rect x="3.5" y="3.5" width="7" height="7" rx="1.6" />
+                <rect x="13.5" y="3.5" width="7" height="7" rx="1.6" />
+                <rect x="3.5" y="13.5" width="7" height="7" rx="1.6" />
+                <rect x="13.5" y="13.5" width="7" height="7" rx="1.6" />
+              </svg>
             </button>
-          ) : null}
-          {allItems.length > 0 ? (
-            <button type="button" className="chip danger-action" disabled={busy} onClick={() => void remove()}>
-              {t('清空订阅更新')}
+            <button
+              type="button"
+              className={`sub-feed-icon-btn ${viewMode === 'list' ? 'active' : ''}`}
+              aria-pressed={viewMode === 'list'}
+              aria-label={t('信息流')}
+              title={t('信息流')}
+              onClick={() => switchView('list')}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+                <path d="M4 6.5h16M4 12h16M4 17.5h12" strokeLinecap="round" />
+              </svg>
+            </button>
+          </div>
+          {hasMoreActions ? (
+            <button
+              type="button"
+              className="sub-feed-icon-btn sub-feed-more-trigger"
+              aria-label={t('更多操作')}
+              title={t('更多操作')}
+              aria-haspopup="dialog"
+              aria-expanded={moreMenuOpen}
+              disabled={busy}
+              onClick={() => setMoreMenuOpen(true)}
+            >
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <circle cx="5.5" cy="12" r="1.75" />
+                <circle cx="12" cy="12" r="1.75" />
+                <circle cx="18.5" cy="12" r="1.75" />
+              </svg>
             </button>
           ) : null}
         </div>
       </div>
 
       {sourceCounts.length > 1 ? (
-        <div className="sub-feed-source-filter" role="tablist" aria-label={t('来源')}>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={!sourceFilter}
-            className={`chip sub-feed-source-pill ${!sourceFilter ? 'active' : ''}`}
-            onClick={() => setSourceFilter('')}
-          >
-            <span>{t('全部')}</span>
-            <small>{allItems.length}</small>
-          </button>
-          {sourceCounts.map(([src, count]) => {
-            const meta = sourceMap.get(src);
-            const name = sourceNames[src] ?? String(meta?.manifest?.name ?? src);
-            return (
-              <button
-                key={src}
-                type="button"
-                role="tab"
-                aria-selected={sourceFilter === src}
-                className={`chip sub-feed-source-pill ${sourceFilter === src ? 'active' : ''}`}
-                onClick={() => setSourceFilter((cur) => (cur === src ? '' : src))}
-              >
-                <SourceAvatar
-                  sourceKey={src}
-                  name={name}
-                  category={String(meta?.manifest?.category ?? '')}
-                  brandColor={meta?.manifest?.color}
-                  size="sm"
-                />
-                <span>{name}</span>
-                <small>{count}</small>
-              </button>
-            );
-          })}
+        <div className="sub-feed-source-bar">
+          <div className="sub-feed-source-filter" role="tablist" aria-label={t('来源')}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!sourceFilter}
+              className={`chip sub-feed-source-pill ${!sourceFilter ? 'active' : ''}`}
+              onClick={() => setSourceFilter('')}
+            >
+              <span>{t('全部')}</span>
+              <small>{allItems.length}</small>
+            </button>
+            {sourceCounts.map(([src, count]) => {
+              const meta = sourceMap.get(src);
+              const name = sourceNames[src] ?? String(meta?.manifest?.name ?? src);
+              return (
+                <button
+                  key={src}
+                  type="button"
+                  role="tab"
+                  aria-selected={sourceFilter === src}
+                  className={`chip sub-feed-source-pill ${sourceFilter === src ? 'active' : ''}`}
+                  onClick={() => setSourceFilter((cur) => (cur === src ? '' : src))}
+                >
+                  <SourceAvatar
+                    sourceKey={src}
+                    name={name}
+                    category={String(meta?.manifest?.category ?? '')}
+                    brandColor={meta?.manifest?.color}
+                    size="sm"
+                  />
+                  <span>{name}</span>
+                  <small>{count}</small>
+                </button>
+              );
+            })}
+          </div>
+          {sourceCounts.length >= 3 ? (
+            <button
+              type="button"
+              className={`sub-feed-source-picker-btn${sourceFilter ? ' has-filter' : ''}`}
+              aria-label={t('筛选来源')}
+              title={t('筛选来源')}
+              onClick={() => setSourcePickerOpen(true)}
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                <path d="M3 6h18M6 12h12M10 18h4" strokeLinecap="round" />
+              </svg>
+            </button>
+          ) : null}
         </div>
       ) : null}
 
@@ -1039,14 +1192,76 @@ export function SubscriptionUpdates({
             const isBlockedPreview = Boolean(blockedReason);
             const hasCover = Boolean(item.coverAuthorization);
             const showMedia = viewMode === 'grid' || hasCover;
+            const isSelected = selectMode && Boolean(eventId) && selectedSet.has(eventId);
             const linkHref = isUnread
               ? '/subscriptions?' + new URLSearchParams({ view: 'updates', open: eventId })
               : href;
+            const secondaryLine = [
+              targetBadge,
+              item.author && item.author !== targetBadge && !targetBadge.includes(item.author) ? item.author : '',
+            ]
+              .filter(Boolean)
+              .join(' · ');
+
+            const openActionPopover = () => {
+              actionOpenedAtRef.current = Date.now();
+              setActionTarget({
+                item,
+                eventId,
+                href,
+                label,
+                sourceName,
+                category,
+                brandColor,
+                targetBadge,
+                relTime,
+                isUnread,
+                isBlockedPreview,
+              });
+            };
+
+            const onCardPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
+              if (event.button !== 0 || selectMode) return;
+              if ((event.target as HTMLElement | null)?.closest('button')) return;
+              cancelLongPress();
+              pressOriginRef.current = { x: event.clientX, y: event.clientY };
+              pressTimerRef.current = window.setTimeout(() => {
+                pressTimerRef.current = null;
+                pressOriginRef.current = null;
+                suppressClickIdRef.current = eventId || href;
+                if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+                  try {
+                    navigator.vibrate(12);
+                  } catch {
+                    /* ignore */
+                  }
+                }
+                openActionPopover();
+              }, 420);
+            };
+
+            const onCardPointerMove = (event: ReactPointerEvent<HTMLElement>) => {
+              if (!pressOriginRef.current) return;
+              const dx = event.clientX - pressOriginRef.current.x;
+              const dy = event.clientY - pressOriginRef.current.y;
+              if (dx * dx + dy * dy > 100) cancelLongPress();
+            };
 
             return (
               <article
                 key={eventId || href}
-                className={`sub-feed-card${isUnread ? ' is-unread' : ' is-read'}${hasCover ? ' has-cover' : ' no-cover'}${isBlockedPreview ? ' is-blocked-preview' : ''}${idx >= 12 ? ' is-deferred' : ''}`}
+                className={`sub-feed-card${isUnread ? ' is-unread' : ' is-read'}${hasCover ? ' has-cover' : ' no-cover'}${isBlockedPreview ? ' is-blocked-preview' : ''}${isSelected ? ' is-selected' : ''}${idx >= 12 ? ' is-deferred' : ''}`}
+                onPointerDown={onCardPointerDown}
+                onPointerMove={onCardPointerMove}
+                onPointerUp={cancelLongPress}
+                onPointerCancel={cancelLongPress}
+                onPointerLeave={cancelLongPress}
+                onContextMenu={(event) => {
+                  if (selectMode) return;
+                  event.preventDefault();
+                  cancelLongPress();
+                  openActionPopover();
+                }}
               >
                 {showMedia ? (
                   <div
@@ -1076,11 +1291,37 @@ export function SubscriptionUpdates({
                         </span>
                       </div>
                     )}
-                    {isUnread ? (
+                    {selectMode ? (
+                      <span
+                        className={`sub-feed-select-badge${isSelected ? ' is-checked' : ''}`}
+                        aria-hidden="true"
+                      >
+                        {isSelected ? '✓' : ''}
+                      </span>
+                    ) : isUnread ? (
                       <span className="sub-feed-unread-pill" aria-label={t('未读')}>
                         <i aria-hidden="true" />
                         {t('未读')}
                       </span>
+                    ) : null}
+                    {!selectMode ? (
+                      <button
+                        type="button"
+                        className="sub-feed-card-more"
+                        aria-label={`${t('更多操作')} · ${label}`}
+                        title={t('更多操作')}
+                        onClick={(event) => {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          openActionPopover();
+                        }}
+                      >
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                          <circle cx="5.5" cy="12" r="1.9" />
+                          <circle cx="12" cy="12" r="1.9" />
+                          <circle cx="18.5" cy="12" r="1.9" />
+                        </svg>
+                      </button>
                     ) : null}
                   </div>
                 ) : null}
@@ -1097,12 +1338,14 @@ export function SubscriptionUpdates({
                       />
                       <strong>{sourceName}</strong>
                     </span>
-                    {targetBadge ? (
-                      <span className="sub-feed-sub-label" title={targetLabels.join(' · ')}>
-                        {targetBadge}
+                    {!showMedia && selectMode ? (
+                      <span
+                        className={`sub-feed-select-inline${isSelected ? ' is-checked' : ''}`}
+                        aria-hidden="true"
+                      >
+                        {isSelected ? '✓' : ''}
                       </span>
-                    ) : null}
-                    {!showMedia && isUnread ? (
+                    ) : !showMedia && isUnread ? (
                       <span className="sub-feed-inline-unread" aria-label={t('未读')}>
                         <i aria-hidden="true" />
                         {t('未读')}
@@ -1113,6 +1356,25 @@ export function SubscriptionUpdates({
                         {relTime}
                       </time>
                     ) : null}
+                    {!showMedia && !selectMode ? (
+                      <button
+                        type="button"
+                        className="sub-feed-inline-more"
+                        aria-label={`${t('更多操作')} · ${label}`}
+                        title={t('更多操作')}
+                        onClick={(event) => {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          openActionPopover();
+                        }}
+                      >
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                          <circle cx="5.5" cy="12" r="1.9" />
+                          <circle cx="12" cy="12" r="1.9" />
+                          <circle cx="18.5" cy="12" r="1.9" />
+                        </svg>
+                      </button>
+                    ) : null}
                   </header>
 
                   <h3 className="sub-feed-title">
@@ -1121,8 +1383,18 @@ export function SubscriptionUpdates({
                       href={linkHref}
                       title={label}
                       onClick={(event) => {
+                        const keyId = eventId || href;
+                        if (suppressClickIdRef.current === keyId) {
+                          suppressClickIdRef.current = null;
+                          event.preventDefault();
+                          return;
+                        }
                         if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
                         event.preventDefault();
+                        if (selectMode) {
+                          toggleSelected(eventId);
+                          return;
+                        }
                         openSubscription(href, isUnread ? eventId : undefined, navigate);
                       }}
                     >
@@ -1130,58 +1402,19 @@ export function SubscriptionUpdates({
                     </a>
                   </h3>
 
-                  {item.author ? <p className="sub-feed-author">{item.author}</p> : null}
-                  {item.summary ? <p className="sub-feed-summary">{item.summary}</p> : null}
-
-                  <footer className="sub-feed-footer">
-                    <span className="sub-feed-footer-meta">
-                      {isBlockedPreview ? (
-                        <span className="sub-block-reason-pill" title={blockedReason ?? undefined}>
-                          {t('命中屏蔽词：{rule}', { rule: blockedReason ?? '' })}
-                        </span>
-                      ) : !isUnread ? (
-                        <span className="sub-feed-read-label">{t('已读')}</span>
-                      ) : null}
+                  {secondaryLine ? (
+                    <p className="sub-feed-subline" title={secondaryLine}>
+                      {secondaryLine}
+                    </p>
+                  ) : null}
+                  {viewMode === 'list' && item.summary ? (
+                    <p className="sub-feed-summary">{item.summary}</p>
+                  ) : null}
+                  {isBlockedPreview ? (
+                    <span className="sub-block-reason-pill" title={blockedReason ?? undefined}>
+                      {t('命中屏蔽词：{rule}', { rule: blockedReason ?? '' })}
                     </span>
-                    <div className="sub-feed-actions">
-                      {isUnread ? (
-                        <button
-                          type="button"
-                          className="chip sub-feed-btn"
-                          disabled={busy}
-                          onClick={() => void run(() => api.readEvents([eventId]))}
-                        >
-                          {t('标为已读')}
-                        </button>
-                      ) : null}
-                      {!isBlockedPreview ? (
-                        <button
-                          type="button"
-                          className="chip sub-feed-btn"
-                          disabled={busy}
-                          onClick={() =>
-                            setQuickBlockItem({
-                              source: item.source,
-                              workId: item.workId ?? item.contentId ?? item.content_id,
-                              title: label,
-                              author: item.author,
-                            })
-                          }
-                        >
-                          {t('屏蔽')}
-                        </button>
-                      ) : null}
-                      <button
-                        type="button"
-                        className="chip sub-feed-btn sub-feed-btn-del"
-                        disabled={busy}
-                        aria-label={t('删除订阅更新') + ' ' + label}
-                        onClick={() => void remove({ ...item, event_id: eventId })}
-                      >
-                        {t('删除')}
-                      </button>
-                    </div>
-                  </footer>
+                  ) : null}
                 </div>
               </article>
             );
@@ -1211,6 +1444,287 @@ export function SubscriptionUpdates({
           ) : null}
         </div>
       ) : null}
+
+      {selectMode ? (
+        <div className="download-floating-bar sub-floating-bar" role="region" aria-label={t('批量选择')}>
+          <span className="sub-floating-count">
+            {t('已选 {count}', { count: selectedIds.length })}
+          </span>
+          <button
+            type="button"
+            className="chip"
+            disabled={busy || !visibleIds.length}
+            onClick={() => setSelectedIds(allSelected ? [] : [...visibleIds])}
+          >
+            {t(allSelected ? '取消全选' : '全选')}
+          </button>
+          {selectedUnreadIds.length > 0 ? (
+            <button
+              type="button"
+              className="chip"
+              disabled={busy}
+              onClick={() => void markSelectedRead(selectedUnreadIds)}
+            >
+              {t('标为已读')}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="chip danger-action"
+            disabled={busy || !selectedIds.length}
+            onClick={() => void removeSelected(selectedIds)}
+          >
+            {t('删除')}
+          </button>
+          <button
+            type="button"
+            className="chip"
+            disabled={busy}
+            onClick={() => {
+              setSelectMode(false);
+              setSelectedIds([]);
+            }}
+          >
+            {t('取消')}
+          </button>
+        </div>
+      ) : null}
+
+      {actionTarget ? (
+        <div
+          className="sub-action-overlay"
+          role="presentation"
+          onClick={() => {
+            if (Date.now() - actionOpenedAtRef.current < 320) return;
+            setActionTarget(null);
+          }}
+        >
+          <div
+            className="sub-action-popover"
+            role="dialog"
+            aria-modal="true"
+            aria-label={actionTarget.label}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="sub-action-popover-head">
+              <SourceAvatar
+                sourceKey={actionTarget.item.source}
+                name={actionTarget.sourceName}
+                category={actionTarget.category}
+                brandColor={actionTarget.brandColor}
+                size="sm"
+              />
+              <div className="sub-action-popover-title-wrap">
+                <strong className="sub-action-popover-title">{actionTarget.label}</strong>
+                <span className="sub-action-popover-sub">
+                  {[actionTarget.sourceName, actionTarget.targetBadge, actionTarget.relTime]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </span>
+              </div>
+            </div>
+            <div className="sub-action-popover-list">
+              <button
+                type="button"
+                className="sub-action-item"
+                onClick={() => {
+                  const target = actionTarget;
+                  setActionTarget(null);
+                  openSubscription(target.href, target.isUnread ? target.eventId : undefined, navigate);
+                }}
+              >
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+                  <path d="M14 5h5v5M10 14 19 5M19 13v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                <span>{t('查看详情')}</span>
+              </button>
+              {actionTarget.isUnread ? (
+                <button
+                  type="button"
+                  className="sub-action-item"
+                  disabled={busy}
+                  onClick={() => {
+                    const id = actionTarget.eventId;
+                    setActionTarget(null);
+                    void run(() => api.readEvents([id]));
+                  }}
+                >
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                    <path d="m5 12.5 4.2 4.2L19 7" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                  <span>{t('标为已读')}</span>
+                </button>
+              ) : null}
+              {!actionTarget.isBlockedPreview ? (
+                <button
+                  type="button"
+                  className="sub-action-item"
+                  disabled={busy}
+                  onClick={() => {
+                    const target = actionTarget;
+                    setActionTarget(null);
+                    setQuickBlockItem({
+                      source: target.item.source,
+                      workId: target.item.workId ?? target.item.contentId ?? target.item.content_id,
+                      title: target.label,
+                      author: target.item.author,
+                    });
+                  }}
+                >
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+                    <circle cx="12" cy="12" r="8.5" />
+                    <path d="m6.2 6.2 11.6 11.6" strokeLinecap="round" />
+                  </svg>
+                  <span>{t('屏蔽')}</span>
+                </button>
+              ) : null}
+              {actionTarget.eventId ? (
+                <button
+                  type="button"
+                  className="sub-action-item"
+                  disabled={busy}
+                  onClick={() => {
+                    const id = actionTarget.eventId;
+                    setActionTarget(null);
+                    setSelectMode(true);
+                    setSelectedIds([id]);
+                  }}
+                >
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+                    <rect x="4" y="4" width="16" height="16" rx="3" />
+                    <path d="m8.5 12 2.4 2.4L15.8 9.5" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                  <span>{t('批量选择')}</span>
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="sub-action-item is-danger"
+                disabled={busy}
+                onClick={() => {
+                  const target = actionTarget;
+                  setActionTarget(null);
+                  void remove({ ...target.item, event_id: target.eventId });
+                }}
+              >
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+                  <path d="M4 7h16M9.5 4h5M9 11v6M15 11v6M6.5 7l1 12a1.5 1.5 0 0 0 1.5 1.4h6a1.5 1.5 0 0 0 1.5-1.4l1-12" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                <span>{t('删除')}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      <AdaptiveSheet
+        open={moreMenuOpen}
+        title={t('更多操作')}
+        closeLabel={t('取消')}
+        onClose={() => setMoreMenuOpen(false)}
+      >
+        <div className="sub-sheet-actions">
+          {hasUnread ? (
+            <button
+              type="button"
+              className="sub-action-item"
+              disabled={busy}
+              onClick={() => {
+                setMoreMenuOpen(false);
+                void run(() => write('/subscription-events/read-all', 'POST'));
+              }}
+            >
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                <path d="m4 12.5 4 4L18 6.5M10 12.5l4 4L22 8.5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              <span>{t('全部标为已读')}</span>
+            </button>
+          ) : null}
+          {visibleIds.length > 0 ? (
+            <button
+              type="button"
+              className="sub-action-item"
+              disabled={busy}
+              onClick={() => {
+                setMoreMenuOpen(false);
+                setSelectMode((prev) => {
+                  if (prev) setSelectedIds([]);
+                  return !prev;
+                });
+              }}
+            >
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+                <rect x="4" y="4" width="16" height="16" rx="3" />
+                <path d="m8.5 12 2.4 2.4L15.8 9.5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              <span>{t(selectMode ? '取消选择' : '批量选择')}</span>
+            </button>
+          ) : null}
+          {allItems.length > 0 ? (
+            <button
+              type="button"
+              className="sub-action-item is-danger"
+              disabled={busy}
+              onClick={() => {
+                setMoreMenuOpen(false);
+                void remove();
+              }}
+            >
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+                <path d="M4 7h16M9.5 4h5M9 11v6M15 11v6M6.5 7l1 12a1.5 1.5 0 0 0 1.5 1.4h6a1.5 1.5 0 0 0 1.5-1.4l1-12" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              <span>{t('清空订阅更新')}</span>
+            </button>
+          ) : null}
+        </div>
+      </AdaptiveSheet>
+
+      <AdaptiveSheet
+        open={sourcePickerOpen}
+        title={t('筛选来源')}
+        closeLabel={t('取消')}
+        onClose={() => setSourcePickerOpen(false)}
+      >
+        <div className="sub-source-picker-list">
+          <button
+            type="button"
+            className={`sub-source-picker-row${!sourceFilter ? ' active' : ''}`}
+            onClick={() => {
+              setSourceFilter('');
+              setSourcePickerOpen(false);
+            }}
+          >
+            <span className="sub-source-picker-name">{t('全部')}</span>
+            <span className="sub-source-picker-count">{allItems.length}</span>
+          </button>
+          {sourceCounts.map(([src, count]) => {
+            const meta = sourceMap.get(src);
+            const name = sourceNames[src] ?? String(meta?.manifest?.name ?? src);
+            const active = sourceFilter === src;
+            return (
+              <button
+                key={src}
+                type="button"
+                className={`sub-source-picker-row${active ? ' active' : ''}`}
+                onClick={() => {
+                  setSourceFilter(active ? '' : src);
+                  setSourcePickerOpen(false);
+                }}
+              >
+                <SourceAvatar
+                  sourceKey={src}
+                  name={name}
+                  category={String(meta?.manifest?.category ?? '')}
+                  brandColor={meta?.manifest?.color}
+                  size="sm"
+                />
+                <span className="sub-source-picker-name">{name}</span>
+                <span className="sub-source-picker-count">{count}</span>
+              </button>
+            );
+          })}
+        </div>
+      </AdaptiveSheet>
 
       <QuickBlockSheet
         open={quickBlockItem !== null}

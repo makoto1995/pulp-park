@@ -100,6 +100,7 @@ pub fn router() -> Router<Arc<AppState>> {
             get(get_tag_pack).put(install_tag_pack).delete(delete_tag_pack),
         )
         .route("/api/v1/translate", post(translate_text))
+        .route("/api/v1/search/translate", post(translate_search_keywords))
         .route(
             "/api/v1/novel-notes/{source}/{workId}",
             get(get_novel_notes).post(create_novel_note),
@@ -814,7 +815,11 @@ fn source_failure_code(err: &SourceFailure) -> &'static str {
         SourceFailure::Limit => "RATE_LIMITED",
         SourceFailure::Configuration => "CONFIG",
         SourceFailure::Parse => "PARSE",
-        SourceFailure::Dns | SourceFailure::Connection | SourceFailure::Network => "NETWORK",
+        SourceFailure::AddressRejected => "BLOCKED",
+        SourceFailure::Proxy
+        | SourceFailure::Dns
+        | SourceFailure::Connection
+        | SourceFailure::Network => "NETWORK",
         SourceFailure::Storage => "STORAGE",
         SourceFailure::Unavailable => "UNAVAILABLE",
     }
@@ -3184,6 +3189,58 @@ async fn translate_text(
     .await
     .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
     Ok(Json(json!({ "text": translated, "requestId": state.req_id() })))
+}
+
+async fn translate_search_keywords(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    let text = body["text"].as_str().unwrap_or("").trim().to_string();
+    let locales: Vec<String> = body["locales"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string))
+                .take(8)
+                .collect()
+        })
+        .unwrap_or_default();
+    if text.is_empty() || locales.is_empty() {
+        return Ok(Json(json!({ "translations": {}, "failed": 0, "requestId": state.req_id() })));
+    }
+    let svc = state.service.clone();
+    let (translations, failed) = tokio::task::spawn_blocking(move || {
+        let mut map = serde_json::Map::new();
+        let mut failed = 0usize;
+        for locale in locales {
+            let target = match locale.as_str() {
+                "zh-Hans" => "zh-CN",
+                "zh-Hant" => "zh-TW",
+                other => other,
+            };
+            if let Some(curated) = park_domain::curated_search_translation(&text, target) {
+                map.insert(locale, json!(curated));
+                continue;
+            }
+            match svc.translate_text(text.clone(), target.to_string(), Request::new()) {
+                Ok(raw) => {
+                    let norm = park_domain::normalize_search_translation(&text, target, &raw);
+                    if !norm.is_empty() {
+                        map.insert(locale, json!(norm));
+                    }
+                }
+                Err(_) => failed += 1,
+            }
+        }
+        (Value::Object(map), failed)
+    })
+    .await
+    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))?;
+    Ok(Json(json!({
+        "translations": translations,
+        "failed": failed,
+        "requestId": state.req_id(),
+    })))
 }
 
 async fn get_novel_notes(

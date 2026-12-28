@@ -228,6 +228,12 @@ pub(super) fn checked(value: Value) -> Result<Value> {
             {
                 SourceFailure::FirewallBlocked
             }
+            Some("BLOCKED") if value["error"]["diagnostics"]["reason"] == "PRIVATE_ADDRESS" => {
+                SourceFailure::AddressRejected
+            }
+            Some("NETWORK") if value["error"]["diagnostics"]["reason"] == "PROXY" => {
+                SourceFailure::Proxy
+            }
             Some("BLOCKED") => SourceFailure::AccessDenied,
             Some("HTTP") if value["error"]["status"] == 403 => SourceFailure::AccessDenied,
             Some("HTTP") if value["error"]["status"] == 401 => SourceFailure::LoginRequired,
@@ -598,7 +604,11 @@ fn failure_code(err: &SourceFailure) -> &'static str {
         SourceFailure::Limit => "RATE_LIMITED",
         SourceFailure::Configuration => "CONFIG",
         SourceFailure::Parse => "PARSE",
-        SourceFailure::Dns | SourceFailure::Connection | SourceFailure::Network => "NETWORK",
+        SourceFailure::Dns
+        | SourceFailure::AddressRejected
+        | SourceFailure::Proxy
+        | SourceFailure::Connection
+        | SourceFailure::Network => "NETWORK",
         SourceFailure::Storage => "STORAGE",
         SourceFailure::Unavailable => "UNAVAILABLE",
     }

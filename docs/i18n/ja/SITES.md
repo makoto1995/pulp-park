@@ -34,13 +34,13 @@ JM のカテゴリ画面ではタグを複数選択して並べ替えられま�
 | JAV | MissAV · JableTV · 123AV · SupJav |
 CamwhoresBay は新着、視聴数、評価、カテゴリ、タグ、プレイリストに対応。ランキングの期間は今日、今週、今月、全期間から選択できます。
 
-| 成人動画 | Pornhub · XVideos · xHamster · 91porn · SpankBang · Eporner · Thumbzilla · iXXX · TubeSafari · 肉视频 · Jiuse · 糖心Vlog |
+| 成人動画 | Pornhub · XVideos · xHamster · 91porn · SpankBang · Eporner · Thumbzilla · iXXX · TubeSafari · 肉视频 · Jiuse · 糖心Vlog · Porn4Fans · NotFans · XXTHOTS |
 | ショート動画 | Tik.porn · Fyptt · SOOP 短视频 · Pornhub Shorties · SWAG 短视频 · PopkonTV 短视频 · RedGifs · Fansly · 糖心Vlog |
 | AI ショートドラマ | 黄豆短剧 · 91短剧 · 黄果短剧 · 肉视频短剧 · 2048AIショートドラマ |
 | 録画 | KoreanBJ.club 录播 · SOOP 录播 · PopkonTV 录播 · CamwhoresBay 亚洲录播 |
 | ライブ配信 | Stripchat 亚洲直播 · CAM4 · SOOP · XloveCam · SinParty |
 | クリエイターコミュニティ | Pixiv · Reddit · X / Twitter · myfans.jp · pixivFANBOX · Telegram · contentnetwork |
-| 小説 | 禁忌書屋 · 色文網 · CA官能小説 · 69成人小説網 · Literotica · Lush Stories · StoriesOnline · 第一版主網 |
+| 小説 | 禁忌書屋 · 色文網 · CA官能小説 · 69成人小説網 · Literotica · Lush Stories · StoriesOnline · 第一版主網 · 筆趣小説 |
 | 酒場 | Chub AI · Character Tavern · RisuRealm |
 | ゲーム資料 | KUN Galgame · GalgameX · 次元茶馆 · 睡時ゲーム |
 | オンラインゲーム | itch.io · Gamcore · H-Flash · 2 Adult Flash Games |

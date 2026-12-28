@@ -1,4 +1,5 @@
 // 从地址栏恢复搜索条件，分别处理分组与混合分页。人工验证完成后只更新失败来源。
+import { knownTranslations, normalizeSearchTranslation } from '../search-language.js';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { StatusMessage } from '@hentai-park/design-system';
 import type { WorkTag } from '@hentai-park/domain-model';
@@ -521,6 +522,7 @@ export function ReverseSearch({ navigate }: { navigate: (to: string) => void }) 
 
 type SearchStatus = { source: string; status: string; code?: string; details?: unknown };
 type SearchBatch = {
+  keywords?: string[];
   items: ApiWork[];
   sources: SearchStatus[];
   nextCursor?: string | null;
@@ -551,6 +553,7 @@ async function queryGroup(
 ): Promise<SearchBatch> {
   const result = await api.search({ ...params, source, limit: 12 }, signal);
   return {
+    keywords: params.keywords,
     items: result.items,
     sources: Array.isArray(result.sources) ? result.sources : [],
     nextCursor: result.page?.nextCursor,
@@ -637,7 +640,17 @@ export function SearchPage({
   const [nextCursor, setNextCursor] = useState<string | null | undefined>(previous?.nextCursor);
   const [view, setView] = useState(initialView);
   const [loadedResults, setResults] = useState<ApiWork[]>(previous?.items ?? []);
-  const results = from || to ? loadedResults.filter(work => withinWorkDates(work, from, to)) : loadedResults;
+  const visible = from || to ? loadedResults.filter(work => withinWorkDates(work, from, to)) : loadedResults;
+  const rank = (work: ApiWork) => {
+    const terms = ((previous?.groups ?? groupBatches.current).get(work.source)?.keywords ?? [initialQuery]).filter(Boolean);
+    const title = work.title.toLowerCase();
+    const tags = (work.tags ?? []).map(tag => (tag.label + ' ' + (tag.keyword ?? '')).toLowerCase());
+    if (terms.some(term => work.workId === term || title === term.toLowerCase())) return 0;
+    return terms.some(term => title.includes(term.toLowerCase()) || tags.some(tag => tag.includes(term.toLowerCase()))) ? 1 : 2;
+  };
+  const results = grouped
+    ? visible.map(work => ({ work, priority: rank(work) })).sort((a, b) => a.priority - b.priority).map(row => row.work)
+    : visible;
   const [sourceResults, setSourceResults] = useState<SearchStatus[]>(
     previous?.sources ?? [],
   );
@@ -778,16 +791,28 @@ function detectQueryLanguage(text: string): string | undefined {
           const targetLocales = [...new Set(sourceLangMap.values())].filter(
             (lang) => lang !== detected && !(detected === 'zh-Hans' && lang === 'zh-Hant'),
           ).slice(0, 8);
-          if (targetLocales.length) {
+          const pendingLocales: string[] = [];
+          const trimmedQuery = initialQuery.trim();
+          for (const locale of targetLocales) {
+            const apiLocale = locale === 'zh-Hans' ? 'zh-CN' : locale === 'zh-Hant' ? 'zh-TW' : locale;
+            const known = knownTranslations[trimmedQuery]?.[apiLocale] ?? knownTranslations[trimmedQuery]?.[locale];
+            if (known) {
+              translatedByLang.set(locale, known);
+            } else {
+              pendingLocales.push(locale);
+            }
+          }
+          if (pendingLocales.length) {
             try {
               const res = await request<{ translations?: Record<string, string> }>('/api/v1/search/translate', {
                 method: 'POST',
-                body: JSON.stringify({ text: initialQuery.trim(), locales: targetLocales, confirmed: true }),
+                body: JSON.stringify({ text: trimmedQuery, locales: pendingLocales, confirmed: true, automatic: true }),
                 signal: controller.signal,
               });
               for (const [locale, value] of Object.entries(res.translations ?? {})) {
-                const clean = String(value ?? '').trim();
-                if (clean && clean.toLowerCase() !== initialQuery.trim().toLowerCase()) {
+                const apiLocale = locale === 'zh-Hans' ? 'zh-CN' : locale === 'zh-Hant' ? 'zh-TW' : locale;
+                const clean = normalizeSearchTranslation(value, apiLocale) ?? String(value ?? '').trim();
+                if (clean && clean.toLowerCase() !== trimmedQuery.toLowerCase()) {
                   translatedByLang.set(locale, clean);
                 }
               }

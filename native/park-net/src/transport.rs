@@ -78,6 +78,7 @@ struct PoolKey {
     host: String,
     port: u16,
     pinned: Option<IpAddr>,
+    resolver: Option<Url>,
 }
 
 struct H1Entry {
@@ -287,6 +288,9 @@ impl WireResponse {
 }
 
 impl Transport {
+    pub(crate) async fn proxy_for(&self, _url: &Url) -> Result<Option<Url>, Error> {
+        Ok(self.proxy.clone())
+    }
     pub fn new(proxy: Option<Url>, roots: RootCertStore) -> Result<Self, Error> {
         let tls = Self::tls_builder()?
             .with_root_certificates(roots)
@@ -728,6 +732,20 @@ impl Transport {
                 },
             );
 
+            let site_request = matches!(
+                session.purpose(),
+                crate::Purpose::Source
+                    | crate::Purpose::Media
+                    | crate::Purpose::ExternalImage
+                    | crate::Purpose::Translation
+            );
+            let resolver = site_request.then(crate::doh::current).flatten();
+            let addresses = if let Some(endpoint) = &resolver {
+                AddressPolicy::Custom(endpoint.clone())
+            } else {
+                addresses
+            };
+
             let host_str = url.host_str().ok_or(Error::Blocked)?.to_owned();
             let port = url.port_or_known_default().ok_or(Error::Blocked)?;
             let pool_key = PoolKey {
@@ -737,6 +755,7 @@ impl Transport {
                 host: host_str,
                 port,
                 pinned,
+                resolver,
             };
 
             let build_req = |is_h2: bool| -> Result<http::Request<Full<Bytes>>, Error> {
@@ -781,9 +800,15 @@ impl Transport {
                     let sender_choice = match pooled.take() {
                         Some(s) => s,
                         None => {
-                            let (socket, is_h2) =
-                                connect(url, pinned, self.proxy.as_ref(), tls.clone(), addresses)
-                                    .await?;
+                            let (socket, is_h2) = connect(
+                                self,
+                                url,
+                                pinned,
+                                self.proxy.as_ref(),
+                                tls.clone(),
+                                addresses.clone(),
+                            )
+                            .await?;
                             if is_h2 {
                                 let (sender, connection) =
                                     hyper::client::conn::http2::Builder::new(TokioExecutor::new())
@@ -1014,6 +1039,7 @@ mod tests {
             host: "example.com".to_owned(),
             port: 443,
             pinned: None,
+            resolver: None,
         };
         let key2 = PoolKey {
             partition: 2,

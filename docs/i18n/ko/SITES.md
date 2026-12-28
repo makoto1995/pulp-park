@@ -34,13 +34,13 @@ JM 카테고리에서 여러 태그를 조합하고 결과를 정렬할 수 있�
 | JAV | MissAV · JableTV · 123AV · SupJav |
 CamwhoresBay는 최신순, 조회수, 평점, 카테고리, 태그, 재생목록을 지원합니다. 순위 기간은 오늘, 이번 주, 이번 달, 전체 중에서 선택하세요.
 
-| 성인 영상 | Pornhub · XVideos · xHamster · 91porn · SpankBang · Eporner · Thumbzilla · iXXX · TubeSafari · 肉视频 · Jiuse · TangxinVlog |
+| 성인 영상 | Pornhub · XVideos · xHamster · 91porn · SpankBang · Eporner · Thumbzilla · iXXX · TubeSafari · 肉视频 · Jiuse · TangxinVlog · Porn4Fans · NotFans · XXTHOTS |
 | 짧은 영상 | Tik.porn · Fyptt · SOOP 短视频 · Pornhub Shorties · SWAG 短视频 · PopkonTV 短视频 · RedGifs · Fansly · TangxinVlog |
 | AI 단편 드라마 | 黄豆短剧 · 91短剧 · 黄果短剧 · 肉视频短剧 · 2048AI 숏드라마 |
 | 녹화 | KoreanBJ.club 录播 · SOOP 录播 · PopkonTV 录播 · CamwhoresBay 亚洲录播 |
 | 라이브 | Stripchat 亚洲直播 · CAM4 · SOOP · XloveCam · SinParty |
 | 창작 커뮤니티 | Pixiv · 레딧 · X / 트위터 · myfans.jp · pixivFANBOX · 텔레그램 · contentnetwork |
-| 소설 | Cool18 · Book18 · Canovel · 69story · Literotica · Lush Stories · StoriesOnline · Diyibanzhu |
+| 소설 | Cool18 · Book18 · Canovel · 69story · Literotica · Lush Stories · StoriesOnline · Diyibanzhu · Biqu100 |
 | 선술집 | Chub AI · Character Tavern · RisuRealm |
 | 게임 자료 | KUN Galgame · GalgameX · 次元茶馆 · Shuishi 게임 |
 | 온라인 게임 | itch.io · Gamcore · H-Flash · 2 Adult Flash Games |

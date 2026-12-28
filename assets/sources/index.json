@@ -508,6 +508,36 @@
       "minAppVersion": "0.13.6"
     },
     {
+      "key": "porn4fans",
+      "name": "Porn4Fans",
+      "version": "0.0.1",
+      "type": "video",
+      "category": "adult",
+      "file": "porn4fans.js",
+      "description": "OnlyFans 精选与热门视频，支持分类、搜索和多画质 MP4 播放",
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "notfans",
+      "name": "NotFans",
+      "version": "0.0.1",
+      "type": "video",
+      "category": "adult",
+      "file": "notfans.js",
+      "description": "OnlyFans 热门泄露视频，支持榜单、最新更新、搜索与 MP4 播放",
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "xxthots",
+      "name": "XXTHOTS",
+      "version": "0.0.1",
+      "type": "video",
+      "category": "adult",
+      "file": "xxthots.js",
+      "description": "OnlyFans 热门视频站，支持热门、好评、最新、分类、搜索与 MP4 播放",
+      "minAppVersion": "0.13.6"
+    },
+    {
       "key": "tikporn",
       "name": "Tik.porn",
       "version": "0.0.12",
@@ -963,6 +993,16 @@
       "type": "novel",
       "category": "novel",
       "file": "diyibanzhu.js",
+      "minAppVersion": "0.13.6"
+    },
+    {
+      "key": "biqu100",
+      "name": "笔趣小说",
+      "description": "中文连载与精品小说站，支持排行榜、分类书库、完本、搜索、完整目录与自动转码阅读",
+      "version": "0.0.1",
+      "type": "novel",
+      "category": "novel",
+      "file": "biqu100.js",
       "minAppVersion": "0.13.6"
     },
     {
