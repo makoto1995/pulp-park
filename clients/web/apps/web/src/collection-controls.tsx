@@ -1,12 +1,13 @@
 import { DownloadLines } from './shared/download-lines.js';
 import { uuid } from './uuid.js';
-import {t} from './i18n.js';
-import { useContext, useEffect, useRef, useState, useId, type ReactNode } from 'react';
+import { t } from './i18n.js';
+import { useContext, useEffect, useMemo, useRef, useState, useId, type ReactNode } from 'react';
 import { StatusMessage, confirmAction } from '@hentai-park/design-system';
 import { workIdentityKey } from '@hentai-park/domain-model';
-import { api,request, allPages, type ApiChapter, type DownloadTask } from './api.js';
+import { api, request, allPages, type ApiChapter, type DownloadTask } from './api.js';
 import { AppNavigate, CategoryCatalog, navigateClick } from './app/app-context.js';
-import { dedupeDownload, useSharedState } from './native.js';
+import { dedupeDownload, useBackDismissable, useSharedState } from './native.js';
+import { useServerVersion } from './page-ui.js';
 
 const message = (error: unknown) => error instanceof Error ? error.message : t("请求未能完成。");
 function categoryIds(text: string) { const ids = [...new Set(text.split(/\r?\n/).map(value => value.trim()).filter(Boolean))]; if (ids.length > 128 || ids.some(value => value.length > 128 || !/^[A-Za-z0-9_][A-Za-z0-9._:-]*$/.test(value) || /^[A-Za-z][A-Za-z0-9+.-]*:/.test(value))) throw new Error(t("分类ID格式无效：每项最长128字符，以字母、数字或下划线开头，可含点、短横线和冒号，不接受网址；最多128项。")); return ids; }
@@ -49,64 +50,196 @@ export function CategoryEditor({ source, workId, title, label = t('编辑收藏�
 
 type Submission = { task?: DownloadTask; error?: string };
 type ReadUpdate = Pick<ApiChapter, 'chapterId' | 'readState' | 'version'>;
-export function ChapterDownloads({ source, workId, chapters, renderChapter, isVideo = false, allowDownload = true, hasMore = false }: { source: string; workId: string; chapters: ApiChapter[]; renderChapter: (chapter: ApiChapter) => ReactNode; isVideo?: boolean; allowDownload?: boolean; hasMore?: boolean }) {
+
+const chapterDownloadStatusLabel = (task: DownloadTask): { text: string; tone: 'done' | 'active' | 'failed' | 'paused' } => {
+  if (task.status === 'completed') return { text: t('已下载'), tone: 'done' };
+  if (task.status === 'failed') return { text: t('下载失败'), tone: 'failed' };
+  if (task.status === 'paused') return { text: t('已暂停'), tone: 'paused' };
+  if (task.status === 'running') {
+    const total = task.totalCount ?? 0;
+    const pct = total > 0 ? Math.min(99, Math.round(((task.completedCount ?? 0) / total) * 100)) : 0;
+    return { text: pct > 0 ? `${t('下载中')} ${pct}%` : t('下载中'), tone: 'active' };
+  }
+  return { text: t('等待下载'), tone: 'active' };
+};
+
+export function ChapterDownloads({
+  source,
+  workId,
+  chapters,
+  renderChapter,
+  isVideo = false,
+  allowDownload = true,
+  hasMore = false,
+}: {
+  source: string;
+  workId: string;
+  chapters: ApiChapter[];
+  renderChapter: (chapter: ApiChapter) => ReactNode;
+  isVideo?: boolean;
+  allowDownload?: boolean;
+  hasMore?: boolean;
+}) {
   const navigate = useContext(AppNavigate);
+  const downloadVersion = useServerVersion(['download.statusChanged']);
+  const [existingTasks, setExistingTasks] = useState<DownloadTask[]>([]);
   const [pendingLines, setPendingLines] = useState<{ items: ApiChapter[]; retry: boolean }>();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [results, setResults] = useState<Record<string, Submission>>({});
-  const [busy, setBusy] = useState(false), [total, setTotal] = useState(0), [submitted, setSubmitted] = useState(0);
-  const [selecting, setSelecting] = useState(false), [reversed, setReversed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [total, setTotal] = useState(0);
+  const [submitted, setSubmitted] = useState(0);
+  const [selecting, setSelecting] = useState(false);
+  const [reversed, setReversed] = useState(false);
   const [readUpdates, setReadUpdates] = useState<Record<string, ReadUpdate>>({});
-  const [readMessage, setReadMessage] = useState(''), [readError, setReadError] = useState('');
-  const alive = useRef(true), selectButton = useRef<HTMLButtonElement>(null), selectionTools = useRef<HTMLDivElement>(null);
-  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  const [readMessage, setReadMessage] = useState('');
+  const [readError, setReadError] = useState('');
+  const alive = useRef(true);
+  const selectButton = useRef<HTMLButtonElement>(null);
+  const selectionTools = useRef<HTMLDivElement>(null);
+  const lastToggledIndex = useRef<number | null>(null);
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!allowDownload) {
+      setExistingTasks([]);
+      return;
+    }
+    let cancelled = false;
+    void allPages(api.downloads)
+      .then((all) => {
+        if (!cancelled) {
+          setExistingTasks(all.filter((task) => task.source === source && task.workId === workId && !task.damaged));
+        }
+      })
+      .catch(() => {
+        /* Non-blocking download status lookup */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [source, workId, allowDownload, downloadVersion]);
+
+  const taskByChapter = useMemo(() => {
+    const map = new Map<string, DownloadTask>();
+    for (const task of existingTasks) {
+      if (task.chapterId) map.set(task.chapterId, task);
+    }
+    for (const [cid, sub] of Object.entries(results)) {
+      if (sub.task && !map.has(cid)) map.set(cid, sub.task);
+    }
+    return map;
+  }, [existingTasks, results]);
+
   useEffect(() => {
     const syncSelection = () => {
       const active = window.location.hash === '#chapter-downloads';
       setSelecting(active);
-      if (!active) setSelected(new Set());
+      if (!active) {
+        setSelected(new Set());
+        lastToggledIndex.current = null;
+      }
     };
     syncSelection();
     window.addEventListener('hashchange', syncSelection);
     return () => window.removeEventListener('hashchange', syncSelection);
   }, []);
-  useEffect(() => { if (selecting) selectionTools.current?.querySelector<HTMLButtonElement>('button')?.focus({preventScroll:true}); }, [selecting]);
-  const rows = chapters.map(chapter => { const update = readUpdates[chapter.chapterId]; return update && update.version >= chapter.version ? {...chapter, ...update} : chapter; });
-  const eligible = rows.filter(chapter => !chapter.nodeType || ['audio','video','image','script','subtitle'].includes(chapter.nodeType));
-  const eligibleIds = new Set(eligible.map(chapter => chapter.chapterId));
-  const chosen = eligible.filter(chapter => selected.has(chapter.chapterId));
+
+  useEffect(() => {
+    if (selecting) selectionTools.current?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
+  }, [selecting]);
+
+  const rows = chapters.map((chapter) => {
+    const update = readUpdates[chapter.chapterId];
+    return update && update.version >= chapter.version ? { ...chapter, ...update } : chapter;
+  });
+  const eligible = rows.filter(
+    (chapter) => !chapter.nodeType || ['audio', 'video', 'image', 'script', 'subtitle'].includes(chapter.nodeType),
+  );
+  const eligibleIds = new Set(eligible.map((chapter) => chapter.chapterId));
+  const chosen = eligible.filter((chapter) => selected.has(chapter.chapterId));
   const allChosen = chosen.length > 0 && chosen.length === eligible.length;
+  const downloadedCount = eligible.filter((chapter) => taskByChapter.get(chapter.chapterId)?.status === 'completed').length;
+  const undownloadedIds = eligible
+    .filter((chapter) => {
+      const st = taskByChapter.get(chapter.chapterId)?.status;
+      return st !== 'completed' && st !== 'running' && st !== 'queued';
+    })
+    .map((chapter) => chapter.chapterId);
+
   const visibleKey = JSON.stringify([...eligibleIds]);
   useEffect(() => {
     const valid = new Set<string>(JSON.parse(visibleKey));
-    setSelected(prior => [...prior].every(id => valid.has(id)) ? prior : new Set([...prior].filter(id => valid.has(id))));
+    setSelected((prior) =>
+      [...prior].every((id) => valid.has(id)) ? prior : new Set([...prior].filter((id) => valid.has(id))),
+    );
   }, [visibleKey]);
-  const failed = eligible.filter(chapter => results[chapter.chapterId]?.error);
-  const accepted = Object.values(results).filter(result => result.task).length;
-  const unread = eligible.filter(chapter => chapter.readState !== 'read').length;
-  const previous = chosen.length === 1 ? eligible.slice(0, eligible.findIndex(chapter => chapter.chapterId === chosen[0]!.chapterId)) : [];
+
+  const failed = eligible.filter((chapter) => results[chapter.chapterId]?.error);
+  const accepted = Object.values(results).filter((result) => result.task).length;
+  const unread = eligible.filter((chapter) => chapter.readState !== 'read').length;
+  const previous =
+    chosen.length === 1 ? eligible.slice(0, eligible.findIndex((chapter) => chapter.chapterId === chosen[0]!.chapterId)) : [];
   const ordered = reversed ? [...rows].reverse() : rows;
+
   const beginSelection = () => {
-    if (window.location.hash !== '#chapter-downloads')
-      window.history.pushState({...window.history.state, chapterSelection: true}, '', '#chapter-downloads');
+    if (window.location.hash !== '#chapter-downloads') {
+      window.history.pushState({ ...window.history.state, chapterSelection: true }, '', '#chapter-downloads');
+    }
     setSelecting(true);
   };
+
   const finishSelection = () => {
     setSelected(new Set());
+    lastToggledIndex.current = null;
     setSelecting(false);
     if (window.location.hash === '#chapter-downloads') {
       if (window.history.state?.chapterSelection) window.history.back();
       else window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
     }
-    requestAnimationFrame(() => selectButton.current?.focus({preventScroll:true}));
+    requestAnimationFrame(() => selectButton.current?.focus({ preventScroll: true }));
   };
+
+  useBackDismissable(selecting && !busy && !pendingLines, finishSelection);
+
+  const toggleChapterSelection = (orderedIndex: number, chapterId: string, shiftKey = false) => {
+    setSelected((values) => {
+      const next = new Set(values);
+      if (shiftKey && lastToggledIndex.current !== null && lastToggledIndex.current !== orderedIndex) {
+        const start = Math.min(lastToggledIndex.current, orderedIndex);
+        const end = Math.max(lastToggledIndex.current, orderedIndex);
+        const shouldSelect = !values.has(chapterId);
+        for (let i = start; i <= end; i++) {
+          const row = ordered[i];
+          if (row && eligibleIds.has(row.chapterId)) {
+            if (shouldSelect) next.add(row.chapterId);
+            else next.delete(row.chapterId);
+          }
+        }
+      } else {
+        if (next.has(chapterId)) next.delete(chapterId);
+        else next.add(chapterId);
+      }
+      return next;
+    });
+    lastToggledIndex.current = orderedIndex;
+  };
+
   const submit = async (items: ApiChapter[], retry = false, lines?: Map<string, string>) => {
     if (busy || !allowDownload || !items.length) return;
     if (isVideo && !lines) {
       setPendingLines({ items, retry });
       return;
     }
-    setBusy(true); setTotal(items.length); setSubmitted(0);
+    setBusy(true);
+    setTotal(items.length);
+    setSubmitted(0);
     for (let index = 0; index < items.length; index++) {
       const chapter = items[index]!;
       const lineKey = lines?.get(chapter.chapterId) || undefined;
@@ -126,54 +259,304 @@ export function ChapterDownloads({ source, workId, chapters, renderChapter, isVi
       } catch (reason) {
         result = { error: message(reason) };
       }
-      if (alive.current) { setResults(values => ({ ...values, [chapter.chapterId]: result })); setSubmitted(index + 1); }
+      if (alive.current) {
+        setResults((values) => ({ ...values, [chapter.chapterId]: result }));
+        setSubmitted(index + 1);
+      }
     }
     if (alive.current) {
       setBusy(false);
+      window.dispatchEvent(new Event('hp:invalidate'));
       if (!retry) finishSelection();
     }
   };
+
   const mark = async (items: ApiChapter[], readState: 'read' | 'unread') => {
     if (busy || !items.length) return;
-    setBusy(true); setReadError(''); setReadMessage(t('正在保存已读状态…'));
+    setBusy(true);
+    setReadError('');
+    setReadMessage(t('正在保存已读状态…'));
     try {
       for (let offset = 0; offset < items.length; offset += 200) {
         const batch = items.slice(offset, offset + 200);
-        const result = await request<{items: ReadUpdate[]}>('/api/v1/works/' + encodeURIComponent(source) + '/' + encodeURIComponent(workId) + '/chapters/read-state', {method:'POST', body:JSON.stringify({chapters:batch.map(chapter=>({chapterId:chapter.chapterId,version:chapter.version})),readState,requestKey:uuid()})});
-        if (alive.current) { setReadUpdates(values => ({...values,...Object.fromEntries(result.items.map(item=>[item.chapterId,item]))})); setSelected(values=>new Set([...values].filter(id=>!result.items.some(item=>item.chapterId===id)))); setReadMessage(t('已更新已读状态') + ' · ' + Math.min(offset + 200, items.length) + ' / ' + items.length); }
+        const result = await request<{ items: ReadUpdate[] }>(
+          '/api/v1/works/' + encodeURIComponent(source) + '/' + encodeURIComponent(workId) + '/chapters/read-state',
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              chapters: batch.map((chapter) => ({ chapterId: chapter.chapterId, version: chapter.version })),
+              readState,
+              requestKey: uuid(),
+            }),
+          },
+        );
+        if (alive.current) {
+          setReadUpdates((values) => ({ ...values, ...Object.fromEntries(result.items.map((item) => [item.chapterId, item])) }));
+          setSelected((values) => new Set([...values].filter((id) => !result.items.some((item) => item.chapterId === id))));
+          setReadMessage(t('已更新已读状态') + ' · ' + Math.min(offset + 200, items.length) + ' / ' + items.length);
+        }
       }
       if (alive.current) finishSelection();
-    } catch (reason) { if (alive.current) { setReadError(message(reason)); } }
-    finally { if (alive.current) setBusy(false); }
+    } catch (reason) {
+      if (alive.current) setReadError(message(reason));
+    } finally {
+      if (alive.current) setBusy(false);
+    }
   };
-  return <section id="chapter-downloads" tabIndex={-1} className="chapter-downloads" aria-label={t(isVideo ? '选集' : '章节')}
-    onKeyDown={event => {
-      if (event.key === 'Escape' && selecting && !busy) {
-        event.preventDefault();
-        event.stopPropagation();
-        finishSelection();
-      }
-    }}>
-    {!selecting ? <div className="section-header"><h2>{t(isVideo ? '选集' : '章节')} · {hasMore ? t('已加载') + ' ' : ''}{rows.length}{!isVideo && unread ? '（' + t('未读') + ' ' + unread + '）' : ''}</h2>{(rows.length > 1 || (eligible.length > 0 && !(isVideo && rows.length === 1))) ? <div className="action-row">{rows.length > 1 ? <button className="chip" disabled={busy} onClick={()=>setReversed(value=>!value)} aria-label={t('切换章节排序')}>{t(reversed ? '倒序' : '正序')}</button> : null}{eligible.length > 0 && !(isVideo && rows.length === 1) ? <button ref={selectButton} className="chip" disabled={busy} onClick={beginSelection}>{t('选择章节')}</button> : null}</div> : null}</div> :
-      <div ref={selectionTools} className="chapter-download-tools" role="group" aria-label={t('章节选择操作')}><div className="action-row"><button className="chip" disabled={busy} onClick={finishSelection}>{t('取消选择')}</button><span>{t('已选 ')}{chosen.length}</span><button className="chip" disabled={busy || !eligible.length} onClick={()=>setSelected(allChosen ? new Set() : new Set(eligibleIds))}>{t(allChosen ? '取消全选' : '全选已加载章节')}</button>{allowDownload ? <button className="chip" disabled={busy || !chosen.length} onClick={()=>void submit(chosen)}>{t('下载所选章节')}</button> : null}</div>{!isVideo ? <div className="action-row"><button className="chip" disabled={busy || !chosen.length} onClick={()=>void mark(chosen,'read')}>{t('标为已读')}</button><button className="chip" disabled={busy || !chosen.length} onClick={()=>void mark(chosen,'unread')}>{t('标为未读')}</button>{chosen.length === 1 ? <button className="chip" disabled={busy || !previous.length} onClick={()=>void mark(previous,'read')}>{t('此前已加载章节标为已读')}</button> : null}</div> : null}{allowDownload && busy && total > submitted ? <p>{t('已接收任务会在后台继续。请等待提交结束后再关闭页面。')}</p> : null}</div>}
 
-    {pendingLines ? (
-      <DownloadLines
-        source={source}
-        workId={workId}
-        chapters={pendingLines.items}
-        cancel={() => setPendingLines(undefined)}
-        confirm={(lines) => {
-          const target = pendingLines;
-          setPendingLines(undefined);
-          void submit(target.items, target.retry, lines);
-        }}
-      />
-    ) : null}
+  return (
+    <section
+      id="chapter-downloads"
+      tabIndex={-1}
+      className={`chapter-downloads${selecting ? ' is-selecting' : ''}`}
+      aria-label={t(isVideo ? '选集' : '章节')}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && selecting && !busy) {
+          event.preventDefault();
+          event.stopPropagation();
+          finishSelection();
+        }
+      }}
+    >
+      {!selecting ? (
+        <div className="section-header chapter-section-header">
+          <div className="chapter-section-title">
+            <h2>
+              {t(isVideo ? '选集' : '章节')} · {hasMore ? t('已加载') + ' ' : ''}
+              {rows.length}
+            </h2>
+            <span className="chapter-section-meta">
+              {!isVideo && unread ? `${t('未读')} ${unread}` : null}
+              {!isVideo && unread && downloadedCount > 0 ? ' · ' : null}
+              {downloadedCount > 0 ? `${t('已下载')} ${downloadedCount}/${eligible.length}` : null}
+            </span>
+          </div>
+          {rows.length > 1 || (eligible.length > 0 && !(isVideo && rows.length === 1)) ? (
+            <div className="action-row" style={{ margin: 0 }}>
+              {rows.length > 1 ? (
+                <button
+                  type="button"
+                  className="chip"
+                  disabled={busy}
+                  onClick={() => setReversed((value) => !value)}
+                  aria-label={t('切换章节排序')}
+                >
+                  {t(reversed ? '倒序' : '正序')}
+                </button>
+              ) : null}
+              {eligible.length > 0 && !(isVideo && rows.length === 1) ? (
+                <button ref={selectButton} type="button" className="chip" disabled={busy} onClick={beginSelection}>
+                  {allowDownload ? t('批量下载') : t('选择章节')}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : (
+        <div ref={selectionTools} className="chapter-download-tools" role="group" aria-label={t('章节选择操作')}>
+          <div className="chapter-select-bar-head">
+            <strong>
+              {t('已选 {value0}', { value0: chosen.length })} / {eligible.length}
+            </strong>
+            <div className="chapter-select-quick">
+              <button
+                type="button"
+                className="chip"
+                disabled={busy || !eligible.length}
+                onClick={() => setSelected(allChosen ? new Set() : new Set(eligibleIds))}
+              >
+                {t(allChosen ? '取消全选' : '全选已加载章节')}
+              </button>
+              {allowDownload && undownloadedIds.length > 0 && undownloadedIds.length < eligible.length ? (
+                <button
+                  type="button"
+                  className="chip"
+                  disabled={busy}
+                  onClick={() => setSelected(new Set(undownloadedIds))}
+                >
+                  {t('仅选未下载')} ({undownloadedIds.length})
+                </button>
+              ) : null}
+              {eligible.length > 1 ? (
+                <button
+                  type="button"
+                  className="chip"
+                  disabled={busy}
+                  onClick={() =>
+                    setSelected((prior) => new Set([...eligibleIds].filter((id) => !prior.has(id))))
+                  }
+                >
+                  {t('反选')}
+                </button>
+              ) : null}
+              {rows.length > 1 ? (
+                <button
+                  type="button"
+                  className="chip"
+                  disabled={busy}
+                  onClick={() => setReversed((value) => !value)}
+                  aria-label={t('切换章节排序')}
+                >
+                  {t(reversed ? '倒序' : '正序')}
+                </button>
+              ) : null}
+            </div>
+          </div>
+          {allowDownload && busy && total > submitted ? (
+            <p className="chapter-select-progress">
+              {t('正在提交 ')}
+              {submitted} / {total} · {t('已接收任务会在后台继续。请等待提交结束后再关闭页面。')}
+            </p>
+          ) : null}
+        </div>
+      )}
 
-    <ul className={'chapter-list ' + (rows.length >= 4 && !rows.some(chapter => chapter.nodeType === 'directory') ? 'chapter-list-multi' : 'chapter-list-single')}>{ordered.map(chapter=><li key={chapter.chapterId}>{selecting && eligible.includes(chapter) ? <label className="chapter-select"><input type="checkbox" aria-label={t('选择章节') + ' ' + chapter.title} checked={selected.has(chapter.chapterId)} disabled={busy} onChange={event=>setSelected(values=>{const next=new Set(values);if(event.target.checked)next.add(chapter.chapterId);else next.delete(chapter.chapterId);return next;})}/></label> : null}{renderChapter(chapter)}</li>)}</ul>
-    {readMessage ? <p role="status">{readMessage}</p> : null}{readError ? <StatusMessage tone="danger" title={t('已读状态保存失败')}>{readError}<button className="chip" disabled={busy} onClick={()=>window.dispatchEvent(new Event('hp:retry-read'))}>{t('重新读取章节')}</button></StatusMessage> : null}
-    {total > 0 ? <p role="status">{busy && total > submitted ? t('正在提交 ') + submitted + ' / ' + total : t('提交结束')} · {accepted}{t(' 项已接收，')}{failed.length}{t(' 项未提交')} <a href="/downloads" onClick={(event) => navigateClick(event, navigate, '/downloads')}>{t('查看下载任务')}</a></p> : null}
-    {failed.length ? <><button className="chip" disabled={busy} onClick={()=>void submit(failed, true)}>{t('重试失败章节')}</button><ul className="download-failures">{failed.map(chapter=><li key={chapter.chapterId}>{chapter.title}：{results[chapter.chapterId]?.error}<button className="chip" disabled={busy} aria-label={t('重试下载 ') + chapter.title} onClick={()=>void submit([chapter], true)}>{t('重试此章')}</button></li>)}</ul></> : null}
-  </section>;
+      {pendingLines ? (
+        <DownloadLines
+          source={source}
+          workId={workId}
+          chapters={pendingLines.items}
+          cancel={() => setPendingLines(undefined)}
+          confirm={(lines) => {
+            const target = pendingLines;
+            setPendingLines(undefined);
+            void submit(target.items, target.retry, lines);
+          }}
+        />
+      ) : null}
+
+      <ul
+        className={
+          'chapter-list ' +
+          (rows.length >= 4 && !rows.some((chapter) => chapter.nodeType === 'directory') ? 'chapter-list-multi' : 'chapter-list-single')
+        }
+      >
+        {ordered.map((chapter, orderedIndex) => {
+          const isEligible = eligibleIds.has(chapter.chapterId);
+          const isSelected = selected.has(chapter.chapterId);
+          const dlTask = taskByChapter.get(chapter.chapterId);
+          const dlBadge = dlTask ? chapterDownloadStatusLabel(dlTask) : null;
+          return (
+            <li
+              key={chapter.chapterId}
+              className={`chapter-list-row${selecting && isEligible ? ' is-selectable' : ''}${isSelected ? ' is-selected' : ''}`}
+              onClick={
+                selecting && isEligible
+                  ? (event) => {
+                      const target = event.target as HTMLElement | null;
+                      if (target?.closest('input[type="checkbox"]')) return;
+                      event.preventDefault();
+                      toggleChapterSelection(orderedIndex, chapter.chapterId, event.shiftKey);
+                    }
+                  : undefined
+              }
+            >
+              {selecting && isEligible ? (
+                <label className="chapter-select">
+                  <input
+                    type="checkbox"
+                    aria-label={t('选择章节') + ' ' + chapter.title}
+                    checked={isSelected}
+                    disabled={busy}
+                    onChange={(event) => {
+                      const nativeEvent = event.nativeEvent as MouseEvent;
+                      toggleChapterSelection(orderedIndex, chapter.chapterId, Boolean(nativeEvent?.shiftKey));
+                    }}
+                  />
+                </label>
+              ) : null}
+              <div className="chapter-row-content">{renderChapter(chapter)}</div>
+              {dlBadge ? (
+                <span className={`chapter-dl-badge is-${dlBadge.tone}`} title={dlBadge.text}>
+                  {dlBadge.text}
+                </span>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+
+      {selecting ? (
+        <div className="download-floating-bar chapter-select-floating" role="toolbar" aria-label={t('章节选择操作')}>
+          <span className="download-floating-count">
+            {busy && total > 0
+              ? `${submitted}/${total}`
+              : t('已选 {value0}', { value0: chosen.length })}
+          </span>
+          {allowDownload ? (
+            <button
+              type="button"
+              className="chip download-primary-chip"
+              disabled={busy || !chosen.length}
+              onClick={() => void submit(chosen)}
+            >
+              {t('下载所选章节')}
+              {chosen.length > 0 ? ` (${chosen.length})` : ''}
+            </button>
+          ) : null}
+          {!isVideo ? (
+            <>
+              <button type="button" className="chip" disabled={busy || !chosen.length} onClick={() => void mark(chosen, 'read')}>
+                {t('标为已读')}
+              </button>
+              <button type="button" className="chip" disabled={busy || !chosen.length} onClick={() => void mark(chosen, 'unread')}>
+                {t('标为未读')}
+              </button>
+              {chosen.length === 1 && previous.length > 0 ? (
+                <button type="button" className="chip" disabled={busy} onClick={() => void mark(previous, 'read')}>
+                  {t('此前已加载章节标为已读')}
+                </button>
+              ) : null}
+            </>
+          ) : null}
+          <button type="button" className="chip" disabled={busy} onClick={finishSelection}>
+            {t('取消选择')}
+          </button>
+        </div>
+      ) : null}
+
+      {readMessage ? <p role="status">{readMessage}</p> : null}
+      {readError ? (
+        <StatusMessage tone="danger" title={t('已读状态保存失败')}>
+          {readError}
+          <button className="chip" disabled={busy} onClick={() => window.dispatchEvent(new Event('hp:retry-read'))}>
+            {t('重新读取章节')}
+          </button>
+        </StatusMessage>
+      ) : null}
+      {total > 0 ? (
+        <p role="status">
+          {busy && total > submitted ? t('正在提交 ') + submitted + ' / ' + total : t('提交结束')} · {accepted}
+          {t(' 项已接收，')}
+          {failed.length}
+          {t(' 项未提交')}{' '}
+          <a href="/downloads" onClick={(event) => navigateClick(event, navigate, '/downloads')}>
+            {t('查看下载任务')}
+          </a>
+        </p>
+      ) : null}
+      {failed.length ? (
+        <>
+          <button className="chip" disabled={busy} onClick={() => void submit(failed, true)}>
+            {t('重试失败章节')}
+          </button>
+          <ul className="download-failures">
+            {failed.map((chapter) => (
+              <li key={chapter.chapterId}>
+                {chapter.title}：{results[chapter.chapterId]?.error}
+                <button
+                  className="chip"
+                  disabled={busy}
+                  aria-label={t('重试下载 ') + chapter.title}
+                  onClick={() => void submit([chapter], true)}
+                >
+                  {t('重试此章')}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+    </section>
+  );
 }

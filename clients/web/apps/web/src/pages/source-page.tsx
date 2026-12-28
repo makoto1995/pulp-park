@@ -133,70 +133,120 @@ export function SourcePackageReview({
   onCancel: () => void;
 }) {
   const candidate = item.candidate;
+  const title = action === 'install' ? t('安装前审阅') : t('更新前审阅');
+  const handleClose = () => {
+    if (!busy) onCancel();
+  };
+  useBackDismissable(true, handleClose);
+
   if (!candidate) {
     return (
-      <StatusMessage tone="danger" title={t('没有可信候选包')}>
-        {t('服务端未提供可审阅的安装包，无法确认安装或更新。')}
-      </StatusMessage>
+      <AdaptiveSheet
+        open
+        title={title}
+        closeLabel={t('关闭')}
+        onClose={handleClose}
+        footer={
+          <div className="source-review-footer">
+            <button type="button" className="secondary-link" disabled={busy} onClick={handleClose}>
+              {t('关闭')}
+            </button>
+          </div>
+        }
+      >
+        <StatusMessage tone="danger" title={t('没有可信候选包')}>
+          {t('服务端未提供可审阅的安装包，无法确认安装或更新。')}
+        </StatusMessage>
+      </AdaptiveSheet>
     );
   }
+
+  const currentVer = item.installed ? item.version ?? String(item.manifest?.version ?? '') : t('未安装');
+  const displayName = pluginText(candidate.manifest, String(candidate.manifest.name ?? item.source));
+  const metaItems = [
+    { label: t('插件标识'), value: item.source, mono: true },
+    ...(candidate.manifest.type ? [{ label: t('类型'), value: String(candidate.manifest.type) }] : []),
+    ...(candidate.manifest.category ? [{ label: t('分类'), value: String(candidate.manifest.category) }] : []),
+    ...(candidate.manifest.minAppVersion ? [{ label: t('最低应用版本'), value: String(candidate.manifest.minAppVersion), mono: true }] : []),
+  ];
+
   return (
-    <section className="settings-panel" role="region" aria-label={t('插件权限审阅')}>
-      <h2>{action === 'install' ? t('安装前审阅') : t('更新前审阅')}</h2>
-      <p>
-        {String(candidate.manifest.name ?? item.source)} · {item.source}
-      </p>
-      <p>
-        {t('当前版本：')}
-        {item.installed ? item.version ?? String(item.manifest?.version ?? '') : t('未安装')}
-        {t(' → 目标版本：')}
-        {candidate.version}
-      </p>
-      <p>
-        {t('类型：')}
-        {String(candidate.manifest.type ?? '')}
-        {t(' · 分类：')}
-        {String(candidate.manifest.category ?? '')}
-        {t(' · 最低应用版本：')}
-        {String(candidate.manifest.minAppVersion ?? '')}
-      </p>
-      <p>
-        SHA-256：<code>{candidate.sha256}</code>
-      </p>
-      <h3>{t('新增权限')}</h3>
-      {candidate.permissions.added.length ? (
-        <ul>
-          {candidate.permissions.added.map((value) => (
-            <li key={value}>{value}</li>
+    <AdaptiveSheet
+      open
+      title={title}
+      closeLabel={t('关闭')}
+      onClose={handleClose}
+      footer={
+        <div className="source-review-footer">
+          <button type="button" className="secondary-link" disabled={busy} onClick={handleClose}>
+            {t('取消审阅')}
+          </button>
+          <button type="button" className="primary-link" disabled={busy} onClick={onConfirm}>
+            {action === 'install' ? t('确认安装') : t('确认更新')}
+          </button>
+        </div>
+      }
+    >
+      <div className="source-review-sheet" role="region" aria-label={t('插件权限审阅')}>
+        <div className="source-review-hero">
+          <div className="source-review-identity">
+            <strong>{displayName}</strong>
+            <span className="source-review-version-badge">
+              <span>{currentVer}</span>
+              <span aria-hidden="true">→</span>
+              <strong>{candidate.version}</strong>
+            </span>
+          </div>
+        </div>
+
+        <dl className="source-review-meta">
+          {metaItems.map((entry) => (
+            <div key={entry.label} className="source-review-meta-row">
+              <dt>{entry.label}</dt>
+              <dd className={entry.mono ? 'is-mono' : undefined}>{entry.value}</dd>
+            </div>
           ))}
-        </ul>
-      ) : (
-        <p>{t('无新增权限')}</p>
-      )}
-      <h3>{t('移除权限')}</h3>
-      {candidate.permissions.removed.length ? (
-        <ul>
-          {candidate.permissions.removed.map((value) => (
-            <li key={value}>{value}</li>
-          ))}
-        </ul>
-      ) : (
-        <p>{t('无移除权限')}</p>
-      )}
-      <p>
-        {action === 'install'
-          ? t('确认后执行插件代码，并允许访问上述声明的网络与能力。')
-          : t('更新会替换当前插件；新增权限可能扩大可访问范围。校验或安装失败时保留上一可用版本，可在站点页回滚。')}
-      </p>
-      <div className="action-row">
-        <button className="primary-link" disabled={busy} onClick={onConfirm}>
-          {action === 'install' ? t('确认安装') : t('确认更新')}
-        </button>
-        <button className="secondary-link" disabled={busy} onClick={onCancel}>
-          {t('取消审阅')}
-        </button>
+          <div className="source-review-meta-row is-full">
+            <dt>SHA-256</dt>
+            <dd className="is-mono">
+              <code>{candidate.sha256}</code>
+            </dd>
+          </div>
+        </dl>
+
+        <div className="source-review-section">
+          <h3>{t('新增权限')}</h3>
+          {candidate.permissions.added.length ? (
+            <ul className="source-review-perms is-added">
+              {candidate.permissions.added.map((value) => (
+                <li key={value}>{value}</li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted">{t('无新增权限')}</p>
+          )}
+        </div>
+
+        <div className="source-review-section">
+          <h3>{t('移除权限')}</h3>
+          {candidate.permissions.removed.length ? (
+            <ul className="source-review-perms is-removed">
+              {candidate.permissions.removed.map((value) => (
+                <li key={value}>{value}</li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted">{t('无移除权限')}</p>
+          )}
+        </div>
+
+        <p className="source-review-note">
+          {action === 'install'
+            ? t('确认后执行插件代码，并允许访问上述声明的网络与能力。')
+            : t('更新会替换当前插件；新增权限可能扩大可访问范围。校验或安装失败时保留上一可用版本，可在站点页回滚。')}
+        </p>
       </div>
-    </section>
+    </AdaptiveSheet>
   );
 }
 

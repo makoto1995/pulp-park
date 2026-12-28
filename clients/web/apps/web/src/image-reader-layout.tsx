@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { AppNavigate, navigateClick } from './app/app-context.js';
 import { t } from './i18n.js';
 import { usePreferences, useWakeLock } from './preferences.js';
 import { buildSpreads, tapAction } from './reader-geometry.js';
@@ -18,6 +19,7 @@ export function ImageReaderLayout({
   count,
   title,
   initialPage = 0,
+  offline = false,
   onPageChange,
   renderPage,
   pageTransform,
@@ -31,6 +33,7 @@ export function ImageReaderLayout({
   count: number;
   title?: string;
   initialPage?: number;
+  offline?: boolean;
   onPageChange?: (page: number) => void;
   renderPage: (index: number, active: boolean, cropMargins: boolean) => ReactNode;
   pageTransform: (index: number) => ImageTransform | undefined;
@@ -39,6 +42,8 @@ export function ImageReaderLayout({
   notice?: ReactNode;
   chapterFooter?: ReactNode;
 }) {
+  const navigate = useContext(AppNavigate);
+  const cropSwitchId = useId();
   const chrome = useReadingChrome();
   const [layout, setLayout] = useState<Layout>('scroll');
   const [page, setPage] = useState(Math.min(initialPage, Math.max(0, count - 1)));
@@ -355,107 +360,202 @@ export function ImageReaderLayout({
         <button className="chip" onClick={() => { setModeError(''); retryMode(attempt => attempt + 1); }}>{t('重试')}</button>
       </p> : null}
 
-      <div className={chrome.mobile ? 'mobile-reading-panel' : ''} hidden={chrome.mobile && !chrome.open}>
+      <div className={chrome.mobile ? 'mobile-reading-panel comic-mobile-panel' : 'comic-tools-bar'} hidden={chrome.mobile && !chrome.open}>
         <ReaderTools title={t('阅读器控制')}>
-          <div className="reader-controls" role="toolbar" aria-label={t('阅读器控制')}>
-            <label>
-              {t('阅读模式（仅本作）')}
-              <select
-                aria-label={t('阅读模式（仅本作）')}
-                value={layout === 'scroll' ? 'vertical' : rtl ? 'rightToLeft' : 'leftToRight'}
-                disabled={!selectedMode || savingMode}
-                onChange={e => void changeMode(e.target.value as ComicReaderMode)}
-              >
-                <option value="vertical">{t('上下滚动')}</option>
-                <option value="rightToLeft">{t('从右到左（日漫）')}</option>
-                <option value="leftToRight">{t('从左到右')}</option>
-              </select>
-            </label>
+          <div className="reader-controls comic-controls-sheet" role="toolbar" aria-label={t('阅读器控制')}>
+            <div className="comic-ctrl-section">
+              <div className="comic-ctrl-row-head">
+                <span className="comic-ctrl-label">{t('阅读模式（仅本作）')}</span>
+                {selectedMode?.mode ? (
+                  <div className="comic-ctrl-inline-links">
+                    {selectedMode.mode !== p.readerMode ? (
+                      <button
+                        type="button"
+                        className="comic-ctrl-text-btn"
+                        disabled={prefs.busy || savingMode}
+                        onClick={() => void prefs.save({ readerMode: selectedMode.mode })}
+                      >
+                        {t('设为默认')}
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="comic-ctrl-text-btn"
+                      disabled={savingMode}
+                      onClick={() => void changeMode(null)}
+                    >
+                      {t('跟随默认')}
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+              <div className="comic-seg-group" role="radiogroup" aria-label={t('阅读模式（仅本作）')}>
+                {(
+                  [
+                    ['vertical', t('上下滚动')],
+                    ['rightToLeft', t('从右到左')],
+                    ['leftToRight', t('从左到右')],
+                  ] as const
+                ).map(([modeValue, label]) => {
+                  const activeMode = (layout === 'scroll' ? 'vertical' : rtl ? 'rightToLeft' : 'leftToRight') === modeValue;
+                  return (
+                    <button
+                      key={modeValue}
+                      type="button"
+                      role="radio"
+                      aria-checked={activeMode}
+                      className={`comic-seg-btn${activeMode ? ' active' : ''}`}
+                      disabled={!selectedMode || savingMode}
+                      onClick={() => void changeMode(modeValue)}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
-            {selectedMode?.mode && <>
-              {selectedMode.mode !== p.readerMode && <button className="chip" disabled={prefs.busy || savingMode}
-                onClick={() => void prefs.save({readerMode:selectedMode.mode})}>{t('设为默认')}</button>}
-              <button className="chip" disabled={savingMode} onClick={() => void changeMode(null)}>{t('跟随默认')}</button>
-            </>}
-            {layout !== 'scroll' ? (
-              <label>
-                {t('阅读布局')}
-                <select
-                  aria-label={t('阅读布局')}
-                  value={layout}
-                  onChange={e => void prefs.save({ readerDual: e.target.value === 'double' ? 'always' : 'off' })}
-                >
-                  <option value="single">{t('单页')}</option>
-                  <option value="double">{t('双页')}</option>
-                </select>
-              </label>
-            ) : (
-              <label>
-                {t('滚动样式')}
-                <select
-                  aria-label={t('滚动样式')}
-                  value={separated ? 'separated' : 'seamless'}
-                  onChange={(event) => {
-                    const next = event.target.value === 'separated';
-                    setSeparated(next);
-                    void prefs.save({ readerGap: next ? 16 : 0, ...(next ? { readerShowPageNumber: true } : {}) });
-                  }}
-                >
-                  <option value="seamless">{t('无缝连续')}</option>
-                  <option value="separated">{t('留缝与页码')}</option>
-                </select>
-              </label>
-            )}
+            <div className="comic-ctrl-section">
+              <div className="comic-ctrl-row">
+                <span className="comic-ctrl-label">{layout !== 'scroll' ? t('阅读布局') : t('滚动样式')}</span>
+                {layout !== 'scroll' ? (
+                  <div className="comic-seg-group is-compact" role="radiogroup" aria-label={t('阅读布局')}>
+                    {(
+                      [
+                        ['single', t('单页'), 'off'],
+                        ['double', t('双页'), 'always'],
+                      ] as const
+                    ).map(([val, label, dualVal]) => (
+                      <button
+                        key={val}
+                        type="button"
+                        role="radio"
+                        aria-checked={layout === val}
+                        className={`comic-seg-btn${layout === val ? ' active' : ''}`}
+                        onClick={() => void prefs.save({ readerDual: dualVal })}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="comic-seg-group is-compact" role="radiogroup" aria-label={t('滚动样式')}>
+                    {(
+                      [
+                        [false, t('无缝连续')],
+                        [true, t('留缝与页码')],
+                      ] as const
+                    ).map(([isSep, label]) => (
+                      <button
+                        key={String(isSep)}
+                        type="button"
+                        role="radio"
+                        aria-checked={separated === isSep}
+                        className={`comic-seg-btn${separated === isSep ? ' active' : ''}`}
+                        onClick={() => {
+                          setSeparated(isSep);
+                          void prefs.save({ readerGap: isSep ? 16 : 0, ...(isSep ? { readerShowPageNumber: true } : {}) });
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
 
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <input
-                type="checkbox"
-                checked={cropMargins}
-                onChange={(e) => void prefs.save({ readerCrop: e.target.checked })}
-              />
-              {t('自动切白边')}
-            </label>
+            <div className="comic-ctrl-section">
+              <div className="comic-ctrl-row">
+                <span className="comic-ctrl-label">{t('缩放比例')}</span>
+                <div className="comic-stepper" role="group" aria-label={t('缩放比例')}>
+                  <button
+                    type="button"
+                    className="comic-stepper-btn"
+                    aria-label={t('缩小')}
+                    disabled={zoom <= 0.5}
+                    onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.1).toFixed(1))))}
+                  >
+                    −
+                  </button>
+                  <button
+                    type="button"
+                    className="comic-stepper-value"
+                    title={t('重置缩放')}
+                    aria-label={t('重置缩放')}
+                    onClick={() => setZoom(1)}
+                  >
+                    {Math.round(zoom * 100)}%
+                  </button>
+                  <button
+                    type="button"
+                    className="comic-stepper-btn"
+                    aria-label={t('放大')}
+                    disabled={zoom >= 3}
+                    onClick={() => setZoom((z) => Math.min(3, Number((z + 0.1).toFixed(1))))}
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
 
-            <span className="reader-control-group" role="group" aria-label={t('缩放比例')}>
-              <button
-                className="chip"
-                aria-label={t('缩小')}
-                disabled={zoom <= 0.5}
-                onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.1).toFixed(1))))}
-              >
-                −
-              </button>
-              <span role="status" aria-label={t('缩放比例')}>
-                {Math.round(zoom * 100)}%
-              </span>
-              <button
-                className="chip"
-                aria-label={t('放大')}
-                disabled={zoom >= 3}
-                onClick={() => setZoom((z) => Math.min(3, Number((z + 0.1).toFixed(1))))}
-              >
-                +
-              </button>
-            </span>
-
-            <details className="reader-advanced">
-              <summary>{t('高级加载设置')}</summary>
-              <label>
-                {t('预加载页数')}
+              <div className="comic-ctrl-row">
+                <label htmlFor={cropSwitchId} className="comic-ctrl-label">
+                  {t('自动切白边')}
+                </label>
                 <input
-                  type="number"
-                  min={0}
-                  max={10}
-                  value={Number(p.preloadPages)}
-                  disabled={!prefs.ready || prefs.busy}
-                  onChange={(e) => void prefs.save({ preloadPages: Number(e.target.value) })}
+                  id={cropSwitchId}
+                  type="checkbox"
+                  role="switch"
+                  checked={cropMargins}
+                  onChange={(e) => void prefs.save({ readerCrop: e.target.checked })}
                 />
-              </label>
-            </details>
-            <a href="/settings?section=reading">{t('阅读设置')}</a>
-            {controls}
-            <button type="button" className="chip" onClick={() => openActions(page)}>{t('漫画页面')} · {t('更多')}</button>
-            <ReaderOrientation value={p.readerOrientation} />
+              </div>
+
+              {!offline ? (
+                <div className="comic-ctrl-row">
+                  <span className="comic-ctrl-label">{t('预加载页数')}</span>
+                  <div className="comic-stepper" role="group" aria-label={t('预加载页数')}>
+                    <button
+                      type="button"
+                      className="comic-stepper-btn"
+                      aria-label={t('预加载页数') + ' −'}
+                      disabled={!prefs.ready || prefs.busy || Number(p.preloadPages) <= 0}
+                      onClick={() => void prefs.save({ preloadPages: Math.max(0, Number(p.preloadPages) - 1) })}
+                    >
+                      −
+                    </button>
+                    <span className="comic-stepper-value" aria-live="polite">
+                      {Number(p.preloadPages)}
+                    </span>
+                    <button
+                      type="button"
+                      className="comic-stepper-btn"
+                      aria-label={t('预加载页数') + ' +'}
+                      disabled={!prefs.ready || prefs.busy || Number(p.preloadPages) >= 10}
+                      onClick={() => void prefs.save({ preloadPages: Math.min(10, Number(p.preloadPages) + 1) })}
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+
+            <div className="comic-ctrl-footer">
+              <button type="button" className="chip" onClick={() => openActions(page)}>
+                {t('当前页操作')}
+              </button>
+              <a
+                className="chip"
+                href="/settings?section=reading"
+                onClick={(event) => navigateClick(event, navigate, '/settings?section=reading')}
+              >
+                {t('更多阅读设置')}
+              </a>
+              <ReaderOrientation value={p.readerOrientation} />
+              {controls}
+            </div>
           </div>
         </ReaderTools>
       </div>

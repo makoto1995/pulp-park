@@ -543,7 +543,7 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
   }, []);
 
   const currentPath = location.split('?')[0]!.split('#')[0]!;
-  const isConsuming = /^\/(?:read|watch)\//.test(currentPath);
+  const isConsuming = /^\/(?:read|watch|offline)\//.test(currentPath);
   const preferSubscriptionsHome = preferences.settings.defaultHomeTab === 'subscriptions';
   const isKeepAliveRoot =
     currentPath === '/' ||

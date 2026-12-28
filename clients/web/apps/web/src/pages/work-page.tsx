@@ -519,7 +519,18 @@ export function WorkPage({
                       disabled={busy}
                     />
                   ) : canDownload ? (
-                    <a className="secondary-link" href="#chapter-downloads">
+                    <a
+                      className="secondary-link"
+                      href="#chapter-downloads"
+                      onClick={(event) => {
+                        event.preventDefault();
+                        if (window.location.hash !== '#chapter-downloads') {
+                          window.history.pushState({ ...window.history.state, chapterSelection: true }, '', '#chapter-downloads');
+                          window.dispatchEvent(new HashChangeEvent('hashchange'));
+                        }
+                        document.getElementById('chapter-downloads')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      }}
+                    >
                       {t('选择章节下载')}
                     </a>
                   ) : null}

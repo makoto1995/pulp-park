@@ -30,7 +30,7 @@ pub use game_resources::{
 mod album;
 mod downloads;
 pub use album::{PostImage, PostVideo};
-pub use downloads::DownloadBook;
+pub use downloads::{DownloadBook, DownloadStepOutcome};
 mod comic;
 mod novel;
 mod translation;

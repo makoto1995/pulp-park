@@ -68,6 +68,9 @@ pub struct DownloadEntry {
     pub status: i32,
     pub chapters: Vec<OfflineChapter>,
     pub completed: Vec<String>,
+    pub paused_chapters: Vec<String>,
+    pub failed_chapters: std::collections::HashMap<String, String>,
+    pub active_chapter: Option<String>,
     pub done: u64,
     pub total: u64,
     pub bytes: u64,
@@ -850,6 +853,24 @@ impl ProgressStore {
                 } else {
                     task.status
                 };
+                let paused_chapters: Vec<String> = record["pausedChapters"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .collect();
+                let failed_chapters: std::collections::HashMap<String, String> =
+                    record["failedChapters"]
+                        .as_object()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_owned())))
+                        .collect();
+                let active_chapter = if status == 1 {
+                    record["activeChapter"].as_str().map(str::to_owned)
+                } else {
+                    None
+                };
                 out.push(DownloadEntry {
                     source,
                     title: title.unwrap_or_else(|| work_id.clone()),
@@ -864,6 +885,9 @@ impl ProgressStore {
                     status,
                     chapters: task.chapters,
                     completed: task.completed,
+                    paused_chapters,
+                    failed_chapters,
+                    active_chapter,
                     done: record["done"].as_u64().unwrap_or(0),
                     total: record["total"].as_u64().unwrap_or(0),
                     bytes: record["bytes"].as_u64().unwrap_or(0),
@@ -884,6 +908,9 @@ impl ProgressStore {
                     status: 4,
                     chapters: Vec::new(),
                     completed: Vec::new(),
+                    paused_chapters: Vec::new(),
+                    failed_chapters: std::collections::HashMap::new(),
+                    active_chapter: None,
                     done: 0,
                     total: 1,
                     bytes: 0,
@@ -947,6 +974,23 @@ impl ProgressStore {
         let mut db = self.lock()?;
         Ok(park_storage::downloads::change_status(
             &mut db, &source, &work, resume,
+        )?)
+    }
+
+    pub fn set_chapter_download_queued(
+        &self,
+        source: String,
+        work: String,
+        chapter: Option<String>,
+        resume: bool,
+    ) -> Result<bool, StorageError> {
+        let mut db = self.lock()?;
+        Ok(park_storage::downloads::change_chapter_status(
+            &mut db,
+            &source,
+            &work,
+            chapter.as_deref(),
+            resume,
         )?)
     }
 

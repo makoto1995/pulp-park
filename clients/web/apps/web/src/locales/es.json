@@ -2502,5 +2502,17 @@
   "自动翻译搜索关键词": "Traducir automáticamente palabras clave de búsqueda",
   "下载线路": "Fuente de descarga",
   "可按集选择线路。未指定时自动选择，已有任务保持原线路。": "Elige una fuente por episodio o deja la selección automática. Las descargas existentes conservan su fuente.",
-  "自动选择可下载的线路": "Elegir automáticamente una fuente descargable"
+  "自动选择可下载的线路": "Elegir automáticamente una fuente descargable",
+  "仅选未下载": "Solo sin descargar",
+  "反选": "Invertir selección",
+  "未下载": "Sin descargar",
+  "展开章节": "Mostrar capítulos",
+  "收起章节": "Ocultar capítulos",
+  "进行中": "En curso",
+  "重试失败": "Reintentar fallidos",
+  "当前页操作": "Acciones de página",
+  "更多阅读设置": "Más ajustes de lectura",
+  "批量下载": "Descarga por lotes",
+  "类型": "Tipo",
+  "最低应用版本": "Versión mínima"
 }

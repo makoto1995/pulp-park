@@ -113,6 +113,8 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedTasks, setSelectedTasks] = useState<string[]>([]);
   const [expandedWorks, setExpandedWorks] = useState<string[]>([]);
+  const [workSortReverse, setWorkSortReverse] = useState<Record<string, boolean>>({});
+  const [workChapterFilter, setWorkChapterFilter] = useState<Record<string, 'all' | 'active' | 'failed' | 'completed'>>({});
   const [batchBusy, setBatchBusy] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -924,21 +926,74 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
             );
           }
 
-          const groupIds = group.map((row) => row.taskId);
-          const groupAllSelected = groupIds.every((id) => selectedSet.has(id));
+          const sortedGroup = [...group].sort((a, b) => {
+            const sa = a.chapterSort ?? Number.POSITIVE_INFINITY;
+            const sb = b.chapterSort ?? Number.POSITIVE_INFINITY;
+            if (sa !== sb) return sa - sb;
+            return (a.chapterTitle ?? a.chapterId ?? '').localeCompare(b.chapterTitle ?? b.chapterId ?? '', undefined, {
+              numeric: true,
+              sensitivity: 'base',
+            });
+          });
+          const groupIds = sortedGroup.map((row) => row.taskId);
+          const selectedInGroup = groupIds.filter((id) => selectedSet.has(id)).length;
+          const groupAllSelected = selectedInGroup === groupIds.length;
+          const groupSomeSelected = selectedInGroup > 0 && !groupAllSelected;
+          const activeChapters = sortedGroup.filter((row) => row.status === 'running' || row.status === 'queued');
+          const failedChapters = sortedGroup.filter((row) => row.status === 'failed');
+          const pausedChapters = sortedGroup.filter((row) => row.status === 'paused');
+          const resumableFailed = failedChapters.filter((row) => row.recoverable !== false);
+          const groupSummaryTone =
+            completedChapters === sortedGroup.length
+              ? 'is-completed'
+              : activeChapters.length > 0
+                ? 'is-active'
+                : failedChapters.length > 0
+                  ? 'is-failed'
+                  : 'is-muted';
+          const groupSummaryLabel =
+            completedChapters === sortedGroup.length
+              ? t('已完成')
+              : activeChapters.length > 0
+                ? `${t('下载中')} ${activeChapters.length}`
+                : failedChapters.length > 0
+                  ? `${t('下载失败')} ${failedChapters.length}`
+                  : pausedChapters.length > 0
+                    ? `${t('已暂停')} ${pausedChapters.length}`
+                    : `${completedChapters}/${sortedGroup.length}`;
+          const chapterFilterMode = workChapterFilter[key] ?? 'all';
+          const chapterReversed = workSortReverse[key] === true;
+          const distinctBuckets =
+            Number(activeChapters.length > 0) +
+            Number(failedChapters.length > 0) +
+            Number(pausedChapters.length > 0) +
+            Number(completedChapters > 0);
+          const filteredChapters = sortedGroup.filter((row) => {
+            if (chapterFilterMode === 'active') return row.status === 'running' || row.status === 'queued' || row.status === 'paused';
+            if (chapterFilterMode === 'failed') return row.status === 'failed';
+            if (chapterFilterMode === 'completed') return row.status === 'completed';
+            return true;
+          });
+          const orderedChapters = chapterReversed ? [...filteredChapters].reverse() : filteredChapters;
+          const toggleExpand = () =>
+            setExpandedWorks((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
+
           return (
             <section
-              className={`download-work-card${selecting ? ' is-selectable' : ''}${groupAllSelected ? ' is-selected' : ''}`}
+              className={`download-work-card download-work-group${isOpen ? ' is-expanded' : ''}${selecting ? ' is-selectable' : ''}${groupAllSelected ? ' is-selected' : ''}`}
               key={key}
               {...longPressHandlers(groupIds)}
             >
-              <div className={`download-work-header${selecting ? ' download-work-header-single has-check' : ''}`}>
+              <div className={`download-work-header download-work-header-single${selecting ? ' has-check' : ''}`}>
                 {selecting ? (
                   <label className="download-check-target">
                     <input
                       type="checkbox"
                       aria-label={t('选择下载任务') + ' ' + (head.workTitle || head.workId)}
                       checked={groupAllSelected}
+                      ref={(el) => {
+                        if (el) el.indeterminate = groupSomeSelected;
+                      }}
                       disabled={batchBusy}
                       onChange={() => toggleTaskIds(groupIds)}
                     />
@@ -965,22 +1020,25 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
                 </div>
 
                 <div className="download-work-info">
-                  <h2 className="download-work-title">
-                    <a
-                      href={titleHref}
-                      onClick={(e) => {
-                        if (selecting) {
-                          e.preventDefault();
-                          return;
-                        }
-                        navigateClick(e, navigate, titleHref);
-                      }}
-                    >
-                      {head.workTitle || head.workId}
-                    </a>
-                  </h2>
+                  <div className="download-work-title-row">
+                    <h2 className="download-work-title">
+                      <a
+                        href={titleHref}
+                        onClick={(e) => {
+                          if (selecting) {
+                            e.preventDefault();
+                            return;
+                          }
+                          navigateClick(e, navigate, titleHref);
+                        }}
+                      >
+                        {head.workTitle || head.workId}
+                      </a>
+                    </h2>
+                    <span className={`download-status-pill ${groupSummaryTone}`}>{groupSummaryLabel}</span>
+                  </div>
                   <p className="chapter-state download-work-meta">
-                    {sourceLabel(head.source)} · {completedChapters}/{group.length} {t('章节')} · {size(totalBytes)}
+                    {sourceLabel(head.source)} · {completedChapters}/{sortedGroup.length} {t('章节')} · {size(totalBytes)}
                     {activeSpeed > 0 ? ` · ${size(activeSpeed)}/s` : ''}
                     {head.downloadLabel ? <span className="download-label-tag">{head.downloadLabel}</span> : null}
                   </p>
@@ -993,137 +1051,244 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
                     </div>
                   ) : null}
                 </div>
+              </div>
 
-                {!selecting ? (
-                  <div className="action-row" style={{ margin: 0 }}>
-                    {completedChapters > 0 && head.mediaKind === 'comic' ? (
-                      <>
-                        <a
-                          className="chip"
-                          href={exportUrl(head.source, head.workId, 'cbz')}
-                          onClick={(event) => {
-                            if (
-                              isAndroidTauri() &&
-                              downloadAndroidFile(
-                                event.currentTarget.href,
-                                (head.workTitle || head.workId) + '.cbz',
-                                'application/vnd.comicbook+zip',
-                              )
-                            ) {
-                              event.preventDefault();
-                            }
-                          }}
-                        >
-                          {t('整部CBZ')}
-                        </a>
-                        <a className="chip" href={exportUrl(head.source, head.workId, 'pdf')} onClick={event => {
-                          if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-                          event.preventDefault();
-                          setPdfExport(event.currentTarget.href);
-                        }}>
-                          {t('整部PDF')}
-                        </a>
-                      </>
-                    ) : null}
-                    <button
-                      type="button"
+              <div className="download-work-actions">
+                {!selecting && readerHref ? (
+                  <a
+                    className="chip download-primary-chip"
+                    href={readerHref}
+                    onClick={(e) => navigateClick(e, navigate, readerHref)}
+                  >
+                    {saved?.status === 'completed' ? t('离线打开') : t('边下边读')}
+                  </a>
+                ) : null}
+                <button
+                  type="button"
+                  className={`chip download-expand-toggle${isOpen ? ' is-open' : ''}`}
+                  aria-expanded={isOpen}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    toggleExpand();
+                  }}
+                >
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="m9 18 6-6-6-6" />
+                  </svg>
+                  <span>
+                    {isOpen ? t('收起章节') : t('展开章节')} ({sortedGroup.length})
+                  </span>
+                </button>
+                {!selecting && activeChapters.length > 0 ? (
+                  <button
+                    type="button"
+                    className="chip"
+                    disabled={batchBusy}
+                    onClick={() => void batch('pause', sortedGroup)}
+                  >
+                    {t('全部暂停')}
+                  </button>
+                ) : null}
+                {!selecting && resumableFailed.length > 0 ? (
+                  <button
+                    type="button"
+                    className="chip"
+                    disabled={batchBusy}
+                    onClick={() => void batch('resume', resumableFailed)}
+                  >
+                    {t('重试失败')} ({resumableFailed.length})
+                  </button>
+                ) : null}
+                {!selecting && pausedChapters.length > 0 ? (
+                  <button
+                    type="button"
+                    className="chip"
+                    disabled={batchBusy}
+                    onClick={() => void batch('resume', pausedChapters)}
+                  >
+                    {t('全部继续')}
+                  </button>
+                ) : null}
+                {!selecting && completedChapters > 0 && head.mediaKind === 'comic' ? (
+                  <>
+                    <a
                       className="chip"
-                      aria-expanded={isOpen}
-                      onClick={() =>
-                        setExpandedWorks((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]))
-                      }
+                      href={exportUrl(head.source, head.workId, 'cbz')}
+                      onClick={(event) => {
+                        if (
+                          isAndroidTauri() &&
+                          downloadAndroidFile(
+                            event.currentTarget.href,
+                            (head.workTitle || head.workId) + '.cbz',
+                            'application/vnd.comicbook+zip',
+                          )
+                        ) {
+                          event.preventDefault();
+                        }
+                      }}
                     >
-                      {isOpen ? t('收起') : t('展开')} ({group.length})
-                    </button>
-                  </div>
+                      {t('整部CBZ')}
+                    </a>
+                    <a
+                      className="chip"
+                      href={exportUrl(head.source, head.workId, 'pdf')}
+                      onClick={(event) => {
+                        if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                        event.preventDefault();
+                        setPdfExport(event.currentTarget.href);
+                      }}
+                    >
+                      {t('整部PDF')}
+                    </a>
+                  </>
                 ) : null}
               </div>
 
               {isOpen ? (
-                <ul className="chapter-list download-chapter-list" style={{ marginTop: 12 }} aria-busy={state.loading}>
-                  {group.map((item) => {
-                    const id = item.taskId;
-                    const total = item.totalCount ?? 0;
-                    const pct = total > 0 ? Math.min(100, Math.round(((item.completedCount ?? 0) / total) * 100)) : 0;
-                    const canOpenPartial = item.completedCount > 0 && item.status !== 'completed';
-                    const offlineHref =
-                      '/offline/' + encodeURIComponent(id) + (canOpenPartial ? '?incomplete=1' : '');
-                    const rawRowTitle = (item.chapterTitle ?? item.chapterId ?? '').trim();
-                    const rowLabel = rawRowTitle || t('离线内容');
-                    const itemSelected = selectedSet.has(id);
-                    return (
-                      <li
-                        key={id}
-                        className={`download-task-item${itemSelected ? ' is-selected' : ''}`}
-                        onClick={(event) => {
-                          if (!selecting) return;
-                          const target = event.target as HTMLElement | null;
-                          if (target?.closest('input[type="checkbox"]')) return;
-                          event.stopPropagation();
-                          event.preventDefault();
-                          toggleTaskIds([id]);
-                        }}
-                      >
-                        <div className="download-task-top">
-                          {selecting ? (
-                            <label className="download-check-target">
-                              <input
-                                type="checkbox"
-                                aria-label={t('选择下载任务') + ' ' + (item.chapterTitle ?? item.chapterId)}
-                                checked={itemSelected}
-                                disabled={batchBusy}
-                                onChange={() => toggleTaskIds([id])}
-                              />
-                            </label>
-                          ) : null}
-                          <div className="download-task-summary">
-                            {item.status === 'completed' || canOpenPartial ? (
-                              <a
-                                className="download-content-link"
-                                href={offlineHref}
-                                onClick={(event) => {
-                                  if (selecting) {
-                                    event.preventDefault();
-                                    return;
-                                  }
-                                  navigateClick(event, navigate, offlineHref);
-                                }}
-                              >
-                                <strong>{rowLabel}</strong>
-                              </a>
+                <div className="download-chapter-tree" onClick={(event) => event.stopPropagation()}>
+                  <div className="download-chapter-toolbar">
+                    {distinctBuckets > 1 ? (
+                      <div className="download-chapter-filter-pills" role="group" aria-label={t('状态')}>
+                        {(
+                          [
+                            ['all', `${t('全部')} (${sortedGroup.length})`],
+                            ...(activeChapters.length + pausedChapters.length > 0
+                              ? ([['active', `${t('进行中')} (${activeChapters.length + pausedChapters.length})`]] as const)
+                              : []),
+                            ...(failedChapters.length > 0
+                              ? ([['failed', `${t('下载失败')} (${failedChapters.length})`]] as const)
+                              : []),
+                            ...(completedChapters > 0
+                              ? ([['completed', `${t('已完成')} (${completedChapters})`]] as const)
+                              : []),
+                          ] as ReadonlyArray<readonly ['all' | 'active' | 'failed' | 'completed', string]>
+                        ).map(([modeKey, label]) => (
+                          <button
+                            key={modeKey}
+                            type="button"
+                            className={`download-sub-pill${chapterFilterMode === modeKey ? ' active' : ''}`}
+                            aria-pressed={chapterFilterMode === modeKey}
+                            onClick={() => setWorkChapterFilter((prev) => ({ ...prev, [key]: modeKey }))}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <span className="download-chapter-tree-label">
+                        {t('章节')} · {completedChapters}/{sortedGroup.length}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      className="download-sub-pill"
+                      onClick={() => setWorkSortReverse((prev) => ({ ...prev, [key]: !prev[key] }))}
+                    >
+                      {chapterReversed ? t('倒序') : t('正序')}
+                    </button>
+                  </div>
+
+                  <ol className="download-chapter-rows" aria-busy={state.loading}>
+                    {orderedChapters.map((item) => {
+                      const id = item.taskId;
+                      const total = item.totalCount ?? 0;
+                      const pct = total > 0 ? Math.min(100, Math.round(((item.completedCount ?? 0) / total) * 100)) : 0;
+                      const canOpenPartial = item.completedCount > 0 && item.status !== 'completed';
+                      const canOpen = item.status === 'completed' || canOpenPartial;
+                      const offlineHref =
+                        '/offline/' + encodeURIComponent(id) + (canOpenPartial ? '?incomplete=1' : '');
+                      const rawRowTitle = (item.chapterTitle ?? item.chapterId ?? '').trim();
+                      const rowLabel = rawRowTitle || t('离线内容');
+                      const itemSelected = selectedSet.has(id);
+                      const tone = statusTone(item.status);
+                      return (
+                        <li
+                          key={id}
+                          className={`download-chapter-row${selecting ? ' is-selectable' : ''}${itemSelected ? ' is-selected' : ''}`}
+                          onClick={(event) => {
+                            if (!selecting) return;
+                            const target = event.target as HTMLElement | null;
+                            if (target?.closest('input[type="checkbox"]')) return;
+                            event.stopPropagation();
+                            event.preventDefault();
+                            toggleTaskIds([id]);
+                          }}
+                        >
+                          <div className="download-chapter-row-main">
+                            {selecting ? (
+                              <label className="download-check-target">
+                                <input
+                                  type="checkbox"
+                                  aria-label={t('选择下载任务') + ' ' + (item.chapterTitle ?? item.chapterId)}
+                                  checked={itemSelected}
+                                  disabled={batchBusy}
+                                  onChange={() => toggleTaskIds([id])}
+                                />
+                              </label>
                             ) : (
-                              <strong className="download-task-title">{rowLabel}</strong>
+                              <span className={`download-chapter-dot ${tone}`} aria-hidden="true" />
                             )}
-                            <small className="chapter-state">
-                              {size(item.bytes)}
-                              {item.status === 'running' && item.speed !== null ? t(' · 速度：') + size(item.speed) + '/s' : null}
-                              {' · '}
-                              {item.completedCount ?? 0}
-                              {total ? ' / ' + total : ''}
-                            </small>
+                            <div className="download-chapter-copy">
+                              {canOpen ? (
+                                <a
+                                  className="download-chapter-link"
+                                  href={offlineHref}
+                                  onClick={(event) => {
+                                    if (selecting) {
+                                      event.preventDefault();
+                                      return;
+                                    }
+                                    navigateClick(event, navigate, offlineHref);
+                                  }}
+                                >
+                                  {rowLabel}
+                                </a>
+                              ) : (
+                                <span className="download-chapter-title">{rowLabel}</span>
+                              )}
+                              <div className="download-chapter-meta">
+                                <span>{statusNames[item.status] ?? item.status}</span>
+                                <span>·</span>
+                                <span>{size(item.bytes)}</span>
+                                {total > 0 ? (
+                                  <>
+                                    <span>·</span>
+                                    <span>
+                                      {item.completedCount ?? 0}/{total}
+                                    </span>
+                                  </>
+                                ) : null}
+                                {item.status === 'running' && item.speed !== null && item.speed > 0 ? (
+                                  <>
+                                    <span>·</span>
+                                    <span>{size(item.speed)}/s</span>
+                                  </>
+                                ) : null}
+                              </div>
+                            </div>
                           </div>
-                          <span className={`download-status-pill ${statusTone(item.status)}`}>
-                            {statusNames[item.status] ?? item.status}
-                          </span>
-                        </div>
-                        {item.status !== 'completed' && item.status !== 'failed' && total > 0 ? (
-                          <div className="download-inline-meter download-task-meter" aria-label={t('下载进度')}>
-                            <span className="download-inline-meter-track">
-                              <span style={{ width: `${pct}%` }} />
-                            </span>
-                            <span className="download-inline-meter-pct">{pct}%</span>
-                          </div>
-                        ) : null}
-                        {item.failureCode ? (
-                          <p className="download-error-banner" role="status">
-                            {requestErrorMessage(item.failureCode)}
-                          </p>
-                        ) : null}
-                        {!selecting ? renderTaskActions(item) : null}
-                      </li>
-                    );
-                  })}
-                </ul>
+
+                          {item.status !== 'completed' && item.status !== 'failed' && total > 0 ? (
+                            <div className="download-inline-meter download-chapter-meter" aria-label={t('下载进度')}>
+                              <span className="download-inline-meter-track">
+                                <span style={{ width: `${pct}%` }} />
+                              </span>
+                              <span className="download-inline-meter-pct">{pct}%</span>
+                            </div>
+                          ) : null}
+
+                          {item.failureCode ? (
+                            <p className="download-error-banner download-chapter-error" role="status">
+                              {requestErrorMessage(item.failureCode)}
+                            </p>
+                          ) : null}
+
+                          {!selecting ? <div className="download-chapter-actions">{renderTaskActions(item)}</div> : null}
+                        </li>
+                      );
+                    })}
+                  </ol>
+                </div>
               ) : null}
             </section>
           );

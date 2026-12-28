@@ -25,7 +25,7 @@ import {
   type Source,
 } from './api.js';
 import { sharedStateStore, useBackDismissable, useMediaLifecycle, type ProgressState } from './native.js';
-import { AppNavigate, CategoryCatalog, SourceNames, navigateClick } from './app/app-context.js';
+import { AppNavigate, CategoryCatalog, SourceCatalog, SourceNames, navigateClick } from './app/app-context.js';
 import { MediaPlaceholderIcon } from './browse-ui.js';
 import { CoverImage } from './cover-image.js';
 import { FilePicker } from './file-picker.js';
@@ -37,6 +37,9 @@ import { cropComicMargins, restoreImage } from './image-transform.js';
 import { MediaSurface } from './media-surface.js';
 import { NovelReader } from './novel-reader.js';
 import { usePreferences } from './preferences.js';
+import { ReadingChrome } from './reading-chrome.js';
+import { renderLinkedText, resolveSourceReferer } from './shared/linked-text.js';
+import { MediaLightboxModal, type LightboxMediaItem } from './shared/media-lightbox.js';
 import { openSubscription } from './subscription-navigation.js';
 import { downloadAndroidFile, isAndroidTauri } from './tauri-bridge.js';
 
@@ -273,55 +276,79 @@ export function OfflinePage({ taskId }: { taskId: string }) {
   const state = useResource<OfflineContent>(
     '/offline/' + encodeURIComponent(taskId) + (allowIncomplete ? '?allowIncomplete=true' : ''),
   );
+  const data = state.data;
+  const isComic = Boolean(data && data.pages.length > 0 && !data.blocks);
+  const isNovel = Boolean(data && data.mediaKind === 'novel' && (data.paragraphs?.length || data.content));
+  const isArticle = Boolean(data && data.blocks && data.blocks.length > 0);
+  const isImmersiveReader = isComic || isNovel;
+  const headingText = data
+    ? [data.workTitle, data.title && data.title !== data.workTitle ? data.title : ''].filter(Boolean).join(' · ') ||
+      t('离线阅读与播放')
+    : t('离线阅读与播放');
+
   return (
-    <section className="offline-content" aria-label={t('离线内容')}>
-      <header className="page-header">
-        <div>
-          <h1>{t('离线阅读与播放')}</h1>
-          <p>{state.data?.incomplete ? t('正在边下边读，新页面下载完成后可点击刷新加载。') : t('使用本机已完成的下载文件。')}</p>
-        </div>
-        <div className="action-row" style={{ margin: 0 }}>
-          {state.data?.incomplete ? (
-            <button type="button" className="chip" onClick={state.reload}>
-              {t('刷新已下载页')}
-            </button>
-          ) : null}
-          {state.data && !state.data.incomplete ? (
+    <ReadingChrome active={isImmersiveReader}>
+      <section
+        className={`offline-content${isImmersiveReader ? ' is-offline-reader' : ' is-offline-document'}${isComic ? ' is-offline-comic' : ''}${isArticle ? ' is-offline-article' : ''}`}
+        aria-label={t('离线内容')}
+      >
+        <div className={`reader-top offline-reader-top${isImmersiveReader ? '' : ' offline-doc-top'}`}>
+          <div className="offline-reader-top-left">
             <a
-              className="secondary-link"
-              href={api.downloadExportUrl(taskId, 'raw')}
-              download
-              onClick={(event) => {
-                if (isAndroidTauri() && downloadAndroidFile(api.downloadExportUrl(taskId, 'raw'), taskId, '')) {
-                  event.preventDefault();
-                }
-              }}
+              className="editorial-inline-link reader-work-link"
+              href="/downloads"
+              onClick={(event) => navigateClick(event, navigate, '/downloads')}
             >
-              {t('保存文件到本地')}
+              {t('返回下载')}
             </a>
-          ) : null}
-          <a
-            className="secondary-link navigation-link"
-            href="/downloads"
-            onClick={(event) => navigateClick(event, navigate, '/downloads')}
-          >
-            {t('下载')}
-          </a>
+            {!isArticle ? (
+              <span className="offline-reader-title" title={headingText}>
+                {headingText}
+              </span>
+            ) : null}
+          </div>
+          <div className="offline-reader-top-actions">
+            {data?.incomplete ? (
+              <button type="button" className="chip" onClick={state.reload}>
+                {t('刷新已下载页')}
+              </button>
+            ) : data ? (
+              <a
+                className="chip"
+                href={api.downloadExportUrl(taskId, 'raw')}
+                download
+                onClick={(event) => {
+                  if (isAndroidTauri() && downloadAndroidFile(api.downloadExportUrl(taskId, 'raw'), taskId, '')) {
+                    event.preventDefault();
+                  }
+                }}
+              >
+                {t('保存文件到本地')}
+              </a>
+            ) : null}
+          </div>
         </div>
-      </header>
-      {state.error ? (
-        <>
-          <Notice error={state.error} />
-          <button className="chip" onClick={state.reload}>
-            {t('重试本地内容')}
-          </button>
-        </>
-      ) : !state.data ? (
-        <p role="status">{t('正在读取本地文件…')}</p>
-      ) : (
-        <OfflineReader key={taskId} content={state.data} />
-      )}
-    </section>
+        {data?.incomplete && !isImmersiveReader ? (
+          <p className="offline-doc-incomplete-note" role="status">
+            {t('正在边下边读，新页面下载完成后可点击刷新加载。')}
+          </p>
+        ) : null}
+        {state.error ? (
+          <div className="offline-reader-state">
+            <Notice error={state.error} />
+            <button type="button" className="chip" onClick={state.reload}>
+              {t('重试本地内容')}
+            </button>
+          </div>
+        ) : !data ? (
+          <p className="offline-reader-state" role="status">
+            {t('正在读取本地文件…')}
+          </p>
+        ) : (
+          <OfflineReader key={taskId} content={data} />
+        )}
+      </section>
+    </ReadingChrome>
   );
 }
 
@@ -329,7 +356,24 @@ export function OfflineReader({content, onFailure, active = true, requestedPage 
   content: OfflineContent; onFailure?: () => void; active?: boolean; requestedPage?: number;
 }) {
   const navigate = useContext(AppNavigate);
+  const sourceCatalog = useContext(SourceCatalog);
+  const sourceNames = useContext(SourceNames);
   const prefs = usePreferences();
+  const [lightboxIndex, setLightboxIndex] = useState<number>();
+  const offlineReferer = useMemo(
+    () => resolveSourceReferer(content.sourceUrl, content.source, sourceCatalog.data),
+    [content.sourceUrl, content.source, sourceCatalog.data],
+  );
+  const offlineArticleImages = useMemo<LightboxMediaItem[]>(
+    () =>
+      (content.blocks ?? [])
+        .map((block, index) => (block.type === 'image' ? { id: String(index), type: 'image' as const, url: block.url } : null))
+        .filter((item): item is NonNullable<typeof item> => item !== null),
+    [content.blocks],
+  );
+  const articleTitle = content.workTitle || content.title || '';
+  const articleSubTitle = content.title && content.title !== articleTitle ? content.title : '';
+  const sourceDisplayName = sourceNames[content.source] ?? content.source;
   const privateMode = prefs.ready ? prefs.settings.incognito === true : undefined;
   const privacy = useRef(privateMode);
   privacy.current = privateMode;
@@ -459,22 +503,59 @@ export function OfflineReader({content, onFailure, active = true, requestedPage 
             {t('进度尚未保存')}
             {choice === 'confirm' ? <button type="button" className="chip" onClick={confirmCurrentPage}>{t('保存')}</button> : null}
           </p> : null}
-          {content.previewOnly ? <p role="status">{t('仅原站公开预览')}</p> : null}
+          {content.previewOnly ? <p className="offline-doc-preview-note" role="status">{t('仅原站公开预览')}</p> : null}
           {content.blocks ? (
-            <article className="article-reader editorial-article">
-              {content.blocks.map((block, index) =>
-                block.type === 'text' ? (
-                  <p key={index} style={{ whiteSpace: 'pre-wrap' }}>
-                    {block.text}
-                  </p>
-                ) : block.type === 'image' ? (
-                  <LocalImage onFailure={onFailure} key={index} page={{ index, url: block.url }} />
-                ) : (
-                  <div className="article-video-block" key={index}>
-                    <OfflineMedia active={active} onFailure={onFailure} url={block.url} audio={false} />
+            <article className="article-reader editorial-article offline-article-reader">
+              {articleTitle ? (
+                <header className="article-hero">
+                  <div className="article-hero-meta">
+                    <span className="article-source-label">{sourceDisplayName}</span>
+                    {articleSubTitle ? <span>{articleSubTitle}</span> : null}
+                    {offlineArticleImages.length > 0 ? (
+                      <button type="button" className="article-gallery-jump" onClick={() => setLightboxIndex(0)}>
+                        {t('通览全部图片')} ({offlineArticleImages.length})
+                      </button>
+                    ) : null}
                   </div>
-                ),
-              )}
+                  <h1>{articleTitle}</h1>
+                </header>
+              ) : null}
+              <div className="article-body">
+                {content.blocks.map((block, index) =>
+                  block.type === 'text' ? (
+                    <p key={index} className="article-text offline-post-text">
+                      {renderLinkedText(block.text, offlineReferer)}
+                    </p>
+                  ) : block.type === 'image' ? (
+                    <button
+                      key={index}
+                      type="button"
+                      className="article-media-open"
+                      aria-label={t('查看正文图片 ') + (index + 1)}
+                      onClick={() => {
+                        const pos = offlineArticleImages.findIndex((item) => item.id === String(index));
+                        if (pos >= 0) setLightboxIndex(pos);
+                      }}
+                    >
+                      <LocalImage onFailure={onFailure} page={{ index, url: block.url }} />
+                    </button>
+                  ) : (
+                    <div className="article-video-block" key={index}>
+                      <OfflineMedia active={active} onFailure={onFailure} url={block.url} audio={false} />
+                    </div>
+                  ),
+                )}
+              </div>
+              {lightboxIndex !== undefined && offlineArticleImages.length > 0 ? (
+                <MediaLightboxModal
+                  open
+                  title={articleTitle || undefined}
+                  items={offlineArticleImages}
+                  index={lightboxIndex}
+                  onIndexChange={setLightboxIndex}
+                  onClose={() => setLightboxIndex(undefined)}
+                />
+              ) : null}
             </article>
           ) : null}
           {content.mediaUrl ? <OfflinePlayback active={active} onFailure={onFailure} content={content} position={initial.videoPosition} onProgress={mediaProgress} /> : null}
@@ -506,6 +587,7 @@ export function OfflineReader({content, onFailure, active = true, requestedPage 
               <ImageReaderLayout
                 key={JSON.stringify([content.source,content.workId])} source={content.source} workId={content.workId}
                 count={content.pages.length} initialPage={firstPage}
+                offline
                 pageTransform={index => content.pages[index]?.transform}
                 pageNumber={index => content.pages[index]!.index}
                 onPageChange={index => {

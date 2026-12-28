@@ -236,6 +236,7 @@ export type OfflineContent = {
   chapterId: string;
   title?: string;
   workTitle?: string;
+  sourceUrl?: string;
   mediaKind: MediaKind;
   content?: string;
   textOffset?: number;

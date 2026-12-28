@@ -75,6 +75,27 @@ class ExternalLinkActivity : AppCompatActivity() {
       val port = uri.port
       return if (port == -1 || port == 443) "https://$host/" else "https://$host:$port/"
     }
+
+    internal fun fallbackRefererOrigin(primaryOrigin: String): String {
+      val uri = runCatching { Uri.parse(primaryOrigin) }.getOrNull() ?: return ""
+      val host = uri.host?.lowercase().orEmpty()
+      val parts = host.split('.')
+      if (parts.size < 3 || parts[0] == "www") return ""
+      val parent = parts.drop(1).joinToString(".")
+      val port = uri.port
+      return if (port == -1 || port == 443) "https://www.$parent/" else "https://www.$parent:$port/"
+    }
+
+    internal fun isLikelyBounceRedirectHost(targetHost: String, startHost: String): Boolean {
+      if (targetHost.isEmpty() || targetHost == startHost) return false
+      if (targetHost.endsWith(".$startHost") || startHost.endsWith(".$targetHost")) return false
+      return targetHost == "google.com" ||
+        targetHost.endsWith(".google.com") ||
+        targetHost == "google.co.jp" ||
+        targetHost.endsWith(".google.co.jp") ||
+        targetHost == "yahoo.co.jp" ||
+        targetHost.endsWith(".yahoo.co.jp")
+    }
   }
 
   private lateinit var webView: WebView
@@ -82,19 +103,31 @@ class ExternalLinkActivity : AppCompatActivity() {
   private lateinit var titleView: TextView
   private lateinit var progressBar: ProgressBar
   private var isolatedProfile: String? = null
+  private var startUrl: String = ""
+  private var startHost: String = ""
   private var currentUrl: String = ""
+  private var activeReferer: String = ""
+  private var triedFallbackReferer: Boolean = false
+  private var initialLoadCompleted: Boolean = false
+  private var redirectRefererInjections: Int = 0
 
   @SuppressLint("SetJavaScriptEnabled")
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
 
-    val startUrl = intent.getStringExtra(EXTRA_URL)?.trim().orEmpty()
+    val initialUrl = intent.getStringExtra(EXTRA_URL)?.trim().orEmpty()
     val refererOrigin = normalizeHttpsOriginReferer(intent.getStringExtra(EXTRA_REFERER))
-    if (!isPublicHttpUrl(startUrl)) {
+    if (!isPublicHttpUrl(initialUrl)) {
       finish()
       return
     }
-    currentUrl = startUrl
+    startUrl = initialUrl
+    startHost = runCatching { Uri.parse(initialUrl).host?.lowercase().orEmpty() }.getOrDefault("")
+    currentUrl = initialUrl
+    activeReferer = refererOrigin
+    triedFallbackReferer = false
+    initialLoadCompleted = false
+    redirectRefererInjections = 0
 
     val density = resources.displayMetrics.density
     fun dp(v: Int): Int = (v * density).toInt()
@@ -240,7 +273,8 @@ class ExternalLinkActivity : AppCompatActivity() {
   private fun configureWebView(target: WebView) {
     val cm = cookieManagerForView()
     cm.setAcceptCookie(true)
-    cm.setAcceptThirdPartyCookies(target, false)
+    // 独立隔离的临时 Profile 已与主站登录态彻底隔离，允许第三方 Cookie 以兼容外链图床与防盗链跳转页。
+    cm.setAcceptThirdPartyCookies(target, isolatedProfile != null)
 
     target.settings.apply {
       javaScriptEnabled = true
@@ -260,17 +294,47 @@ class ExternalLinkActivity : AppCompatActivity() {
     target.webViewClient = object : WebViewClient() {
       override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
         val raw = request?.url?.toString().orEmpty()
-        if (isPublicHttpUrl(raw)) {
-          currentUrl = raw
-          return false
+        if (!isPublicHttpUrl(raw)) {
+          return true
         }
-        return true
+        val isMainFrame = request?.isForMainFrame != false
+        val isRedirect = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && request?.isRedirect == true
+        val targetHost = runCatching { request?.url?.host?.lowercase().orEmpty() }.getOrDefault("")
+
+        if (isMainFrame && !initialLoadCompleted && activeReferer.isNotEmpty()) {
+          // 若创作者子域 Referer（如 xxx.fanbox.cc）在首跳即被反爬跳到 Google/Yahoo，自动用 www 根域回退重试一次。
+          if (!triedFallbackReferer && isLikelyBounceRedirectHost(targetHost, startHost)) {
+            val alt = fallbackRefererOrigin(activeReferer)
+            if (alt.isNotEmpty() && alt != activeReferer) {
+              triedFallbackReferer = true
+              activeReferer = alt
+              redirectRefererInjections = 0
+              currentUrl = startUrl
+              view?.loadUrl(startUrl, mapOf("Referer" to alt))
+              return true
+            }
+          }
+          // 同站/HTTP→HTTPS 等初始重定向时，若系统 WebView 未携带 Referer 头则补回，避免首跳丢失来源。
+          val hasRefererHeader = request?.requestHeaders?.keys?.any {
+            it.equals("Referer", ignoreCase = true)
+          } == true
+          if (isRedirect && !hasRefererHeader && redirectRefererInjections < 3 && !isLikelyBounceRedirectHost(targetHost, startHost)) {
+            redirectRefererInjections++
+            currentUrl = raw
+            view?.loadUrl(raw, mapOf("Referer" to activeReferer))
+            return true
+          }
+        }
+
+        currentUrl = raw
+        return false
       }
 
       override fun onPageFinished(view: WebView?, url: String?) {
         super.onPageFinished(view, url)
         if (!url.isNullOrBlank() && isPublicHttpUrl(url)) {
           currentUrl = url
+          initialLoadCompleted = true
         }
         updateToolbar()
       }
@@ -309,8 +373,29 @@ class ExternalLinkActivity : AppCompatActivity() {
           } else {
             view.loadUrl(hitUrl)
           }
+          return false
         }
-        return false
+        val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+        val popupProxy = WebView(this@ExternalLinkActivity).apply {
+          webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(popup: WebView?, req: WebResourceRequest?): Boolean {
+              val next = req?.url?.toString().orEmpty()
+              if (isPublicHttpUrl(next)) {
+                val ref = normalizeHttpsOriginReferer(currentUrl)
+                if (ref.isNotEmpty()) {
+                  webView.loadUrl(next, mapOf("Referer" to ref))
+                } else {
+                  webView.loadUrl(next)
+                }
+              }
+              runCatching { popup?.destroy() }
+              return true
+            }
+          }
+        }
+        transport.webView = popupProxy
+        resultMsg.sendToTarget()
+        return true
       }
     }
 

@@ -2379,6 +2379,47 @@ async fn get_offline_content(
             resolve_offline_chapter_meta(&st, &tid)?;
         let prog = st.store.read(key.clone()).ok().flatten();
         let enc_task = encode_url_seg(&tid);
+        let source_url: Option<String> = st
+            .get_cached_post(&key.source, &key.work_id)
+            .and_then(|p| {
+                p["url"]
+                    .as_str()
+                    .or_else(|| p["sourceUrl"].as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .map(str::to_string)
+            })
+            .or_else(|| {
+                st.get_cached_work(&key.source, &key.work_id).and_then(|w| {
+                    w["url"]
+                        .as_str()
+                        .or_else(|| w["sourceUrl"].as_str())
+                        .filter(|s| !s.trim().is_empty())
+                        .map(str::to_string)
+                })
+            })
+            .or_else(|| {
+                st.store
+                    .stored_work(key.source.clone(), key.work_id.clone())
+                    .ok()
+                    .flatten()
+                    .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+                    .and_then(|w| {
+                        w["url"]
+                            .as_str()
+                            .or_else(|| w["sourceUrl"].as_str())
+                            .filter(|s| !s.trim().is_empty())
+                            .map(str::to_string)
+                    })
+            })
+            .or_else(|| {
+                st.manifest_value(&key.source).ok().and_then(|m| {
+                    m["homepage"]
+                        .as_str()
+                        .or_else(|| m["baseUrl"].as_str())
+                        .filter(|s| !s.trim().is_empty())
+                        .map(str::to_string)
+                })
+            });
 
         let mut base = json!({
             "taskId": tid,
@@ -2394,6 +2435,9 @@ async fn get_offline_content(
             "version": 1,
             "requestId": st.req_id(),
         });
+        if let Some(ref su) = source_url {
+            base["sourceUrl"] = json!(su);
+        }
         if let Some(ref p) = prog {
             base["pageProgress"] = json!(p.page_index);
             base["videoPosition"] = json!(p.position_seconds);

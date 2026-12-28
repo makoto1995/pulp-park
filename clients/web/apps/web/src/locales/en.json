@@ -2502,5 +2502,17 @@
   "自动翻译搜索关键词": "Auto-translate search keywords",
   "下载线路": "Download stream",
   "可按集选择线路。未指定时自动选择，已有任务保持原线路。": "Choose a stream per episode or leave it on automatic. Existing downloads keep their stream.",
-  "自动选择可下载的线路": "Automatically select a downloadable stream"
+  "自动选择可下载的线路": "Automatically select a downloadable stream",
+  "仅选未下载": "Select undownloaded",
+  "反选": "Invert selection",
+  "未下载": "Not downloaded",
+  "展开章节": "Show chapters",
+  "收起章节": "Hide chapters",
+  "进行中": "Active",
+  "重试失败": "Retry failed",
+  "当前页操作": "Page actions",
+  "更多阅读设置": "More reading settings",
+  "批量下载": "Batch download",
+  "类型": "Type",
+  "最低应用版本": "Min app version"
 }

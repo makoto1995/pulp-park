@@ -614,6 +614,138 @@ fn failure_code(err: &SourceFailure) -> &'static str {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DownloadStepOutcome {
+    /// 并发槽位已满，未能获取执行权。
+    NoSlot,
+    /// 完成或处理了一章，但作品下可能还有后续待下载章节。
+    ChapterProcessed,
+    /// 本作品当前已没有待下载章节（全部完成、或剩余章节均处于暂停/失败态）。
+    WorkIdle,
+}
+
+impl SourceService {
+    /// 执行当前作品队列中的下一章（支持边下边追加新章节、单章暂停与单章失败隔离）。
+    pub fn run_download_next_chapter(
+        &self,
+        store: Arc<ProgressStore>,
+        source: String,
+        work: String,
+        sites: u32,
+        works: u32,
+        pages: u32,
+        request: Arc<Request>,
+    ) -> Result<DownloadStepOutcome> {
+        let Some(_slot) = queue::DownloadSlot::acquire(
+            &store.root,
+            &source,
+            &work,
+            sites as usize,
+            works as usize,
+        )
+        .map_err(|_| SourceFailure::Storage)?
+        else {
+            return Ok(DownloadStepOutcome::NoSlot);
+        };
+        let plan = {
+            let db = store.lock().map_err(storage)?;
+            match queue::plan(&db, &source, &work) {
+                Ok(plan) => plan,
+                Err(park_storage::downloads::Error::Unavailable) => {
+                    return Ok(DownloadStepOutcome::WorkIdle);
+                }
+                Err(_) => {
+                    drop(db);
+                    let mut db = store.lock().map_err(storage)?;
+                    let _ = queue::record_failure(&mut db, &source, &work, None, Some("STORAGE"));
+                    return Err(SourceFailure::Storage);
+                }
+            }
+        };
+        let Some((chapter, title)) = plan.chapters.first() else {
+            let mut db = store.lock().map_err(storage)?;
+            let _ = queue::set_active_chapter(&mut db, &source, &work, None);
+            return Ok(DownloadStepOutcome::WorkIdle);
+        };
+        {
+            let mut db = store.lock().map_err(storage)?;
+            let _ = queue::set_active_chapter(&mut db, &source, &work, Some(chapter));
+        }
+        let selection = (plan.media == "video").then_some(&plan.selection);
+        let job = ChapterJob {
+            store: &store,
+            service: self,
+            source: &source,
+            work: &work,
+            chapter,
+            root: &plan.directory,
+            selection,
+            request: &request,
+        };
+        let chapter_result = match plan.media.as_str() {
+            "comic" => job.comic(title, pages.clamp(1, 8) as usize).map(|b| (b, None)),
+            "novel" => job.novel().map(|b| (b, None)),
+            "video" => job.video(&plan).map(|(b, path)| (b, Some(path))),
+            "bundle" => job.bundle(&plan).map(|b| (b, None)),
+            _ => Err(SourceFailure::Unsupported),
+        };
+        match chapter_result {
+            Ok((bytes, video)) => {
+                if request.check().is_err() {
+                    let mut db = store.lock().map_err(storage)?;
+                    let _ = queue::set_active_chapter(&mut db, &source, &work, None);
+                    return Err(SourceFailure::Cancelled);
+                }
+                let mut db = store.lock().map_err(storage)?;
+                let finished = queue::finish_chapter(
+                    &mut db,
+                    &source,
+                    &work,
+                    chapter,
+                    bytes,
+                    video.as_deref(),
+                    selection,
+                )
+                .map_err(|_| SourceFailure::Storage)?;
+                if finished {
+                    Ok(DownloadStepOutcome::WorkIdle)
+                } else {
+                    Ok(DownloadStepOutcome::ChapterProcessed)
+                }
+            }
+            Err(err) => {
+                if request.cancelled.is_cancelled() {
+                    let mut db = store.lock().map_err(storage)?;
+                    let _ = queue::set_active_chapter(&mut db, &source, &work, None);
+                    return Err(SourceFailure::Cancelled);
+                }
+                let mut db = store.lock().map_err(storage)?;
+                let recorded = queue::record_chapter_failure(
+                    &mut db,
+                    &source,
+                    &work,
+                    chapter,
+                    selection,
+                    Some(failure_code(&err)),
+                )
+                .map_err(|_| SourceFailure::Storage)?;
+                if !recorded {
+                    return Ok(DownloadStepOutcome::WorkIdle);
+                }
+                // 若还有其他待下载章节，继续处理下一章而不中断整部作品；仅当无剩余章节时返回错误供日志记录。
+                let has_more = queue::plan(&db, &source, &work)
+                    .map(|next| !next.chapters.is_empty())
+                    .unwrap_or(false);
+                if has_more {
+                    Ok(DownloadStepOutcome::ChapterProcessed)
+                } else {
+                    Err(err)
+                }
+            }
+        }
+    }
+}
+
 #[uniffi::export]
 impl SourceService {
     pub fn run_download(
@@ -626,87 +758,24 @@ impl SourceService {
         pages: u32,
         request: Arc<Request>,
     ) -> Result<bool> {
-        let Some(_slot) = queue::DownloadSlot::acquire(
-            &store.root,
-            &source,
-            &work,
-            sites as usize,
-            works as usize,
-        )
-        .map_err(|_| SourceFailure::Storage)?
-        else {
-            return Ok(false);
-        };
-        let plan = {
-            let mut db = store.lock().map_err(storage)?;
-            match queue::plan(&db, &source, &work) {
-                Ok(plan) => plan,
-                Err(_) => {
-                    let _ = queue::record_failure(&mut db, &source, &work, None, Some("STORAGE"));
-                    return Err(SourceFailure::Storage);
+        let mut ran_any = false;
+        loop {
+            match self.run_download_next_chapter(
+                store.clone(),
+                source.clone(),
+                work.clone(),
+                sites,
+                works,
+                pages,
+                request.clone(),
+            )? {
+                DownloadStepOutcome::NoSlot => return Ok(ran_any),
+                DownloadStepOutcome::ChapterProcessed => {
+                    ran_any = true;
                 }
-            }
-        };
-        let selection = (plan.media == "video").then_some(&plan.selection);
-        let result = (|| {
-            if plan.chapters.is_empty() {
-                return Err(SourceFailure::Unsupported);
-            }
-            let mut complete = false;
-            for (chapter, title) in &plan.chapters {
-                let job = ChapterJob {
-                    store: &store,
-                    service: self,
-                    source: &source,
-                    work: &work,
-                    chapter,
-                    root: &plan.directory,
-                    selection,
-                    request: &request,
-                };
-                let (bytes, video) = match plan.media.as_str() {
-                    "comic" => (job.comic(title, pages.clamp(1, 8) as usize)?, None),
-                    "novel" => (job.novel()?, None),
-                    "video" => {
-                        let (size, path) = job.video(&plan)?;
-                        (size, Some(path))
-                    }
-                    "bundle" => (job.bundle(&plan)?, None),
-                    _ => return Err(SourceFailure::Unsupported),
-                };
-                request.check().map_err(|_| SourceFailure::Cancelled)?;
-                let mut db = store.lock().map_err(storage)?;
-                complete = queue::finish_chapter(
-                    &mut db,
-                    &source,
-                    &work,
-                    chapter,
-                    bytes,
-                    video.as_deref(),
-                    selection,
-                )
-                .map_err(|_| SourceFailure::Storage)?;
-            }
-            Ok(complete)
-        })();
-        if let Err(ref err) = result {
-            if !request.cancelled.is_cancelled() {
-                let mut db = store.lock().map_err(storage)?;
-                if !queue::record_failure(
-                    &mut db,
-                    &source,
-                    &work,
-                    selection,
-                    Some(failure_code(err)),
-                )
-                .map_err(|_| SourceFailure::Storage)?
-                {
-                    // 书库已接受其他窗口的选择，由调度器领取最新任务。
-                    return Ok(false);
-                }
+                DownloadStepOutcome::WorkIdle => return Ok(true),
             }
         }
-        result
     }
 }
 

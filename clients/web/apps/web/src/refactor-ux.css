@@ -7352,4 +7352,1024 @@
     flex-wrap: wrap;
     gap: 8px;
   }
+
+  /* ── 1. Source Package Pre-Install / Pre-Update Review Sheet ── */
+  .source-review-sheet {
+    display: grid;
+    gap: 16px;
+  }
+
+  .source-review-hero {
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--color-border-1);
+  }
+
+  .source-review-identity {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
+
+  .source-review-identity > strong {
+    font-size: 16px;
+    font-weight: 650;
+    color: var(--color-text-1);
+    overflow-wrap: anywhere;
+  }
+
+  .source-review-version-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: var(--control-surface);
+    border: 1px solid var(--color-border-1);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--color-text-2);
+  }
+
+  .source-review-version-badge > strong {
+    color: var(--color-text-1);
+  }
+
+  .source-review-meta {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 16px;
+    margin: 0;
+  }
+
+  .source-review-meta-row {
+    display: grid;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .source-review-meta-row.is-full {
+    grid-column: 1 / -1;
+  }
+
+  .source-review-meta-row dt {
+    font-size: 11.5px;
+    color: var(--color-text-3);
+    font-weight: 500;
+  }
+
+  .source-review-meta-row dd {
+    margin: 0;
+    font-size: 13px;
+    color: var(--color-text-1);
+    overflow-wrap: anywhere;
+  }
+
+  .source-review-meta-row dd.is-mono,
+  .source-review-meta-row dd code {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  .source-review-section {
+    padding-top: 12px;
+    border-top: 1px solid var(--color-border-1);
+    display: grid;
+    gap: 6px;
+  }
+
+  .source-review-section h3 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 650;
+    color: var(--color-text-1);
+  }
+
+  .source-review-section > p {
+    margin: 0;
+    font-size: 13px;
+  }
+
+  .source-review-perms {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .source-review-perms > li {
+    padding: 3px 9px;
+    border-radius: 6px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+
+  .source-review-perms.is-added > li {
+    background: color-mix(in srgb, var(--warning, #d97706) 14%, transparent);
+    color: var(--warning, #b45309);
+  }
+
+  .source-review-perms.is-removed > li {
+    background: var(--control-surface);
+    color: var(--color-text-2);
+    text-decoration: line-through;
+  }
+
+  .source-review-note {
+    margin: 0;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--control-surface);
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: var(--color-text-2);
+  }
+
+  .source-review-footer-stack {
+    width: 100%;
+    display: grid;
+    gap: 10px;
+  }
+
+  .source-review-confirm-check {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--color-text-1);
+    cursor: pointer;
+  }
+
+  .source-review-confirm-check input[type='checkbox'] {
+    margin-top: 2px;
+    flex-shrink: 0;
+  }
+
+  .source-review-footer {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+  }
+
+  @media (max-width: 599px) {
+    .source-review-meta {
+      grid-template-columns: 1fr;
+    }
+    .source-review-footer > button {
+      flex: 1;
+      justify-content: center;
+    }
+  }
+
+  /* ── 2A. Work Detail Chapter Batch Download UX ── */
+  .chapter-section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    margin-bottom: 10px;
+  }
+
+  .chapter-section-title {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+  }
+
+  .chapter-section-title h2 {
+    margin: 0;
+  }
+
+  .chapter-section-meta {
+    font-size: 12.5px;
+    color: var(--color-text-3);
+  }
+
+  .chapter-download-tools {
+    display: grid;
+    gap: 8px;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    border-radius: 12px;
+    background: var(--control-surface);
+    border: 1px solid var(--color-border-1);
+  }
+
+  .chapter-select-bar-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
+
+  .chapter-select-bar-head > strong {
+    font-size: 13.5px;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-text-1);
+  }
+
+  .chapter-select-quick {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .chapter-select-quick .chip {
+    min-height: 30px;
+    padding: 4px 10px;
+    font-size: 12.5px;
+  }
+
+  .chapter-select-progress {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--color-text-2);
+  }
+
+  .chapter-downloads.is-selecting {
+    padding-bottom: 84px;
+  }
+
+  .chapter-list-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    transition: background-color 140ms ease;
+  }
+
+  .chapter-list-row.is-selectable {
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .chapter-list-row.is-selected {
+    background: color-mix(in srgb, var(--action, #141413) 8%, transparent);
+    box-shadow: inset 3px 0 0 var(--action, #141413);
+  }
+
+  .chapter-list-row .chapter-row-content {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .chapter-list-row .chapter-row-content > a,
+  .chapter-list-row .chapter-row-content > span {
+    width: 100%;
+  }
+
+  .chapter-list-row.is-selectable .chapter-row-content > a {
+    pointer-events: none;
+  }
+
+  .chapter-dl-badge {
+    flex-shrink: 0;
+    margin-inline-end: 12px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .chapter-dl-badge.is-done {
+    background: color-mix(in srgb, var(--success, #277e52) 13%, transparent);
+    color: var(--success, #277e52);
+  }
+
+  .chapter-dl-badge.is-active {
+    background: color-mix(in srgb, var(--action, #1268d5) 12%, transparent);
+    color: var(--control-accent, var(--action, #1268d5));
+  }
+
+  .chapter-dl-badge.is-failed {
+    background: color-mix(in srgb, var(--danger, #b43248) 12%, transparent);
+    color: var(--danger, #b43248);
+  }
+
+  .chapter-dl-badge.is-paused {
+    background: var(--control-surface);
+    color: var(--color-text-3);
+  }
+
+  html[data-theme='dark'] .chapter-dl-badge.is-done {
+    color: #6ee7b7;
+    background: rgb(110 231 183 / 14%);
+  }
+
+  html[data-theme='dark'] .chapter-dl-badge.is-failed {
+    color: #fca5a5;
+    background: rgb(252 165 165 / 14%);
+  }
+
+  /* ── 2B. Downloads Page Multi-Chapter Hierarchy Tree ── */
+  .download-work-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+  }
+
+  .download-expand-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .download-expand-toggle svg {
+    transition: transform 180ms ease;
+    flex-shrink: 0;
+  }
+
+  .download-expand-toggle.is-open svg {
+    transform: rotate(90deg);
+  }
+
+  .download-chapter-tree {
+    margin-top: 12px;
+    margin-inline-start: 16px;
+    padding: 8px 0 4px 14px;
+    border-inline-start: 2px solid var(--color-border-2, var(--color-border-1));
+  }
+
+  .download-chapter-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    margin-bottom: 8px;
+  }
+
+  .download-chapter-tree-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--color-text-3);
+  }
+
+  .download-chapter-filter-pills {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .download-sub-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 26px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    border: 1px solid var(--color-border-1);
+    background: transparent;
+    color: var(--color-text-2);
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .download-sub-pill.active {
+    background: var(--action);
+    border-color: var(--action);
+    color: var(--on-action, #fff);
+  }
+
+  .download-chapter-rows {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 0;
+  }
+
+  .download-chapter-row {
+    display: grid;
+    gap: 6px;
+    padding: 10px 8px;
+    border-top: 1px solid var(--color-border-1);
+    transition: background-color 140ms ease;
+  }
+
+  .download-chapter-row:first-child {
+    border-top: 0;
+  }
+
+  .download-chapter-row.is-selectable {
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .download-chapter-row.is-selected {
+    background: color-mix(in srgb, var(--action, #141413) 8%, transparent);
+    border-radius: 8px;
+  }
+
+  .download-chapter-row-main {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .download-chapter-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    margin-top: 6px;
+    flex-shrink: 0;
+    background: var(--color-text-3);
+  }
+
+  .download-chapter-dot.is-completed {
+    background: var(--success, #277e52);
+  }
+
+  .download-chapter-dot.is-active {
+    background: var(--action, #1268d5);
+  }
+
+  .download-chapter-dot.is-failed {
+    background: var(--danger, #b43248);
+  }
+
+  .download-chapter-copy {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: grid;
+    gap: 2px;
+  }
+
+  .download-chapter-link,
+  .download-chapter-title {
+    font-size: 13.5px;
+    font-weight: 550;
+    line-height: 1.4;
+    color: var(--color-text-1);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+
+  .download-chapter-link:hover {
+    text-decoration: underline;
+  }
+
+  .download-chapter-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    font-size: 11.5px;
+    color: var(--color-text-3);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .download-chapter-meter {
+    max-width: 320px;
+    margin-inline-start: 18px;
+  }
+
+  .download-chapter-error {
+    margin: 2px 0 0 18px;
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+
+  .download-chapter-actions {
+    margin-inline-start: 18px;
+  }
+
+  .download-chapter-actions .download-task-actions {
+    margin-top: 2px;
+    gap: 6px;
+  }
+
+  .download-chapter-actions .download-task-actions :is(.chip, .button, a.chip) {
+    min-height: 28px;
+    padding: 3px 10px;
+    font-size: 12px;
+  }
+
+  .download-chapter-actions .download-primary-chip,
+  .download-chapter-actions a.primary-link {
+    background: var(--control-soft, var(--control-surface)) !important;
+    color: var(--control-accent, var(--color-text-1)) !important;
+    border-color: var(--control-soft-border, var(--color-border-1)) !important;
+    font-weight: 600;
+  }
+
+  @media (max-width: 839px) {
+    .download-floating-bar.chapter-select-floating {
+      bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    }
+  }
+
+  @media (max-width: 599px) {
+    .download-chapter-tree {
+      margin-inline-start: 8px;
+      padding-inline-start: 10px;
+    }
+    .download-chapter-meter,
+    .download-chapter-error,
+    .download-chapter-actions {
+      margin-inline-start: 0;
+    }
+    .download-work-actions {
+      gap: 6px;
+    }
+    .download-work-actions :is(.chip, a.chip) {
+      min-height: 32px;
+      padding: 4px 10px;
+      font-size: 12.5px;
+    }
+  }
+
+  /* ── 3. Offline Comic Immersive Canvas & Redesigned Comic Reader Controls ── */
+  .offline-content.is-offline-reader {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .offline-content.is-offline-comic > .offline-image-reader {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    min-height: 0;
+    display: block;
+  }
+
+  .offline-reader-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    max-width: 900px;
+    margin: 0 auto 10px;
+    min-height: 36px;
+  }
+
+  .offline-reader-top-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .offline-reader-top-left > .reader-work-link {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .offline-reader-title {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--color-text-1);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+
+  .offline-reader-top-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .offline-reader-top-actions :is(.chip, a.chip) {
+    min-height: 30px;
+    padding: 4px 10px;
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+
+  .offline-reader-state {
+    padding: 24px 16px;
+    text-align: center;
+  }
+
+  .offline-content.is-offline-comic .comic-reader {
+    margin-inline: auto;
+  }
+
+  .mobile-reading-shell[data-controls-open='false'] .offline-reader-top,
+  .mobile-reading-shell[data-controls-open='false'] .image-reader-pagination {
+    display: none !important;
+  }
+
+  @media (max-width: 839px) {
+    html .app-shell:has(.mobile-reading-shell) .topbar {
+      display: none !important;
+    }
+  }
+
+  .mobile-reading-shell .offline-reader-top {
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: 31;
+    max-width: none;
+    margin: 0;
+    padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 10px;
+    background: color-mix(in srgb, var(--browse-surface) 94%, transparent);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--browse-border);
+  }
+
+  .mobile-reading-shell .offline-content.is-offline-reader {
+    padding: 0;
+  }
+
+  /* Redesigned Comic Reader Controls Sheet (Desktop + Mobile, zero nested card walls) */
+  .comic-tools-bar {
+    width: 100%;
+    max-width: 900px;
+    margin: 0 auto 10px;
+  }
+
+  .comic-tools-bar > .reader-tools {
+    width: auto;
+    display: inline-block;
+    max-width: 100%;
+  }
+
+  .comic-tools-bar > .reader-tools > summary {
+    min-height: 36px;
+    padding: 6px 14px;
+    margin-bottom: 0;
+    font-size: 13px;
+    font-weight: 600;
+    border-radius: 999px;
+    border: 1px solid var(--browse-border) !important;
+    background: var(--browse-surface) !important;
+    color: var(--browse-text) !important;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .comic-tools-bar > .reader-tools[open] > .reader-tools-body {
+    width: min(380px, calc(100vw - 32px));
+    margin-top: 8px;
+    padding: 14px 16px;
+    border-radius: 14px;
+    border: 1px solid var(--browse-border);
+    background: var(--browse-surface);
+    color: var(--browse-text);
+    box-shadow: 0 12px 32px rgb(15 23 42 / 16%);
+  }
+
+  .comic-controls-sheet {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0 !important;
+    margin: 0 !important;
+    align-items: stretch !important;
+    justify-content: stretch !important;
+    color: var(--browse-text);
+  }
+
+  .comic-ctrl-section {
+    display: grid;
+    gap: 10px;
+    padding-block: 12px;
+    border-top: 1px solid var(--color-border-1);
+  }
+
+  .comic-ctrl-section:first-child {
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .comic-ctrl-row-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .comic-ctrl-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 34px;
+  }
+
+  .comic-ctrl-label {
+    font-size: 13px;
+    font-weight: 550;
+    color: var(--browse-text);
+    margin: 0;
+  }
+
+  .comic-ctrl-inline-links {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .comic-ctrl-text-btn {
+    border: 0;
+    background: transparent;
+    padding: 2px 4px;
+    font-size: 12px;
+    font-weight: 550;
+    color: var(--control-accent, var(--action));
+    cursor: pointer;
+  }
+
+  .comic-ctrl-text-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .comic-seg-group {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 3px;
+    padding: 3px;
+    border-radius: 10px;
+    background: var(--control-surface);
+    border: 1px solid var(--color-border-1);
+  }
+
+  .comic-seg-group.is-compact {
+    min-width: 176px;
+  }
+
+  .comic-seg-btn {
+    min-height: 32px;
+    padding: 4px 10px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--color-text-2);
+    font-size: 12.5px;
+    font-weight: 550;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 140ms ease, color 140ms ease;
+  }
+
+  .comic-seg-btn.active {
+    background: var(--browse-surface);
+    color: var(--browse-text);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 10%);
+  }
+
+  .comic-seg-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .comic-stepper {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 10px;
+    background: var(--control-surface);
+    border: 1px solid var(--color-border-1);
+    overflow: hidden;
+  }
+
+  .comic-stepper-btn {
+    width: 34px;
+    height: 32px;
+    border: 0;
+    background: transparent;
+    color: var(--browse-text);
+    font-size: 16px;
+    font-weight: 500;
+    cursor: pointer;
+    display: inline-grid;
+    place-items: center;
+  }
+
+  .comic-stepper-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+
+  .comic-stepper-value {
+    min-width: 52px;
+    height: 32px;
+    padding-inline: 6px;
+    border: 0;
+    border-inline: 1px solid var(--color-border-1);
+    background: transparent;
+    color: var(--browse-text);
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    display: inline-grid;
+    place-items: center;
+  }
+
+  button.comic-stepper-value {
+    cursor: pointer;
+  }
+
+  .comic-controls-sheet input[type='checkbox'][role='switch'] {
+    appearance: none;
+    -webkit-appearance: none;
+    position: relative;
+    width: 42px;
+    height: 24px;
+    margin: 0;
+    border-radius: 999px;
+    border: 1px solid var(--color-border-1);
+    background: var(--control-surface);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color 160ms ease, border-color 160ms ease;
+  }
+
+  .comic-controls-sheet input[type='checkbox'][role='switch']::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 18px;
+    height: 18px;
+    border-radius: 999px;
+    background: var(--browse-surface);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 22%);
+    transition: transform 160ms ease;
+  }
+
+  .comic-controls-sheet input[type='checkbox'][role='switch']:checked {
+    background: var(--action);
+    border-color: var(--action);
+  }
+
+  .comic-controls-sheet input[type='checkbox'][role='switch']:checked::after {
+    transform: translateX(18px);
+    background: var(--on-action, #fff);
+  }
+
+  .comic-ctrl-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding-top: 12px;
+    border-top: 1px solid var(--color-border-1);
+  }
+
+  .comic-ctrl-footer :is(.chip, a.chip) {
+    min-height: 32px;
+    padding: 4px 12px;
+    font-size: 12.5px;
+  }
+
+  .mobile-reading-panel.comic-mobile-panel {
+    padding: 14px 16px 16px;
+    border-radius: 18px;
+    bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+    max-height: calc(100dvh - 174px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    border: 1px solid var(--browse-border);
+    background: var(--browse-surface);
+    box-shadow: 0 12px 36px rgb(0 0 0 / 28%);
+  }
+
+  .mobile-reading-shell .image-reader-pagination {
+    inset-inline: 12px 64px;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .mobile-reading-panel.comic-mobile-panel .reader-tools-body {
+    border: 0 !important;
+    padding: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+
+  .mobile-reading-panel.comic-mobile-panel .reader-panel-heading {
+    margin-bottom: 12px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--color-border-1);
+  }
+
+  .mobile-reading-panel.comic-mobile-panel .reader-panel-heading .chip {
+    min-height: 30px;
+    padding: 3px 10px;
+    font-size: 12.5px;
+  }
+
+  /* ── 4. Offline Post / Document Layout & Clickable External Links ── */
+  .offline-content.is-offline-document {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: clip;
+  }
+
+  .offline-doc-top {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    max-width: 720px;
+    margin: 0 auto 14px;
+    padding: 8px 0 10px;
+    background: color-mix(in srgb, var(--browse-surface, var(--surface)) 94%, transparent);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--color-border-1);
+  }
+
+  @media (max-width: 839px) {
+    .offline-content.is-offline-document {
+      padding: 0 14px calc(24px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .offline-doc-top {
+      margin-inline: -14px;
+      padding: 8px 14px 10px;
+      max-width: none;
+    }
+  }
+
+  .offline-doc-incomplete-note,
+  .offline-doc-preview-note {
+    max-width: 720px;
+    margin: 0 auto 12px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--color-border-1);
+    background: var(--color-fill-2);
+    color: var(--browse-muted);
+    font-size: 13px;
+  }
+
+  .offline-article-reader {
+    width: 100%;
+    max-width: 720px;
+    min-width: 0;
+    margin-inline: auto;
+    padding: 4px 0 32px !important;
+    box-sizing: border-box;
+  }
+
+  .offline-article-reader .article-hero,
+  .offline-article-reader .article-body {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .editorial-article .article-text,
+  .offline-article-reader .offline-post-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .editorial-article .editorial-post-link,
+  .offline-article-reader .editorial-post-link {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .offline-article-reader .article-media-open {
+    display: block;
+    width: 100%;
+    padding: 0;
+    margin: 0;
+    text-align: center;
+    appearance: none;
+    box-shadow: none;
+  }
+
+  .offline-article-reader .article-media-open img {
+    display: block;
+    width: 100%;
+    height: auto;
+    margin: 0 auto;
+  }
 }

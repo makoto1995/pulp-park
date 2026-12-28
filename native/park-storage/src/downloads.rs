@@ -6,8 +6,9 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 mod queue;
 pub use queue::{
-    change_queue_batch, change_status, finish_chapter, plan, record_failure, video_pending,
-    with_chapter, ActiveDownloads, DownloadPlan, DownloadSlot,
+    change_chapter_status, change_queue_batch, change_status, finish_chapter, plan,
+    record_chapter_failure, record_failure, set_active_chapter, video_pending, with_chapter,
+    ActiveDownloads, DownloadPlan, DownloadSlot,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -81,19 +82,30 @@ pub fn enqueue_chapters(
             )
         }
     };
+    queue::materialize_legacy_chapter_states(&mut data);
     let list = data["chapters"].as_array_mut().ok_or(Error::Invalid)?;
     let previous = list.len();
     let mut ids = list
         .iter()
         .map(|v| v["id"].as_str().map(str::to_owned).ok_or(Error::Invalid))
         .collect::<Result<BTreeSet<_>>>()?;
+    let mut requested_ids = Vec::with_capacity(chapters.len());
     for chapter in chapters {
         let key = chapter["id"].as_str().ok_or(Error::Invalid)?;
+        requested_ids.push(key.to_owned());
         if ids.insert(key.into()) {
             list.push(chapter.clone());
         }
     }
     let total = list.len();
+    if let Some(paused) = data["pausedChapters"].as_array_mut() {
+        paused.retain(|c| !c.as_str().is_some_and(|id| requested_ids.iter().any(|r| r == id)));
+    }
+    if let Some(failed) = data["failedChapters"].as_object_mut() {
+        for id in &requested_ids {
+            failed.remove(id);
+        }
+    }
     if total == previous && data["status"] == 3 {
         return Ok(());
     }
@@ -109,11 +121,7 @@ pub fn enqueue_chapters(
         data["videoSelection"] = choice.clone();
     }
     let owned = owned_directory(db, source, work, &dir)?;
-    if data["status"] != 1 {
-        data["status"] = 0.into();
-    }
-    data["total"] = total.into();
-    data["error"] = Value::Null;
+    queue::recompute_work_status(&mut data);
     db.execute(
         "INSERT INTO download_tasks(uid,source,json,dir,created_at) VALUES(?,?,?,?,?)
          ON CONFLICT(uid) DO UPDATE SET json=excluded.json",
@@ -465,7 +473,15 @@ fn finish_deletion(
         if let Some(completed) = data["completed"].as_array_mut() {
             completed.retain(|c| !c.as_str().is_some_and(|id| scope.contains(id)));
         }
-        for name in ["videoFiles", "bundleNodes"] {
+        if let Some(paused) = data["pausedChapters"].as_array_mut() {
+            paused.retain(|c| !c.as_str().is_some_and(|id| scope.contains(id)));
+        }
+        if let Some(active) = data["activeChapter"].as_str() {
+            if scope.contains(active) {
+                data["activeChapter"] = Value::Null;
+            }
+        }
+        for name in ["videoFiles", "bundleNodes", "failedChapters"] {
             if let Some(map) = data[name].as_object_mut() {
                 map.retain(|id, _| !scope.contains(id));
             }
@@ -473,6 +489,7 @@ fn finish_deletion(
         data.as_object_mut()
             .ok_or(Error::Invalid)?
             .remove("deletingChapters");
+        queue::recompute_work_status(&mut data);
         tx.execute(
             "UPDATE download_tasks SET json=? WHERE uid=?",
             params![data.to_string(), uid],

@@ -23,7 +23,7 @@ jobs:
       HEAD_SHA: ${{ github.event.pull_request.head.sha || inputs.commit }}
     steps:
       # Run only the checker from main. Never check out or execute the proposed code.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: main
           fetch-depth: 0

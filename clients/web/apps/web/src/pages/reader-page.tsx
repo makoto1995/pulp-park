@@ -23,6 +23,7 @@ import { usePreferences } from '../preferences.js';
 import { ReadingChrome } from '../reading-chrome.js';
 import { RecordingControls } from '../recording-controls.js';
 import { FavoriteButton } from '../shared/favorite-button.js';
+import { renderLinkedText, resolveSourceReferer } from '../shared/linked-text.js';
 import { MediaDownloadButton } from '../shared/media-download-button.js';
 import { MediaLightboxModal, type LightboxMediaItem } from '../shared/media-lightbox.js';
 import { ControlledWebPlayer } from '../web-player.js';
@@ -379,7 +380,9 @@ function ArticleContent({
   onPageChange: (page: number) => void;
   navigate: (to: string) => void;
 }) {
+  const sourceCatalog = useContext(SourceCatalog);
   const sourceNames = useContext(SourceNames);
+  const articleReferer = resolveSourceReferer(reader.offlineContent?.sourceUrl, reader.source, sourceCatalog.data);
   const [active, setActive] = useState<string>();
   const [lightboxIndex, setLightboxIndex] = useState<number>();
   const [readProgress, setReadProgress] = useState(0);
@@ -548,7 +551,7 @@ function ArticleContent({
               }}
             >
               {block.type === 'text' ? (
-                <p className="article-text">{block.text}</p>
+                <p className="article-text">{renderLinkedText(block.text, articleReferer)}</p>
               ) : block.type === 'image' ? (
                 <button
                   type="button"
