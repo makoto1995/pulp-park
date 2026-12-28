@@ -401,7 +401,7 @@
 
     key: 'biqu100',
     name: '笔趣小说',
-    version: '0.0.1',
+    version: '0.0.2',
     minAppVersion: '0.13.6',
     type: 'novel',
     category: 'novel',
@@ -414,6 +414,11 @@
       mode: 'auto',
       origin: ORIGIN,
       vpnHint: true,
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36',
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      },
     },
     idPattern: '^\\d{1,6}_[1-9]\\d{0,9}$',
     linkPatterns: ['(?:www\\.|m\\.)?biqu100\\.cc/(\\d{1,6}_[1-9]\\d{0,9})(?:/|$)'],

@@ -110,20 +110,39 @@ pub(crate) fn proxy_host_allowed(host: &str, policy: &AddressPolicy) -> bool {
     if let Ok(ip) = host.parse::<IpAddr>() {
         return public_address(ip);
     }
-    let lower = host.to_ascii_lowercase();
+    let lower = host.trim_end_matches('.').to_ascii_lowercase();
     lower.contains('.')
         && !matches!(lower.as_str(), "localhost" | "ip6-localhost")
         && !lower.ends_with(".localhost")
         && !lower.ends_with(".local")
+        && !lower.ends_with(".internal")
+        && !lower.ends_with(".home.arpa")
+        && !lower.ends_with(".onion")
 }
 
-fn filter_public_addresses(addresses: &mut Vec<SocketAddr>, allow_mihomo: bool) {
-    addresses.retain(|address| {
-        public_address(address.ip())
-            || (allow_mihomo
-                && matches!(address.ip(), IpAddr::V6(ip)
-                if ip.segments()[..3] == [0xfdfe, 0xdcba, 0x9876]))
+fn fake_ip(ip: IpAddr) -> bool {
+    match ip.to_canonical() {
+        IpAddr::V4(ip) => matches!(ip.octets(), [198, 18 | 19, _, _]),
+        IpAddr::V6(ip) => matches!(
+            ip.segments()[..3],
+            [0xfdfe, 0xdcba, 0x9876] | [0x2001, 2, 0]
+        ),
+    }
+}
+
+fn filter_public_addresses(addresses: &mut Vec<SocketAddr>, allow_fake: bool) -> Result<(), Error> {
+    let dns_failure = addresses.iter().all(|addr| {
+        let ip = addr.ip().to_canonical();
+        ip.is_loopback() || ip.is_unspecified() || fake_ip(ip)
     });
+    addresses.retain(|addr| public_address(addr.ip()) || (allow_fake && fake_ip(addr.ip())));
+    if !addresses.is_empty() {
+        Ok(())
+    } else if dns_failure {
+        Err(Error::Dns)
+    } else {
+        Err(Error::Blocked)
+    }
 }
 
 fn interleave_addresses(addresses: Vec<SocketAddr>) -> Vec<SocketAddr> {
@@ -166,35 +185,29 @@ pub(crate) async fn connect_addr(
     https: bool,
     config: Arc<ClientConfig>,
 ) -> Result<(Socket, bool), Error> {
-    tokio::time::timeout(Duration::from_secs(6), async move {
-        let socket: Socket = if let Some(proxy) = proxy {
-            tunnel(&proxy, &address.to_string(), config.clone()).await?
-        } else {
-            let stream = TcpStream::connect(address)
-                .await
-                .map_err(|_| Error::Connection)?;
-            if stream.peer_addr().map_err(|_| Error::Network)? != address {
-                return Err(Error::Blocked);
+    tokio::time::timeout(
+        Duration::from_secs(if proxy.is_some() { 10 } else { 6 }),
+        async move {
+            let socket: Socket = if let Some(proxy) = proxy {
+                tunnel(&proxy, &address.to_string(), config.clone()).await?
+            } else {
+                let stream = TcpStream::connect(address)
+                    .await
+                    .map_err(|_| Error::Connection)?;
+                if stream.peer_addr().map_err(|_| Error::Network)? != address {
+                    return Err(Error::Blocked);
+                }
+                Box::new(stream)
+            };
+            if https {
+                tls(socket, &host, config).await
+            } else {
+                Ok((socket, false))
             }
-            Box::new(stream)
-        };
-        if https {
-            tls(socket, &host, config).await
-        } else {
-            Ok((socket, false))
-        }
-    })
+        },
+    )
     .await
     .map_err(|_| Error::Timeout)?
-}
-
-async fn connect_direct_addr(
-    address: SocketAddr,
-    host: String,
-    https: bool,
-    config: Arc<ClientConfig>,
-) -> Result<(Socket, bool), Error> {
-    connect_addr(address, host, None, https, config).await
 }
 
 /// 仅原生用户配置的 AI 服务可使用本机地址，插件始终走公共地址检查。
@@ -281,36 +294,41 @@ pub(crate) async fn connect(
             .map_err(|_| Error::Timeout)?;
     }
 
-    let mut addresses = if let Some(ip) = pinned {
+    let addresses = if let Some(ip) = pinned {
+        if !matches!(policy, AddressPolicy::Model) && !public_address(ip) {
+            return Err(Error::Blocked);
+        }
         vec![SocketAddr::new(ip, port)]
     } else if let Some(endpoint) = resolver {
         transport.resolve_doh(endpoint, host).await?
     } else {
-        lookup_host((host, port))
+        let mut answers: Vec<_> = lookup_host((host, port))
             .await
             .map_err(|_| Error::Dns)?
-            .collect()
-    };
-    if matches!(policy, AddressPolicy::AllPublic | AddressPolicy::Custom(_)) {
-        // Only HTTPS DNS answers can use the proxy pool. Connect to the filtered IPs directly.
-        let allow_mihomo =
-            https && pinned.is_none() && matches!(url.host(), Some(url::Host::Domain(_)));
-        filter_public_addresses(&mut addresses, allow_mihomo);
-    }
-    if addresses.is_empty() {
-        return Err(if pinned.is_some() {
-            Error::Blocked
+            .collect();
+        if matches!(policy, AddressPolicy::Model) {
+            if answers.is_empty() {
+                return Err(Error::Dns);
+            }
         } else {
-            Error::AddressRejected
-        });
-    }
+            let domain = matches!(url.host(), Some(url::Host::Domain(_)));
+            let allow_fake = proxy.is_none() && https && domain;
+            match filter_public_addresses(&mut answers, allow_fake) {
+                Ok(()) => {}
+                Err(Error::Blocked) => return Err(Error::AddressRejected),
+                Err(err) => return Err(err),
+            }
+        }
+        answers
+    };
     let ordered = interleave_addresses(addresses);
     let mut set = JoinSet::new();
     let mut iter = ordered.into_iter();
     if let Some(first) = iter.next() {
-        set.spawn(connect_direct_addr(
+        set.spawn(connect_addr(
             first,
             host.to_owned(),
+            proxy.cloned(),
             https,
             config.clone(),
         ));
@@ -323,9 +341,10 @@ pub(crate) async fn connect(
     loop {
         if set.is_empty() {
             if let Some(addr) = next_pending.take() {
-                set.spawn(connect_direct_addr(
+                set.spawn(connect_addr(
                     addr,
                     host.to_owned(),
+                    proxy.cloned(),
                     https,
                     config.clone(),
                 ));
@@ -351,9 +370,10 @@ pub(crate) async fn connect(
             }
             _ = &mut stagger, if next_pending.is_some() => {
                 if let Some(addr) = next_pending.take() {
-                    set.spawn(connect_direct_addr(
+                    set.spawn(connect_addr(
                         addr,
                         host.to_owned(),
+                        proxy.cloned(),
                         https,
                         config.clone(),
                     ));
@@ -372,6 +392,71 @@ pub(crate) async fn connect(
 mod tests {
     use super::*;
     use std::net::{Ipv4Addr, Ipv6Addr};
+
+    #[test]
+    fn fake_ip_requires_a_local_dns_route() {
+        for host in [
+            "198.18.0.1",
+            "198.19.255.255",
+            "::ffff:198.18.1.2",
+            "2001:2::4",
+            "fdfe:dcba:9876::1",
+        ] {
+            let addr = SocketAddr::new(host.parse().unwrap(), 443);
+            assert!(!public_address(addr.ip()));
+            assert!(!proxy_host_allowed(host, &AddressPolicy::AllPublic));
+            assert_eq!(
+                filter_public_addresses(&mut vec![addr], false),
+                Err(Error::Dns)
+            );
+            assert_eq!(filter_public_addresses(&mut vec![addr], true), Ok(()));
+        }
+    }
+
+    #[test]
+    fn dns_failure_is_distinct_from_forbidden_targets() {
+        let addr = |ip: &str| SocketAddr::new(ip.parse().unwrap(), 443);
+        for host in ["127.0.0.1", "::1", "::ffff:127.1.2.3", "::", "0.0.0.0"] {
+            assert_eq!(
+                filter_public_addresses(&mut vec![addr(host)], true),
+                Err(Error::Dns)
+            );
+            assert!(!proxy_host_allowed(host, &AddressPolicy::AllPublic));
+        }
+        for host in [
+            "10.0.0.1",
+            "169.254.169.254",
+            "100.64.0.1",
+            "::127.0.0.1",
+            "64:ff9b::7f00:1",
+            "64:ff9b:1::1",
+            "2001:db8::1",
+            "3fff::1",
+            "fc00::1",
+        ] {
+            assert_eq!(
+                filter_public_addresses(&mut vec![addr(host), addr("::1")], true),
+                Err(Error::Blocked)
+            );
+        }
+        for host in [
+            "localhost.",
+            "a.localhost.",
+            "a.local.",
+            "foo.home.arpa",
+            "a.internal",
+        ] {
+            assert!(!proxy_host_allowed(host, &AddressPolicy::AllPublic));
+        }
+        let mut records = vec![
+            addr("::1"),
+            addr("1.1.1.1"),
+            addr("192.168.0.1"),
+            addr("8.8.8.8"),
+        ];
+        filter_public_addresses(&mut records, true).unwrap();
+        assert_eq!(records, [addr("1.1.1.1"), addr("8.8.8.8")]);
+    }
 
     #[test]
     fn interleave_alternates_families() {

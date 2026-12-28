@@ -999,7 +999,7 @@
       "key": "biqu100",
       "name": "笔趣小说",
       "description": "中文连载与精品小说站，支持排行榜、分类书库、完本、搜索、完整目录与自动转码阅读",
-      "version": "0.0.1",
+      "version": "0.0.2",
       "type": "novel",
       "category": "novel",
       "file": "biqu100.js",
