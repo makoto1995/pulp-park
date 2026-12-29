@@ -613,9 +613,31 @@
 
   .adaptive-sheet-header > button {
     flex-shrink: 0;
+    white-space: nowrap;
     max-inline-size: 50%;
     inline-size: auto;
     overflow-wrap: normal;
+  }
+
+  .work-title-full-copy {
+    margin: 0;
+    line-height: 1.65;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+
+  .interaction-inline-confirm {
+    display: grid;
+    gap: 8px;
+    margin-top: 10px;
+    padding: 12px;
+    border: 1px solid var(--browse-border);
+    border-radius: 10px;
+  }
+
+  .interaction-inline-confirm p {
+    margin: 0;
   }
 
   .adaptive-sheet-header h2 {

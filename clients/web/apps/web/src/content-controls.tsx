@@ -2,7 +2,6 @@ import { DiscoveryTitle } from './discovery-translation.js';
 import {PageLoading} from './page-ui.js';
 import {restoreAlbum} from './voice-timeline.js';
 import {PreviewGrid,ThumbnailPanel} from './thumbnail-panel.js';
-import {confirmAction} from '@hentai-park/design-system';
 import {MediaLightboxModal} from './shared/media-lightbox.js';
 import {t} from './i18n.js';
 import {useCallback,useContext,useEffect,useRef,useState,useId,type ReactNode} from 'react';
@@ -277,7 +276,44 @@ function CommentItem({item,source,workId,context}:{item:Row;source:string;workId
  </li>;
 }
 
-function InteractionPanel({source,workId}:{source:string;workId:string}){const path='/api/v1/works/'+[source,workId].map(enc).join('/')+'/interaction';const state=useContent<{result:unknown}>(path);const [error,setError]=useState(''),[busy,setBusy]=useState(false);const states=Array.isArray(state.data?.result)?state.data.result:[];const act=async(type:string,value:unknown)=>{if(!await confirmAction(t("将向原站提交")+(type==='favorite'?t("收藏变更"):t("评分变更"))+t("，继续？")))return;setBusy(true);try{await request(path,{method:'POST',body:JSON.stringify({confirmed:true,request:{type,value}})});state.retry();setError('');}catch(error){setError(errorText(error));}finally{setBusy(false);}};return <section><h2>{t("原站互动")}</h2><p>{t("此操作提交到原站，与应用书架独立。")}</p>{state.loading?<p role="status">{t("正在读取原站状态")}</p>:state.error?<p role="status">{state.error}<button className="chip" onClick={state.retry}>{t("重试原站状态")}</button></p>:states.map((raw,index)=>{const item=raw as Row;if(item.value===true && item.canUnset===false && (item.type==='favorite'||item.type==='like'))return <span key={index}>{item.type==='favorite'?t('已收藏'):t('原站点赞')}</span>;return item.type==='favorite'?<button className="chip" key={index} disabled={busy} onClick={()=>void act('favorite',!item.value)}>{item.value?t("取消原站收藏"):t("在原站收藏")}</button>:item.type==='like'?<button className="chip" key={index} disabled={busy} onClick={()=>void act('like',!item.value)}>{item.value?t("取消点赞"):t("点赞")}</button>:item.type==='rating'?<label key={index}>{t("原站评分 ")}<select disabled={busy} value={item.value===null?'':String(item.value??'')} onChange={e=>{if(e.target.value)void act('rating',Number(e.target.value));}}><option value="">{t("尚未评分")}</option>{[.5,1,1.5,2,2.5,3,3.5,4,4.5,5].map(n=><option key={n} value={n}>{n}</option>)}</select></label>:<PublicFacts key={index} value={item}/>;})}{error?<p role="alert">{error}</p>:null}</section>;}
+function InteractionPanel({source,workId}:{source:string;workId:string}){
+  const path='/api/v1/works/'+[source,workId].map(enc).join('/')+'/interaction';
+  const state=useContent<{result:unknown}>(path);
+  const [error,setError]=useState(''),[busy,setBusy]=useState(false);
+  const [pending,setPending]=useState<{type:string;value:unknown;label:string}|null>(null);
+  const states=Array.isArray(state.data?.result)?state.data.result:[];
+  const commit=async()=>{
+    if(!pending||busy)return;
+    setBusy(true);
+    try{
+      await request(path,{method:'POST',body:JSON.stringify({confirmed:true,request:{type:pending.type,value:pending.value}})});
+      setPending(null);
+      state.retry();
+      setError('');
+    }catch(error){setError(errorText(error));}
+    finally{setBusy(false);}
+  };
+  return <section>
+    <h2>{t("原站互动")}</h2>
+    <p>{t("此操作提交到原站，与应用书架独立。")}</p>
+    {state.loading?<p role="status">{t("正在读取原站状态")}</p>:state.error?<p role="status">{state.error}<button className="chip" onClick={state.retry}>{t("重试原站状态")}</button></p>:states.map((raw,index)=>{
+      const item=raw as Row;
+      if(item.value===true && item.canUnset===false && (item.type==='favorite'||item.type==='like'))return <span key={index}>{item.type==='favorite'?t('已收藏'):t('原站点赞')}</span>;
+      return item.type==='favorite'?<button type="button" className="chip" key={index} disabled={busy} onClick={()=>setPending({type:'favorite',value:!item.value,label:t("将向原站提交")+t("收藏变更")+t("，继续？")})}>{item.value?t("取消原站收藏"):t("在原站收藏")}</button>
+        :item.type==='like'?<button type="button" className="chip" key={index} disabled={busy} onClick={()=>setPending({type:'like',value:!item.value,label:t("将向原站提交")+t("收藏变更")+t("，继续？")})}>{item.value?t("取消点赞"):t("点赞")}</button>
+        :item.type==='rating'?<label key={index}>{t("原站评分 ")}<select disabled={busy} value={item.value===null?'':String(item.value??'')} onChange={e=>{if(e.target.value)setPending({type:'rating',value:Number(e.target.value),label:t("将向原站提交")+t("评分变更")+t("，继续？")});}}><option value="">{t("尚未评分")}</option>{[.5,1,1.5,2,2.5,3,3.5,4,4.5,5].map(n=><option key={n} value={n}>{n}</option>)}</select></label>
+        :<PublicFacts key={index} value={item}/>;
+    })}
+    {pending?<div className="interaction-inline-confirm" role="alertdialog" aria-label={t("原站互动")}>
+      <p>{pending.label}</p>
+      <div className="action-row">
+        <button type="button" className="secondary-link" disabled={busy} onClick={()=>void commit()}>{t("继续")}</button>
+        <button type="button" className="chip" disabled={busy} onClick={()=>setPending(null)}>{t("取消")}</button>
+      </div>
+    </div>:null}
+    {error?<p role="alert">{error}</p>:null}
+  </section>;
+}
 export function ReaderNavigation({source,workId,chapterId,children,voice,video,onAdjacent}:{
  voice?:boolean;video?:boolean;onAdjacent?:(links:{previous?:string;next?:string})=>void;source:string;workId:string;chapterId:string;children?:ReactNode}){
  const directory=useRef<HTMLDialogElement>(null),directoryTrigger=useRef<HTMLButtonElement>(null),directoryTitle=useId();

@@ -63,6 +63,7 @@ export const WorkCard = memo(function WorkCard({
   const progressState = useProgress(!isLive && incognito !== true ? identity : undefined);
   const categories = collection?.categoryIds ?? [];
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [categoryOpenRequest, setCategoryOpenRequest] = useState(0);
   const menuButton = useRef<HTMLButtonElement>(null);
   const closeMenu = () => {
     setSheetOpen(false);
@@ -265,7 +266,25 @@ export const WorkCard = memo(function WorkCard({
               {t('打开作品')}
             </a>
             {!work.capabilities.metadataOnly ? (
-              <FavoriteButton key={identity} work={work} className="secondary-link" navigate={navigate} />
+              <FavoriteButton
+                key={identity}
+                work={work}
+                className="secondary-link"
+                navigate={navigate}
+                onBeforeOpenModal={() => setSheetOpen(false)}
+              />
+            ) : null}
+            {!work.capabilities.metadataOnly && (!compact || collection?.favorite) ? (
+              <button
+                type="button"
+                className="chip"
+                onClick={() => {
+                  setSheetOpen(false);
+                  setCategoryOpenRequest((n) => n + 1);
+                }}
+              >
+                {t('编辑收藏分类')}
+              </button>
             ) : null}
             {!work.capabilities.metadataOnly && !compact ? (
               <a
@@ -297,11 +316,20 @@ export const WorkCard = memo(function WorkCard({
               </button>
             ) : null}
           </div>
-          {!work.capabilities.metadataOnly && (!compact || collection?.favorite) ? (
-            <CategoryEditor source={work.source} workId={work.workId} title={work.title} />
-          ) : null}
           <HistoryCardActions work={work} />
         </AdaptiveSheet>
+      ) : null}
+      {categoryOpenRequest > 0 ? (
+        <CategoryEditor
+          source={work.source}
+          workId={work.workId}
+          title={work.title}
+          openRequest={categoryOpenRequest}
+          onFinish={() => {
+            setCategoryOpenRequest(0);
+            requestAnimationFrame(() => menuButton.current?.focus({ preventScroll: true }));
+          }}
+        />
       ) : null}
     </article>
   );
