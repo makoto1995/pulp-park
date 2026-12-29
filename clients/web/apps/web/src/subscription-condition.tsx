@@ -459,24 +459,19 @@ export function AccountLoginSpotlight({
     const configuredOnly = !verifiedSignedIn && item.account?.configured === true;
     const accountName = typeof item.account?.name === 'string' ? item.account.name.trim() : '';
     const subline = verifiedSignedIn
-      ? accountName || t('已登录')
+      ? accountName
       : configuredOnly
         ? t('Cookie已保存，账号状态尚未验证')
         : acc?.required
           ? t('需登录使用')
           : caps.subscription === true
             ? t('可同步原站关注')
-            : t('支持账号登录');
+            : '';
     const stateClass = verifiedSignedIn
       ? 'is-logged-in'
       : configuredOnly
         ? 'is-configured'
         : 'is-logged-out';
-    const stateText = verifiedSignedIn
-      ? t('已登录')
-      : configuredOnly
-        ? t('已保存')
-        : t('未登录');
     return (
       <button
         key={item.source}
@@ -493,12 +488,11 @@ export function AccountLoginSpotlight({
         />
         <span className="account-spotlight-copy">
           <strong>{name}</strong>
-          <small>{subline}</small>
+          {subline ? <small>{subline}</small> : null}
         </span>
-        <span className={`account-spotlight-state ${stateClass}`}>
-          <span className="account-spotlight-dot" aria-hidden="true" />
-          {stateText}
-        </span>
+        {configuredOnly ? (
+          <span className="config-status-pill is-warning">{t('已保存')}</span>
+        ) : null}
         <svg className="account-spotlight-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="m9 6 6 6-6 6" />
         </svg>
@@ -518,7 +512,7 @@ export function AccountLoginSpotlight({
             placeholder={t('筛选站点')}
             aria-label={t('筛选站点')}
           />
-          <span className="muted">
+          <span className="muted tabular-num">
             {filteredSources.length} / {accountSources.length}
           </span>
         </div>
@@ -546,10 +540,9 @@ export function AccountLoginSpotlight({
 
       <div className="account-spotlight-group">
         <header className="account-spotlight-group-head">
-          <h3 className="account-spotlight-group-title is-logged-in">
-            <span className="account-spotlight-dot" aria-hidden="true" />
-            {t('已登录')}
-            <span className="account-spotlight-group-count">{loggedInSources.length}</span>
+          <h3 className="account-spotlight-group-title">
+            <span>{t('已登录')}</span>
+            <span className="account-spotlight-group-count tabular-num">{loggedInSources.length}</span>
           </h3>
         </header>
         {loggedInSources.length ? (
@@ -561,22 +554,19 @@ export function AccountLoginSpotlight({
         )}
       </div>
 
-      <div className="account-spotlight-group">
-        <header className="account-spotlight-group-head">
-          <h3 className="account-spotlight-group-title is-logged-out">
-            <span className="account-spotlight-dot" aria-hidden="true" />
-            {t('未登录')}
-            <span className="account-spotlight-group-count">{loggedOutSources.length}</span>
-          </h3>
-        </header>
-        {loggedOutSources.length ? (
+      {loggedOutSources.length ? (
+        <div className="account-spotlight-group">
+          <header className="account-spotlight-group-head">
+            <h3 className="account-spotlight-group-title">
+              <span>{t('未登录')}</span>
+              <span className="account-spotlight-group-count tabular-num">{loggedOutSources.length}</span>
+            </h3>
+          </header>
           <div className="account-spotlight-grid">
             {loggedOutSources.map((item) => renderChannelRow(item, false))}
           </div>
-        ) : (
-          <p className="account-spotlight-empty">{t('全部支持的站点均已登录。')}</p>
-        )}
-      </div>
+        </div>
+      ) : null}
 
       <SourceAccountSheet
         source={activeSource}

@@ -238,10 +238,16 @@ export function SearchBox({
                   navigateClick(e, navigate, item.href!);
                 }}
               >
-                <span>
-                  {t('直达内容')} · {item.source} · {item.workId ?? item.type}
+                <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                  <strong>{t('直达内容')}</strong>
+                  <span className="muted">{item.source}</span>
+                  <span>{item.workId ?? item.type}</span>
                 </span>
-                <span>→</span>
+                <span className="clickable-row-cue" aria-hidden="true">
+                  <svg className="inline-ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M9 18l6-6-6-6" />
+                  </svg>
+                </span>
               </a>
             ) : null,
           )}

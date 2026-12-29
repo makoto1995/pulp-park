@@ -40,6 +40,7 @@ export function BlockPreferences({
   const [ruleScope, setRuleScope] = useState<RuleScope>('plain');
   const [ruleError, setRuleError] = useState('');
   const [batchDraft, setBatchDraft] = useState('');
+  const [openPresetAliases, setOpenPresetAliases] = useState<Record<string, boolean>>({});
 
   const addStructuredRule = () => {
     const clean = ruleDraft.trim();
@@ -152,7 +153,7 @@ export function BlockPreferences({
               }
             />
           </label>
-          <button type="button" className="primary-link" onClick={addStructuredRule}>
+          <button type="button" className="secondary-link" onClick={addStructuredRule}>
             {t('添加规则')}
           </button>
         </div>
@@ -217,7 +218,7 @@ export function BlockPreferences({
         ) : null}
       </section>
 
-      <details>
+      <details className="block-sub-disclosure">
         <summary>{t('批量导入屏蔽词')}</summary>
         <div style={{ display: 'grid', gap: 8, paddingTop: 8 }}>
           <textarea
@@ -235,17 +236,17 @@ export function BlockPreferences({
       </details>
 
       {!compact && blockedWords.length > 0 ? (
-        <details>
+        <details className="block-sub-disclosure">
           <summary>{t('屏蔽词别名')}</summary>
+          <div className="block-sub-disclosure-body">
           {blockedWords.map((entry) => (
-            <label key={entry}>
-              <span>
-                {entry}
+            <label key={entry} className="block-preset-field">
+              <span className="block-alias-label-row">
+                <span>{entry}</span>
                 {knownAliasesForRule(entry).length ? (
                   <button
                     type="button"
                     className="chip"
-                    style={{ marginInlineStart: 8 }}
                     onClick={() =>
                       onChange({
                         blockedTagAliases: {
@@ -268,15 +269,17 @@ export function BlockPreferences({
               />
             </label>
           ))}
+          </div>
         </details>
       ) : null}
 
       {!compact && blockedAuthors.length > 0 ? (
-        <details>
+        <details className="block-sub-disclosure">
           <summary>{t('作者关联作品')}</summary>
+          <div className="block-sub-disclosure-body">
           {blockedAuthors.map((author) => (
-            <label key={author}>
-              {author}
+            <label key={author} className="block-preset-field">
+              <span>{author}</span>
               <textarea
                 aria-label={author + ' ' + t('关联作品')}
                 placeholder="source:id"
@@ -287,6 +290,7 @@ export function BlockPreferences({
               />
             </label>
           ))}
+          </div>
         </details>
       ) : null}
 
@@ -306,13 +310,15 @@ export function BlockPreferences({
           ]).size;
           const update = (patch: Record<string, unknown>) =>
             onChange({ blockPresets: { ...presets, [preset.id]: { ...config, ...patch } } });
+          const aliasesVisible = openPresetAliases[preset.id] === true;
           return (
             <details key={preset.id} className="block-preset-item">
-              <summary>
+              <summary className="block-preset-summary">
                 <span>{t(preset.name)}</span>
-                <small className="muted" style={{ marginInlineStart: 8 }}>
-                  {isOn ? `${t('已启用')} · ${activeCount}` : `${preset.entries.length}`}
-                </small>
+                <span className="block-preset-summary-meta">
+                  {isOn ? <span className="block-preset-active-pill">{t('已启用')}</span> : null}
+                  <span className="muted tabular-num">{isOn ? activeCount : preset.entries.length}</span>
+                </span>
               </summary>
               <div className="block-preset-body">
                 <div className="block-preset-controls">
@@ -363,8 +369,26 @@ export function BlockPreferences({
                         />
                       </label>
                     ) : null}
-                    <details className="block-preset-aliases">
-                      <summary>{t('别名')}</summary>
+                    <div className="block-preset-actions">
+                      <button
+                        type="button"
+                        className="chip"
+                        aria-expanded={aliasesVisible}
+                        onClick={() =>
+                          setOpenPresetAliases((prev) => ({ ...prev, [preset.id]: !aliasesVisible }))
+                        }
+                      >
+                        {t('别名')}
+                      </button>
+                      <button
+                        type="button"
+                        className="chip"
+                        onClick={() => update({ entries: [...preset.entries], strongEntries: [...preset.strongEntries], aliases: {} })}
+                      >
+                        {t('恢复默认规则')}
+                      </button>
+                    </div>
+                    {aliasesVisible ? (
                       <div className="block-preset-aliases-body">
                         {((config.entries ?? preset.entries) as readonly string[]).map((entry) => (
                           <label key={entry} className="block-preset-field">
@@ -381,16 +405,7 @@ export function BlockPreferences({
                           </label>
                         ))}
                       </div>
-                    </details>
-                    <div className="block-preset-actions">
-                      <button
-                        type="button"
-                        className="chip"
-                        onClick={() => update({ entries: [...preset.entries], strongEntries: [...preset.strongEntries], aliases: {} })}
-                      >
-                        {t('恢复默认规则')}
-                      </button>
-                    </div>
+                    ) : null}
                   </>
                 ) : null}
               </div>

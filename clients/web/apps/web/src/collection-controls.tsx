@@ -1,8 +1,8 @@
 import { DownloadLines } from './shared/download-lines.js';
 import { uuid } from './uuid.js';
 import { t } from './i18n.js';
-import { useContext, useEffect, useMemo, useRef, useState, useId, type ReactNode } from 'react';
-import { StatusMessage, confirmAction } from '@hentai-park/design-system';
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { AdaptiveSheet, StatusMessage } from '@hentai-park/design-system';
 import { workIdentityKey } from '@hentai-park/domain-model';
 import { api, request, allPages, type ApiChapter, type DownloadTask } from './api.js';
 import { AppNavigate, CategoryCatalog, navigateClick } from './app/app-context.js';
@@ -14,7 +14,9 @@ function categoryIds(text: string) { const ids = [...new Set(text.split(/\r?\n/)
 
 export function CategoryEditor({ source, workId, title, label = t('编辑收藏分类'), openRequest=0,favoriteOnSave=false,onFinish }: { source: string; workId: string; title: string; label?: string; openRequest?:number;favoriteOnSave?:boolean;onFinish?:()=>void }) {
   const navigate = useContext(AppNavigate);
-  const dialog=useRef<HTMLDialogElement>(null),trigger=useRef<HTMLButtonElement>(null),titleId=useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const [confirmReload, setConfirmReload] = useState(false);
   const { items: categories, loading: categoryLoading, error: loadError, retry } = useContext(CategoryCatalog);
   const categoryError = loadError ? message(loadError) : '';
   const [addingFavorite, setAddingFavorite] = useState(false);
@@ -26,9 +28,18 @@ export function CategoryEditor({ source, workId, title, label = t('编辑收藏�
   const committed=useRef<{text:string;version:number;dirty:boolean}|undefined>(undefined);
   const [draft, setDraft] = useState<{ text: string; version: number; dirty: boolean }>(); const [busy, setBusy] = useState(false); const [notice, setNotice] = useState(''); const [error, setError] = useState('');
   const activeDraft = draft && (draft.dirty || draft.version > currentVersion) ? draft : undefined; const value = activeDraft?.text ?? (entry?.categoryIds ?? []).join('\n'); const baseVersion = activeDraft?.version ?? currentVersion; const dirty = activeDraft?.dirty === true;
-  const reload = async () => { setBusy(true); setError(''); setNotice(t("正在读取分类…")); try { const entries = await allPages(api.library); const fresh = entries.find(value => value.source === source && value.workId === workId); setDraft({ text: (fresh?.categoryIds ?? []).join('\n'), version: fresh?.version ?? 0, dirty: false }); window.dispatchEvent(new Event('hp:invalidate')); setNotice(t("已读取当前服务端分类")); } catch (reason) { setError(message(reason)); setNotice(''); } finally { setBusy(false); } };
-  useEffect(()=>{if(openRequest>0){setAddingFavorite(favoriteOnSave);setDraft({text:(entry?.categoryIds??[]).join('\n'),version:currentVersion,dirty:false});setError('');dialog.current?.showModal();}},[openRequest]);
-  const save = async () => { let ids: string[]; try { ids = categoryIds(value); } catch (reason) { setError(message(reason)); return; } setBusy(true); setError(''); setNotice(t("正在保存分类…")); try { const saved = await api.setLibrary({ source, workId, categoryIds: ids, version: baseVersion,...(addingFavorite?{favorite:true}:{}) }); committed.current={ text: saved.categoryIds.join('\n'), version: saved.version, dirty: false }; setDraft(committed.current); setNotice(t("分类已保存")); dialog.current?.close(); } catch (reason) { setError(message(reason)); setNotice(''); } finally { setBusy(false); } };
+  const closeSheet = () => {
+    if (busy) return;
+    setOpen(false);
+    setConfirmReload(false);
+    setDraft(committed.current);
+    setError('');
+    if (onFinish) onFinish();
+    else trigger.current?.focus();
+  };
+  const reload = async () => { setBusy(true); setError(''); setConfirmReload(false); setNotice(t("正在读取分类…")); try { const entries = await allPages(api.library); const fresh = entries.find(value => value.source === source && value.workId === workId); setDraft({ text: (fresh?.categoryIds ?? []).join('\n'), version: fresh?.version ?? 0, dirty: false }); window.dispatchEvent(new Event('hp:invalidate')); setNotice(t("已读取当前服务端分类")); } catch (reason) { setError(message(reason)); setNotice(''); } finally { setBusy(false); } };
+  useEffect(()=>{if(openRequest>0){setAddingFavorite(favoriteOnSave);setDraft({text:(entry?.categoryIds??[]).join('\n'),version:currentVersion,dirty:false});setError('');setConfirmReload(false);setOpen(true);}},[openRequest]);
+  const save = async () => { let ids: string[]; try { ids = categoryIds(value); } catch (reason) { setError(message(reason)); return; } setBusy(true); setError(''); setNotice(t("正在保存分类…")); try { const saved = await api.setLibrary({ source, workId, categoryIds: ids, version: baseVersion,...(addingFavorite?{favorite:true}:{}) }); committed.current={ text: saved.categoryIds.join('\n'), version: saved.version, dirty: false }; setDraft(committed.current); setNotice(t("分类已保存")); setOpen(false); if (onFinish) onFinish(); else trigger.current?.focus(); } catch (reason) { setError(message(reason)); setNotice(''); } finally { setBusy(false); } };
   const createCategory=async()=>{
     if(busy || creatingName===null || !creatingName.trim()) return;
     setBusy(true);setCreateError('');
@@ -39,13 +50,74 @@ export function CategoryEditor({ source, workId, title, label = t('编辑收藏�
       setCreatingName(null);retry();
     }catch(reason){setCreateError(message(reason));}finally{setBusy(false);}
   };
-  return <div className="collection-editor">{!onFinish && <button ref={trigger} type="button" className="chip" onClick={()=>{setAddingFavorite(false);committed.current={text:value,version:baseVersion,dirty:false};setNotice('');dialog.current?.showModal();}}>{label}</button>}<dialog ref={dialog} className="collection-dialog" aria-labelledby={titleId} onCancel={event=>{if(busy)event.preventDefault();}} onClose={()=>{setDraft(committed.current);setError('');if(onFinish)onFinish();else trigger.current?.focus();}}><h2 id={titleId}>{label}</h2><p className="collection-work-title">{title}</p>{!addingFavorite && <p>{t("归类不会自动改变收藏状态。")}</p>}{addingFavorite && categories.length>0 && (creatingName===null ? <button type="button" className="chip" disabled={busy} onClick={()=>{setCreatingName('');setCreateError('');}}>{t('创建分类')}</button> :
-      <form className="form-row" onSubmit={e=>{e.preventDefault();void createCategory();}}>
-        <label>{t('新分类名称')}<input autoFocus value={creatingName} maxLength={128} disabled={busy} onChange={e=>setCreatingName(e.target.value)}/></label>
-        <button className="primary-link" type="submit" disabled={busy||!creatingName.trim()}>{t('创建分类')}</button>
-        <button className="chip" type="button" disabled={busy} onClick={()=>{setCreatingName(null);setCreateError('');}}>{t('取消')}</button>
-        {createError && <p role="alert">{createError}</p>}
-      </form>)}<form onSubmit={event => { event.preventDefault(); void save(); }}><fieldset><legend>{t('选择分类')}</legend>{categoryLoading?<p role="status">{t("正在读取分类…")}</p>:null}{categoryError?<p role="alert">{categoryError}<button type="button" className="chip" onClick={retry}>{t("重试")}</button></p>:null}{!categoryLoading&&!categoryError&&!categories.length?<p>{t("还没有分类，创建后可在作品中归类。")}</p>:null}{available.map(category=><label key={category.id}><input type="checkbox" disabled={busy||!shared.collectionsReady} checked={value.split('\n').includes(category.id)} onChange={event=>{const ids=value.split('\n').filter(Boolean);setDraft({text:(event.target.checked?[...new Set([...ids,category.id])]:ids.filter(id=>id!==category.id)).join('\n'),version:baseVersion,dirty:true});setNotice('');}}/>{category.name}</label>)}</fieldset><a className="collection-manage-link" href="/library#library-management" onClick={(event) => { dialog.current?.close(); navigateClick(event, navigate, '/library#library-management'); }}>{t('管理分类名称与排序')}</a><details className="advanced-options"><summary>{t("分类ID")}</summary><p>{t("每行输入一个稳定分类ID。")}</p><label>{t("分类ID")}<textarea aria-label={t("分类ID ") + title} rows={3} value={value} disabled={busy || !shared.collectionsReady} onChange={event => { setDraft({ text: event.target.value, version: baseVersion, dirty: true }); setNotice(''); }} /></label><button className="chip" disabled={busy || !shared.collectionsReady} type="button" onClick={async () => {if(!dirty||await confirmAction(t("重新读取会放弃未保存的分类选择，继续？")))void reload();}}>{t("重新读取分类")}</button></details><div className="action-row collection-dialog-actions"><button type="button" className="chip" disabled={busy} onClick={()=>dialog.current?.close()}>{t("取消")}</button><button className="primary-link" disabled={busy || creatingName!==null || !shared.collectionsReady || (!dirty&&!addingFavorite)} type="submit">{t("保存分类")}</button></div></form>{dirty && currentVersion > baseVersion ? <StatusMessage tone="warning" title={t("分类已在其他页面变更")}>{t("当前草稿已保留，保存前请重新读取服务端分类。")}</StatusMessage> : null}{error ? <StatusMessage tone="danger" title={t("分类保存失败")}>{error}</StatusMessage> : null}{busy&&notice?<p role="status">{notice}</p>:null}</dialog>{!busy&&notice ? <p role="status">{notice}</p> : null}</div>;
+  return (
+    <div className="collection-editor">
+      {!onFinish && (
+        <button ref={trigger} type="button" className="chip" onClick={()=>{setAddingFavorite(false);committed.current={text:value,version:baseVersion,dirty:false};setNotice('');setConfirmReload(false);setOpen(true);}}>
+          {label}
+        </button>
+      )}
+      <AdaptiveSheet open={open} title={label} closeLabel={t('取消')} onClose={closeSheet}>
+        <div className="collection-sheet-body">
+          <p className="collection-work-title">{title}</p>
+          {addingFavorite && categories.length > 0 && (creatingName === null ? (
+            <button type="button" className="chip" disabled={busy} onClick={()=>{setCreatingName('');setCreateError('');}}>
+              {t('创建分类')}
+            </button>
+          ) : (
+            <form className="form-row" onSubmit={e=>{e.preventDefault();void createCategory();}}>
+              <label>{t('新分类名称')}<input autoFocus value={creatingName} maxLength={128} disabled={busy} onChange={e=>setCreatingName(e.target.value)}/></label>
+              <button className="secondary-link" type="submit" disabled={busy||!creatingName.trim()}>{t('创建分类')}</button>
+              <button className="chip" type="button" disabled={busy} onClick={()=>{setCreatingName(null);setCreateError('');}}>{t('取消')}</button>
+              {createError && <p role="alert">{createError}</p>}
+            </form>
+          ))}
+          <form onSubmit={event => { event.preventDefault(); void save(); }}>
+            <fieldset>
+              <legend>{t('选择分类')}</legend>
+              {categoryLoading ? <p role="status">{t("正在读取分类…")}</p> : null}
+              {categoryError ? <p role="alert">{categoryError}<button type="button" className="chip" onClick={retry}>{t("重试")}</button></p> : null}
+              {!categoryLoading && !categoryError && !categories.length ? <p>{t("还没有分类，创建后可在作品中归类。")}</p> : null}
+              {available.map(category=>(
+                <label key={category.id}>
+                  <input type="checkbox" disabled={busy||!shared.collectionsReady} checked={value.split('\n').includes(category.id)} onChange={event=>{const ids=value.split('\n').filter(Boolean);setDraft({text:(event.target.checked?[...new Set([...ids,category.id])]:ids.filter(id=>id!==category.id)).join('\n'),version:baseVersion,dirty:true});setNotice('');}}/>
+                  {category.name}
+                </label>
+              ))}
+            </fieldset>
+            <a className="collection-manage-link" href="/library#library-management" onClick={(event) => { closeSheet(); navigateClick(event, navigate, '/library#library-management'); }}>
+              {t('管理分类名称与排序')}
+            </a>
+            <details className="advanced-options">
+              <summary>{t("分类ID")}</summary>
+              <label>{t("分类ID")}<textarea aria-label={t("分类ID ") + title} rows={3} value={value} disabled={busy || !shared.collectionsReady} onChange={event => { setDraft({ text: event.target.value, version: baseVersion, dirty: true }); setNotice(''); }} /></label>
+              {confirmReload ? (
+                <div className="sheet-inline-confirm" role="alertdialog" aria-label={t('重新读取分类')}>
+                  <p>{t("重新读取会放弃未保存的分类选择，继续？")}</p>
+                  <div className="action-row" style={{ margin: 0 }}>
+                    <button type="button" className="chip danger-action" disabled={busy} onClick={() => void reload()}>{t("重新读取分类")}</button>
+                    <button type="button" className="chip" disabled={busy} onClick={() => setConfirmReload(false)}>{t("取消")}</button>
+                  </div>
+                </div>
+              ) : (
+                <button className="chip" disabled={busy || !shared.collectionsReady} type="button" onClick={() => { if (!dirty) void reload(); else setConfirmReload(true); }}>
+                  {t("重新读取分类")}
+                </button>
+              )}
+            </details>
+            <div className="action-row collection-dialog-actions">
+              <button type="button" className="chip" disabled={busy} onClick={closeSheet}>{t("取消")}</button>
+              <button className="primary-link" disabled={busy || creatingName!==null || !shared.collectionsReady || (!dirty&&!addingFavorite)} type="submit">{t("保存分类")}</button>
+            </div>
+          </form>
+          {dirty && currentVersion > baseVersion ? <StatusMessage tone="warning" title={t("分类已在其他页面变更")}>{t("当前草稿已保留，保存前请重新读取服务端分类。")}</StatusMessage> : null}
+          {error ? <StatusMessage tone="danger" title={t("分类保存失败")}>{error}</StatusMessage> : null}
+          {busy && notice ? <p role="status">{notice}</p> : null}
+        </div>
+      </AdaptiveSheet>
+      {!busy && notice ? <p role="status">{notice}</p> : null}
+    </div>
+  );
 }
 
 type Submission = { task?: DownloadTask; error?: string };

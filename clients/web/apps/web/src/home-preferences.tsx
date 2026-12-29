@@ -1,4 +1,4 @@
-import {confirmAction} from '@hentai-park/design-system';
+import { AdaptiveSheet, confirmAction } from '@hentai-park/design-system';
 import {useEffect,useId,useRef,useState} from 'react';
 import {api,allPages,ApiError,type Source} from './api.js';
 import {errorMessage,useServerVersion} from './page-ui.js';
@@ -34,12 +34,39 @@ export function useHomePreferences(){
 
 export function HomeSourcePicker({sources,preferences,label}:{sources:Source[];preferences:ReturnType<typeof useHomePreferences>;label?:string}){
   const titleId=useId();
-  const dialog=useRef<HTMLDialogElement>(null),trigger=useRef<HTMLButtonElement>(null);
+  const trigger=useRef<HTMLButtonElement>(null);
+  const [open,setOpen]=useState(false);
   const [selected,setSelected]=useState(''),[error,setError]=useState('');
   const available=sources.filter(source=>source.enabled&&source.installed!==false);
-  const open=()=>{setSelected(preferences.order.find(id=>available.some(source=>source.source===id))??available[0]?.source??'');setError('');dialog.current?.showModal();};
-  const save=async()=>{try{await preferences.chooseSource(selected);dialog.current?.close();}catch(reason){setError(errorMessage(reason));}};
-  return <><button ref={trigger} type="button" className="home-source-picker-trigger" aria-label={label??t('选择展示站点')} title={label??t('选择展示站点')} disabled={preferences.loading||!available.length} onClick={open}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6m-6 0v6"/></svg></button><dialog ref={dialog} className="home-source-dialog" aria-labelledby={titleId} onCancel={event=>{if(preferences.saving)event.preventDefault();}} onClose={()=>trigger.current?.focus()}><form onSubmit={event=>{event.preventDefault();void save();}}><h2 id={titleId}>{label??t('选择展示站点')}</h2><p>{t('所选站点将在此内容域中优先展示。')}</p><fieldset disabled={preferences.saving}><legend>{t('站点')}</legend>{available.map(source=><label key={source.source}><input type="radio" name={titleId} value={source.source} checked={selected===source.source} onChange={()=>setSelected(source.source)}/>{String(source.manifest?.name??source.source)}</label>)}</fieldset>{error?<p role="alert">{error}</p>:null}<div className="action-row"><button type="button" className="chip" disabled={preferences.saving} onClick={()=>dialog.current?.close()}>{t('取消')}</button><button className="primary-link" disabled={preferences.saving||!available.some(source=>source.source===selected)}>{t(preferences.saving?'正在保存…':'保存')}</button></div></form></dialog></>;
+  const openSheet=()=>{setSelected(preferences.order.find(id=>available.some(source=>source.source===id))??available[0]?.source??'');setError('');setOpen(true);};
+  const closeSheet=()=>{if(preferences.saving)return;setOpen(false);trigger.current?.focus();};
+  const save=async()=>{try{await preferences.chooseSource(selected);setOpen(false);trigger.current?.focus();}catch(reason){setError(errorMessage(reason));}};
+  return (
+    <>
+      <button ref={trigger} type="button" className="home-source-picker-trigger" aria-label={label??t('选择展示站点')} title={label??t('选择展示站点')} disabled={preferences.loading||!available.length} onClick={openSheet}>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6m-6 0v6"/></svg>
+      </button>
+      <AdaptiveSheet open={open} title={label??t('选择展示站点')} closeLabel={t('取消')} onClose={closeSheet}>
+        <form className="collection-sheet-body" onSubmit={event=>{event.preventDefault();void save();}}>
+          <p className="muted">{t('所选站点将在此内容域中优先展示。')}</p>
+          <fieldset disabled={preferences.saving}>
+            <legend>{t('站点')}</legend>
+            {available.map(source=>(
+              <label key={source.source}>
+                <input type="radio" name={titleId} value={source.source} checked={selected===source.source} onChange={()=>setSelected(source.source)}/>
+                {String(source.manifest?.name??source.source)}
+              </label>
+            ))}
+          </fieldset>
+          {error?<p role="alert">{error}</p>:null}
+          <div className="action-row">
+            <button type="button" className="chip" disabled={preferences.saving} onClick={closeSheet}>{t('取消')}</button>
+            <button type="submit" className="primary-link" disabled={preferences.saving||!available.some(source=>source.source===selected)}>{t(preferences.saving?'正在保存…':'保存')}</button>
+          </div>
+        </form>
+      </AdaptiveSheet>
+    </>
+  );
 }
 
 export function SourceOrderPreferences({settings,onChange}:{settings:Record<string,unknown>;onChange:(patch:Record<string,unknown>)=>void}){
@@ -92,7 +119,7 @@ export function SourceOrderPreferences({settings,onChange}:{settings:Record<stri
          return <div className="order-pref-row" key={source.source}>
            <span className="order-pref-label">
              <span>{name}</span>
-             {times?.has(source.source) && <small className="muted">{times.get(source.source)} ms</small>}
+             {times?.has(source.source) && <small className="muted tabular-num">{times.get(source.source)} ms</small>}
            </span>
            <div className="order-pref-btns">
              <button type="button" className="chip" disabled={!!progress || index===0} aria-label={name+' '+t('上移')} onClick={()=>move(index,-1)}>{t('上移')}</button>

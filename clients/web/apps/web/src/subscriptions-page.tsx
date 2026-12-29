@@ -1,5 +1,5 @@
 import { useContext, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { EmptyState, SegmentedTabs, StatusMessage, confirmAction, showToast } from '@hentai-park/design-system';
+import { EmptyState, SegmentedTabs, StatusMessage, confirmAction } from '@hentai-park/design-system';
 import { countActiveBlockRules, matchSubscriptionBlockReason } from '@hentai-park/domain-model';
 import { allPages, api, historyScopeKey, request, type Source, type Subscription } from './api.js';
 import { SourceNames, navigateClick } from './app/app-context.js';
@@ -233,8 +233,8 @@ function SubscriptionList({ navigate }: { navigate: (href: string, replace?: boo
           className={`chip ${activeBlockCount > 0 && blockFilterEnabled ? 'active' : ''}`}
           onClick={() => setBlockSheetOpen(true)}
         >
-          {t('屏蔽词')}
-          {activeBlockCount > 0 ? ` · ${activeBlockCount}` : ''}
+          <span>{t('屏蔽词')}</span>
+          {activeBlockCount > 0 ? <span className="filter-count-dot">{activeBlockCount}</span> : null}
         </button>
         {activeTab === 'library' ? (
           <button className="chip" onClick={() => void checkLibraryUpdates()}>
@@ -303,7 +303,14 @@ function SubscriptionList({ navigate }: { navigate: (href: string, replace?: boo
                     ? workCoverAspect({ mediaKind: entry.mediaKind, category: entry.category ?? 'comic' }) > 1.1
                     : play;
                   return (
-                    <article className="continue-mini-card" key={historyScopeKey(entry)}>
+                    <article
+                      className="continue-mini-card clickable-list-row"
+                      key={historyScopeKey(entry)}
+                      onClick={(event) => {
+                        if ((event.target as HTMLElement | null)?.closest('a, button')) return;
+                        navigate(href);
+                      }}
+                    >
                       <a
                         className={`continue-mini-thumb ${isLandscape ? 'is-landscape' : ''}`}
                         href={href}
@@ -335,9 +342,8 @@ function SubscriptionList({ navigate }: { navigate: (href: string, replace?: boo
                         >
                           {title}
                         </a>
-                        <p className="continue-mini-meta">
+                        <p className="continue-mini-meta" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                           {progressLabel ? <span className="continue-mini-progress">{progressLabel}</span> : null}
-                          {progressLabel ? ' · ' : ''}
                           <span>{sourceName}</span>
                         </p>
                       </div>
@@ -399,21 +405,26 @@ function SubscriptionList({ navigate }: { navigate: (href: string, replace?: boo
                 return (
                   <li
                     key={item.source + ':' + item.workId + ':' + item.chapterId}
-                    className={blockedReason ? 'is-blocked-preview' : undefined}
+                    className={`clickable-list-row${blockedReason ? ' is-blocked-preview' : ''}`}
                     style={{ gap: 14 }}
+                    onClick={(event) => {
+                      if ((event.target as HTMLElement | null)?.closest('a, button')) return;
+                      navigate(chapterHref);
+                    }}
                   >
                     {item.coverAuthorization ? (
                       <div style={{ width: 52, aspectRatio: '3 / 4', borderRadius: 8, overflow: 'hidden', flexShrink: 0 }}>
                         <CoverImage authorization={item.coverAuthorization} alt={item.workTitle} allowUnblur />
                       </div>
                     ) : null}
-                    <span style={{ flex: 1 }}>
+                    <span style={{ flex: 1, minWidth: 0 }}>
                       <a href={workHref} onClick={(e) => navigateClick(e, navigate, workHref)}>
                         <strong>{item.workTitle}</strong>
                       </a>
-                      <small className="chapter-state">
-                        {item.chapterTitle} · {sourceNames[item.source] ?? item.source} ·{' '}
-                        {new Date(item.updatedAt).toLocaleDateString()}
+                      <small className="chapter-state" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 10px' }}>
+                        <span>{item.chapterTitle}</span>
+                        <span>{sourceNames[item.source] ?? item.source}</span>
+                        <time dateTime={item.updatedAt}>{new Date(item.updatedAt).toLocaleDateString()}</time>
                       </small>
                       {blockedReason ? (
                         <span className="sub-block-reason-pill" style={{ marginTop: 4 }}>
@@ -437,9 +448,6 @@ function SubscriptionList({ navigate }: { navigate: (href: string, replace?: boo
           <div className="action-row">
             <a className="chip" href="/settings?section=subscriptions" onClick={link}>
               {t('订阅与通知')}
-            </a>
-            <a className="chip" href="/discover" onClick={link}>
-              {t('发现')}
             </a>
           </div>
           {sourceState.error ? (
@@ -498,10 +506,17 @@ function SubscriptionList({ navigate }: { navigate: (href: string, replace?: boo
                           <li key={item.subscriptionId}>
                             <a className="subscription-target" href={contentHref(item)} onClick={link}>
                               <strong>{primaryTitle}</strong>
-                              <small>
-                                {primaryTitle !== readableSummary ? `${readableSummary} · ` : ''}
-                                {dimensionDisplayLabel(item.dimension)} ·{' '}
-                                {t(item.enabled ? '检查已开启' : '检查已暂停')}
+                              <small style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 10px', alignItems: 'center' }}>
+                                {primaryTitle !== readableSummary ? <span>{readableSummary}</span> : null}
+                                <span>{dimensionDisplayLabel(item.dimension)}</span>
+                                {!item.enabled ? (
+                                  <span className="config-status-pill is-warning">{t('检查已暂停')}</span>
+                                ) : null}
+                                {item.lastError ? (
+                                  <span className="config-status-pill is-danger">
+                                    {item.lastError} ({item.failures})
+                                  </span>
+                                ) : null}
                               </small>
                             </a>
                             <div className="action-row">
@@ -548,7 +563,7 @@ function SubscriptionList({ navigate }: { navigate: (href: string, replace?: boo
                                 >
                                   {t(item.notify ? '通知已启用' : '通知已关闭')}
                                 </button>
-                                <a href={'/source/' + encodeURIComponent(source) + '?tab=manage'} onClick={link}>
+                                <a className="chip" href={'/source/' + encodeURIComponent(source) + '?tab=manage'} onClick={link}>
                                   {t('账号与站点设置')}
                                 </a>
                                 <button
@@ -563,28 +578,24 @@ function SubscriptionList({ navigate }: { navigate: (href: string, replace?: boo
                                   {t('删除')}
                                 </button>
                               </div>
-                              <h3>{t('订阅状态')}</h3>
-                              <p>{t(item.baseline ? '已建立' : '待首次检查')}</p>
-                              <p>
-                                {t('最近成功：')}
-                                {date(item.lastSuccess)}
-                                {t(' · 下次检查：')}
-                                {item.enabled ? (item.nextDue ? date(item.nextDue) : t('等待调度')) : t('已暂停')}
-                              </p>
-                              <p>
-                                {t('检查周期：')}
-                                {interval(item.intervalMs)}
-                                {t(' · 最近检查：')}
-                                {date(item.lastCheckedAt)}
-                              </p>
-                              {item.lastError ? (
-                                <p role="status">
-                                  {t('最近错误：')}
-                                  {item.lastError}
-                                  {t(' · 连续失败：')}
-                                  {item.failures}
-                                </p>
-                              ) : null}
+                              <dl className="sub-meta-dl">
+                                <div>
+                                  <dt>{t('订阅状态')}</dt>
+                                  <dd>{t(item.baseline ? '已建立' : '待首次检查')}</dd>
+                                </div>
+                                <div>
+                                  <dt>{t('最近成功：')}</dt>
+                                  <dd>{date(item.lastSuccess)}</dd>
+                                </div>
+                                <div>
+                                  <dt>{t('检查周期：')}</dt>
+                                  <dd>{interval(item.intervalMs)}</dd>
+                                </div>
+                                <div>
+                                  <dt>{t('最近检查：')}</dt>
+                                  <dd>{date(item.lastCheckedAt)}</dd>
+                                </div>
+                              </dl>
                             </details>
                           </li>
                         );
@@ -622,7 +633,6 @@ function SubscriptionList({ navigate }: { navigate: (href: string, replace?: boo
         onClose={closeBuilder}
         onSaved={(msg) => {
           setMessage(msg);
-          showToast(msg, 'success');
         }}
       />
 

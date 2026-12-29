@@ -62,9 +62,12 @@ function UpdateDetailSheet({
       onClose={onClose}
     >
       <div className="app-update-sheet">
-        <p className="app-update-meta">
-          {t('当前版本')}：<code>v{info.currentVersion}</code> · {t('最新版本')}：<code>{info.tagName}</code>
-        </p>
+        <div className="app-update-meta">
+          <span className="muted">{t('当前版本')}</span>
+          <span className="meta-code-tag">v{info.currentVersion}</span>
+          <span className="muted">{t('最新版本')}</span>
+          <span className="meta-code-tag">{info.tagName}</span>
+        </div>
         {info.isRollback ? (
           <StatusMessage tone="warning" title={t('检测到版本号回退')}>
             {t('当前安装版本高于官方最新正式版，如需安装请确认覆盖风险。')}
@@ -76,9 +79,9 @@ function UpdateDetailSheet({
           </div>
         ) : null}
         {info.asset ? (
-          <p className="app-update-asset-info">
-            {info.asset.name}
-            {info.asset.size ? ` · ${formatAssetSize(info.asset.size)}` : ''}
+          <p className="app-update-asset-info tabular-num">
+            <span>{info.asset.name}</span>
+            {info.asset.size ? <span className="meta-code-tag">{formatAssetSize(info.asset.size)}</span> : null}
           </p>
         ) : null}
         <div className="action-row">
@@ -220,11 +223,15 @@ export function AppUpdatePanel({ currentVersion }: { currentVersion?: string }) 
         <div>
           <strong>{t('应用更新')}</strong>
           {versionText ? (
-            <p className="muted" style={{ margin: '2px 0 0', fontSize: 12.5 }}>
-              {t('当前版本')}：v{versionText}
-              {info && !info.hasUpdate ? ` · ${t('当前已是最新版本')}` : ''}
-              {info && info.hasUpdate ? ` · ${t('最新版本')}：${info.tagName}` : ''}
-            </p>
+            <div className="app-update-version-row">
+              <span className="meta-code-tag">v{versionText}</span>
+              {info && !info.hasUpdate ? <span className="muted">{t('当前已是最新版本')}</span> : null}
+              {info && info.hasUpdate ? (
+                <span className="muted">
+                  {t('最新版本')} {info.tagName}
+                </span>
+              ) : null}
+            </div>
           ) : null}
         </div>
         <div className="action-row" style={{ margin: 0 }}>

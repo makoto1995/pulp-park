@@ -47,20 +47,28 @@ function PdfExportOptions({ href, close }: { href: string; close: () => void }) 
       setBusy(false);
     }
   };
+  const formId = 'pdf-export-form';
   return (
-    <AdaptiveSheet open title={t('整部PDF')} onClose={() => { if (!busy) close(); }}>
-      <form onSubmit={event => { event.preventDefault(); void submit(); }}>
-        <label>{t('每个 PDF 页数（0 为不分卷）')}
+    <AdaptiveSheet
+      open
+      title={t('整部PDF')}
+      closeLabel={t('取消')}
+      onClose={() => { if (!busy) close(); }}
+      footer={
+        <>
+          {snapshot.error ? <button className="chip" type="button" onClick={() => refresh(current => current + 1)}>{t('重试')}</button> : null}
+          <button className="chip" type="button" disabled={busy} onClick={close}>{t('取消')}</button>
+          <button className="primary-link" type="submit" form={formId} disabled={busy || snapshot.loading || !snapshot.data}>{t('导出PDF')}</button>
+        </>
+      }
+    >
+      <form id={formId} className="settings-stack" onSubmit={event => { event.preventDefault(); void submit(); }}>
+        <label className="settings-stacked-field">{t('每个 PDF 页数（0 为不分卷）')}
           <input required type="number" min={0} max={5000} step={1} value={value}
             disabled={busy || snapshot.loading || !snapshot.data}
             onChange={event => setDraft(event.currentTarget.value)} />
         </label>
         {failure || snapshot.error ? <p role="alert">{failure || errorMessage(snapshot.error)}</p> : null}
-        <div className="action-row">
-          <button className="primary-link" type="submit" disabled={busy || snapshot.loading || !snapshot.data}>{t('导出PDF')}</button>
-          <button className="chip" type="button" disabled={busy} onClick={close}>{t('取消')}</button>
-          {snapshot.error ? <button className="chip" type="button" onClick={() => refresh(current => current + 1)}>{t('重试')}</button> : null}
-        </div>
       </form>
     </AdaptiveSheet>
   );
@@ -85,13 +93,30 @@ function DownloadLineOptions({ task, close, saved }: { task: DownloadTask; close
       setBusy(false);
     }
   }
-  return <AdaptiveSheet open title={t('线路与清晰度')} onClose={() => { if (!busy) close(); }}>
-    <p>{task.workTitle} · {task.chapterTitle}</p>
-    {state.loading && <p role="status">{t('正在读取播放线路')}</p>}
-    {state.data?.items.map(line=><button key={line.key} className="chip" disabled={busy}
-      onClick={()=>void choose(line.key)}>{[line.label,line.quality && !line.label.toLowerCase().includes(String(line.quality)) ? line.quality+'p' : '',line.format?.toUpperCase()].filter(Boolean).join(' · ')}</button>)}
-    {(state.error || failure) && <p role="alert">{failure || errorMessage(state.error)}{' '}
-      <button className="chip" disabled={busy} onClick={()=>{setFailure('');refresh(value=>value+1);}}>{t('重新加载线路')}</button></p>}
+  return <AdaptiveSheet open title={t('线路与清晰度')} closeLabel={t('取消')} onClose={() => { if (!busy) close(); }}>
+    <div className="download-line-picker-sheet">
+      <div className="download-line-picker-target">
+        <strong>{task.workTitle}</strong>
+        {task.chapterTitle ? <span className="muted">{task.chapterTitle}</span> : null}
+      </div>
+      {state.loading && <p role="status" className="muted">{t('正在读取播放线路')}</p>}
+      {state.data?.items.length ? (
+        <div className="download-line-picker-list">
+          {state.data.items.map(line => (
+            <button key={line.key} type="button" className="clickable-list-row" disabled={busy}
+              onClick={() => void choose(line.key)}>
+              <span>{line.label}</span>
+              <span className="download-line-picker-meta tabular-num">
+                {line.quality && !line.label.toLowerCase().includes(String(line.quality)) ? <code className="meta-code-tag">{line.quality}p</code> : null}
+                {line.format ? <code className="meta-code-tag">{line.format.toUpperCase()}</code> : null}
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {(state.error || failure) && <p role="alert" className="action-row"><span>{failure || errorMessage(state.error)}</span>
+        <button type="button" className="chip" disabled={busy} onClick={() => { setFailure(''); refresh(value => value + 1); }}>{t('重新加载线路')}</button></p>}
+    </div>
   </AdaptiveSheet>;
 }
 
@@ -464,8 +489,8 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
           aria-pressed={!activeLabel}
           onClick={() => filter('label', '')}
         >
-          {t('全部')}
-          {labelsState.data ? ` (${labelsState.data.totalCount})` : ''}
+          <span>{t('全部')}</span>
+          {labelsState.data ? <span className="muted">{labelsState.data.totalCount}</span> : null}
         </button>
         <button
           type="button"
@@ -473,8 +498,8 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
           aria-pressed={activeLabel === '__uncategorized__'}
           onClick={() => filter('label', activeLabel === '__uncategorized__' ? '' : '__uncategorized__')}
         >
-          {t('未分类')}
-          {labelsState.data ? ` (${labelsState.data.uncategorizedCount})` : ''}
+          <span>{t('未分类')}</span>
+          {labelsState.data ? <span className="muted">{labelsState.data.uncategorizedCount}</span> : null}
         </button>
         {(labelsState.data?.labels ?? []).map((lbl) => (
           <button
@@ -484,8 +509,13 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
             aria-pressed={activeLabel === lbl.name}
             onClick={() => filter('label', activeLabel === lbl.name ? '' : lbl.name)}
           >
-            {lbl.isDefault ? '★ ' : ''}
-            {lbl.name} ({lbl.count})
+            {lbl.isDefault ? (
+              <svg className="inline-ui-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9z" />
+              </svg>
+            ) : null}
+            <span>{lbl.name}</span>
+            <span className="muted">{lbl.count}</span>
           </button>
         ))}
         <button
@@ -1037,9 +1067,11 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
                     </h2>
                     <span className={`download-status-pill ${groupSummaryTone}`}>{groupSummaryLabel}</span>
                   </div>
-                  <p className="chapter-state download-work-meta">
-                    {sourceLabel(head.source)} · {completedChapters}/{sortedGroup.length} {t('章节')} · {size(totalBytes)}
-                    {activeSpeed > 0 ? ` · ${size(activeSpeed)}/s` : ''}
+                  <p className="chapter-state download-work-meta" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 10px', alignItems: 'center' }}>
+                    <span>{sourceLabel(head.source)}</span>
+                    <span>{completedChapters}/{sortedGroup.length} {t('章节')}</span>
+                    <span>{size(totalBytes)}</span>
+                    {activeSpeed > 0 ? <span>{size(activeSpeed)}/s</span> : null}
                     {head.downloadLabel ? <span className="download-label-tag">{head.downloadLabel}</span> : null}
                   </p>
                   {progressPct < 100 ? (

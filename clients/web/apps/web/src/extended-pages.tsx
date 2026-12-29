@@ -807,7 +807,6 @@ export function ChannelPage({
       });
       subscriptions.retry();
       window.dispatchEvent(new Event('hp:invalidate'));
-      showToast(t('已添加订阅'), 'success');
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -822,7 +821,6 @@ export function ChannelPage({
       await api.deleteSubscription(sub.subscriptionId);
       subscriptions.retry();
       window.dispatchEvent(new Event('hp:invalidate'));
-      showToast(t('已取消订阅'), 'success');
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -853,7 +851,6 @@ export function ChannelPage({
       });
       subscriptions.retry();
       window.dispatchEvent(new Event('hp:invalidate'));
-      showToast(t('已添加订阅'), 'success');
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -978,7 +975,7 @@ export function ChannelPage({
             placeholder={typeof declaration.communityExample === 'string' ? declaration.communityExample : undefined}
           />
         </label>
-        <button className="primary-link">{t('打开频道')}</button>
+        <button className={target ? 'secondary-link' : 'primary-link'}>{t('打开频道')}</button>
         {canSubscribeUpdates ? (
           <button
             className="chip"
@@ -1373,7 +1370,7 @@ export function GameResources({ source, workId, title, online = false }: { sourc
         scopedItems.map((resource) => (
           <article key={String(resource.id)} className="feed-item">
             <h3>{String(resource.title || resource.id)}</h3>
-            <p>
+            <div className="game-resource-meta">
               {[
                 resource.version ? t('版本 ') + String(resource.version) : '',
                 resource.size ? String(resource.size) : '',
@@ -1386,8 +1383,12 @@ export function GameResources({ source, workId, title, online = false }: { sourc
                     : t('测试状态未知'),
               ]
                 .filter(Boolean)
-                .join(' · ')}
-            </p>
+                .map((item, idx) => (
+                  <span key={idx} className="work-summary-item tabular-num">
+                    {item}
+                  </span>
+                ))}
+            </div>
             {resource.notes ? (
               <details>
                 <summary>{t('准备步骤与资源说明')}</summary>
@@ -1427,7 +1428,7 @@ export function GameResources({ source, workId, title, online = false }: { sourc
                 const code = (resolved.extractionCodes as string[] | undefined)?.[index];
                 return (
                   <span key={index} className="action-row">
-                    <a className="primary-link" href={url} target="_blank" rel="noreferrer">
+                    <a className={index === 0 ? 'primary-link' : 'secondary-link'} href={url} target="_blank" rel="noreferrer">
                       {t('打开渠道 ')}{index + 1}
                     </a>
                     <button type="button" className="chip" onClick={() => void copy(url)}>{t('复制链接')}</button>
@@ -1563,10 +1564,10 @@ function NativeGameWindowSurface({ game, onClose }: { game: GameView; onClose: (
         <>
           <p role="status">{t('已在独立原生窗口中运行在线游戏，独立存档会自动保存。')}</p>
           {(meta?.title || meta?.url || game.url) ? (
-            <p className="muted" style={{ fontSize: 12, overflowWrap: 'anywhere' }}>
-              {meta?.title ? `${meta.title} · ` : ''}
-              {meta?.url ?? game.url}
-            </p>
+            <div className="web-player-meta">
+              {meta?.title ? <strong>{meta.title}</strong> : null}
+              <span className="muted">{meta?.url ?? game.url}</span>
+            </div>
           ) : null}
           <div className="action-row">
             <button type="button" className="primary-link" disabled={busy} onClick={() => void focusWindow()}>
@@ -2068,13 +2069,13 @@ export function TavernSourcePanel({
                 <span>v{parsed.card.character_version.trim()}</span>
               ) : null}
               {parsed.altGreetings.length > 0 ? (
-                <span>
-                  {t('备用开场白')} · {parsed.altGreetings.length}
+                <span className="tabular-num">
+                  {t('备用开场白')} ({parsed.altGreetings.length})
                 </span>
               ) : null}
               {parsed.loreEntries.length > 0 ? (
-                <span>
-                  {t('世界书条目')} · {parsed.loreEntries.length}
+                <span className="tabular-num">
+                  {t('世界书条目')} ({parsed.loreEntries.length})
                 </span>
               ) : null}
             </p>
@@ -2260,7 +2261,7 @@ export function TavernLibraryPage({ navigate }: { navigate?: (to: string) => voi
                   </div>
                   <div className="action-row" style={{ margin: 0 }}>
                     {hasTauriTavern ? (
-                      <button type="button" className="primary-link" disabled={busy} onClick={() => sendSavedToTauriTavern(item)}>
+                      <button type="button" className="secondary-link" disabled={busy} onClick={() => sendSavedToTauriTavern(item)}>
                         {t('一键导入 TauriTavern')}
                       </button>
                     ) : null}

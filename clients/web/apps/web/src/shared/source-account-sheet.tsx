@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AdaptiveSheet, confirmAction, showToast } from '@hentai-park/design-system';
+import { AdaptiveSheet, showToast } from '@hentai-park/design-system';
 import { api, request, type Source } from '../api.js';
 import { navigateClick } from '../app/app-context.js';
 import { SourceAvatar } from '../home-source.js';
@@ -93,6 +93,7 @@ export function SourceAccountSheet({
   const [managedEnabled, setManagedEnabled] = useState(false);
   const [credentials, setCredentials] = useState<Record<string, string>>({});
   const [cookieDraft, setCookieDraft] = useState('');
+  const [pendingConfirm, setPendingConfirm] = useState<'managed' | 'logout' | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
@@ -279,16 +280,17 @@ export function SourceAccountSheet({
       }}
     >
       <div className="config-manual-head">
-        <p className="config-field-hint">{t('登录信息会经本实例发送给原站，登录会话会保存在本实例。')}</p>
         <button type="button" className="chip" disabled={busy} onClick={() => void pasteFromClipboard()}>
           {t('从剪贴板解析')}
         </button>
       </div>
       {accountSpec?.type === 'cookies' ? (
         <div className="config-field-stack">
-          <label htmlFor={`sheet-cookie-${source}`} className="config-field-label">
-            {t('Cookie 凭据')}
-          </label>
+          {!hasWebLogin ? (
+            <label htmlFor={`sheet-cookie-${source}`} className="config-field-label">
+              {t('Cookie 凭据')}
+            </label>
+          ) : null}
           <textarea
             id={`sheet-cookie-${source}`}
             className="is-mono"
@@ -326,7 +328,7 @@ export function SourceAccountSheet({
         </div>
       )}
       <div className="action-row" style={{ margin: 0 }}>
-        <button className="primary-link" disabled={busy} type="submit">
+        <button className={hasWebLogin ? 'secondary-link' : 'primary-link'} disabled={busy} type="submit">
           {t('登录站点')}
         </button>
       </div>
@@ -336,9 +338,12 @@ export function SourceAccountSheet({
   return (
     <AdaptiveSheet
       open={open}
-      title={`${siteName} · ${t('站点登录')}`}
+      title={siteName}
       closeLabel={t('关闭')}
-      onClose={onClose}
+      onClose={() => {
+        setPendingConfirm(null);
+        onClose();
+      }}
     >
       <div className="account-sheet-body">
         <div className="account-sheet-status-row">
@@ -351,10 +356,9 @@ export function SourceAccountSheet({
               size="sm"
             />
             <span className={`config-status-pill ${accountTone}`} role="status">
-              <span className="config-status-dot" aria-hidden="true" />
               <span className="config-status-text">
                 {accountStatusLabel}
-                {accountName ? ` · ${accountName}` : ''}
+                {accountName ? ` (${accountName})` : ''}
               </span>
             </span>
           </div>
@@ -401,15 +405,7 @@ export function SourceAccountSheet({
                 type="button"
                 className="chip"
                 disabled={busy}
-                onClick={async () => {
-                  if (
-                    await confirmAction(
-                      t('确认向原站注册专用账号？凭据保存在本实例并用于自动重新登录；失败重试复用同一账号，已有手动账号不会被替换。'),
-                    )
-                  ) {
-                    void runAccountOp('managed', true);
-                  }
-                }}
+                onClick={() => setPendingConfirm('managed')}
               >
                 {t(managedEnabled ? '重试专用账号' : '启用专用自动维护账号')}
               </button>
@@ -419,20 +415,44 @@ export function SourceAccountSheet({
                 {t('关闭专用自动维护账号')}
               </button>
             ) : null}
-            {isLoggedIn || isUnverified ? (
+            {(isLoggedIn || isUnverified) && pendingConfirm !== 'logout' ? (
               <button
                 type="button"
                 className="chip danger-action"
                 disabled={busy}
-                onClick={async () => {
-                  if (await confirmAction({ title: t('退出站点账号并清理会话') + '？', danger: true })) {
-                    void runAccountOp('logout');
-                  }
-                }}
+                onClick={() => setPendingConfirm('logout')}
               >
                 {t('退出站点账号并清理会话')}
               </button>
             ) : null}
+          </div>
+        ) : null}
+
+        {pendingConfirm ? (
+          <div className="sheet-inline-confirm" role="alertdialog" aria-label={pendingConfirm === 'logout' ? t('退出站点账号并清理会话') : t('启用专用自动维护账号')}>
+            <p>
+              {pendingConfirm === 'logout'
+                ? t('退出站点账号并清理会话') + '？'
+                : t('确认向原站注册专用账号？凭据保存在本实例并用于自动重新登录；失败重试复用同一账号，已有手动账号不会被替换。')}
+            </p>
+            <div className="action-row" style={{ margin: 0 }}>
+              <button
+                type="button"
+                className={pendingConfirm === 'logout' ? 'chip danger-action' : 'primary-link'}
+                disabled={busy}
+                onClick={() => {
+                  const op = pendingConfirm;
+                  setPendingConfirm(null);
+                  if (op === 'logout') void runAccountOp('logout');
+                  else void runAccountOp('managed', true);
+                }}
+              >
+                {pendingConfirm === 'logout' ? t('退出站点账号并清理会话') : t('确认')}
+              </button>
+              <button type="button" className="chip" disabled={busy} onClick={() => setPendingConfirm(null)}>
+                {t('取消')}
+              </button>
+            </div>
           </div>
         ) : null}
 
@@ -445,9 +465,7 @@ export function SourceAccountSheet({
         {enabled && hasManualForm ? (
           hasWebLogin ? (
             <details className="account-sheet-manual">
-              <summary>
-                {t('站点登录')} · {t('从剪贴板解析')}
-              </summary>
+              <summary>{accountSpec?.type === 'cookies' ? t('Cookie 凭据') : t('从剪贴板解析')}</summary>
               {manualFormBody}
             </details>
           ) : (

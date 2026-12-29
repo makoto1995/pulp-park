@@ -590,10 +590,6 @@ export function LibraryPage({
                 ) : null}
               </div>
               <AuthorShelf />
-              <details className="browse-tools">
-                <summary>{t('分类与历史管理')}</summary>
-                <LibraryManagement />
-              </details>
             </>
           ) : null}
         </div>
@@ -636,21 +632,32 @@ export function LibraryPage({
                   : workHref;
                 const rowKey = historyScopeKey(entry);
                 return (
-                  <li key={rowKey}>
+                  <li
+                    key={rowKey}
+                    className="clickable-list-row"
+                    onClick={(event) => {
+                      if ((event.target as HTMLElement | null)?.closest('a, button, input, label')) return;
+                      navigate(href);
+                    }}
+                  >
                     <label>
                       <input type="checkbox" checked={selected.includes(rowKey)} onChange={() => toggleSelected(rowKey)} />
                       <span>
                         <a href={workHref} onClick={(event) => navigateClick(event, navigate, workHref)}>
                           {entry.workTitle ?? work?.title ?? entry.workId}
                         </a>
-                        <small className="chapter-state">
-                          {entry.chapterTitle && entry.chapterTitle !== '_'
-                            ? entry.chapterTitle
-                            : entry.chapterId && entry.chapterId !== '_'
-                              ? entry.chapterId
-                              : (sourceNames[entry.source] ?? entry.source ?? t('作品'))}
-                          {entry.page !== null && entry.page !== undefined ? t(' · 第') + (entry.page + 1) + t('页') : ''}
-                          {entry.position ? ' · ' + Math.floor(entry.position) + t('秒') : ''}
+                        <small className="chapter-state" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 10px' }}>
+                          <span>
+                            {entry.chapterTitle && entry.chapterTitle !== '_'
+                              ? entry.chapterTitle
+                              : entry.chapterId && entry.chapterId !== '_'
+                                ? entry.chapterId
+                                : (sourceNames[entry.source] ?? entry.source ?? t('作品'))}
+                          </span>
+                          {entry.page !== null && entry.page !== undefined ? (
+                            <span>{`${entry.page + 1}${entry.pageCount ? '/' + entry.pageCount : ''}P`}</span>
+                          ) : null}
+                          {entry.position ? <span>{Math.floor(entry.position)}{t('秒')}</span> : null}
                         </small>
                       </span>
                     </label>
@@ -674,19 +681,28 @@ export function LibraryPage({
                   [item.source, item.workId, item.chapterId].map(encodeURIComponent).join('/');
                 const workHref = '/work/' + [item.source, item.workId].map(encodeURIComponent).join('/');
                 return (
-                  <li key={item.source + ':' + item.workId + ':' + item.chapterId} style={{ gap: 14 }}>
+                  <li
+                    key={item.source + ':' + item.workId + ':' + item.chapterId}
+                    className="clickable-list-row"
+                    style={{ gap: 14 }}
+                    onClick={(event) => {
+                      if ((event.target as HTMLElement | null)?.closest('a, button')) return;
+                      navigate(chapterHref);
+                    }}
+                  >
                     {item.coverAuthorization ? (
                       <div style={{ width: 52, aspectRatio: '3 / 4', borderRadius: 8, overflow: 'hidden', flexShrink: 0 }}>
                         <CoverImage authorization={item.coverAuthorization} alt={item.workTitle} allowUnblur />
                       </div>
                     ) : null}
-                    <span style={{ flex: 1 }}>
+                    <span style={{ flex: 1, minWidth: 0 }}>
                       <a href={workHref} onClick={(e) => navigateClick(e, navigate, workHref)}>
                         <strong>{item.workTitle}</strong>
                       </a>
-                      <small className="chapter-state">
-                        {item.chapterTitle} · {sourceNames[item.source] ?? item.source} ·{' '}
-                        {new Date(item.updatedAt).toLocaleDateString()}
+                      <small className="chapter-state" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 10px' }}>
+                        <span>{item.chapterTitle}</span>
+                        <span>{sourceNames[item.source] ?? item.source}</span>
+                        <time dateTime={item.updatedAt}>{new Date(item.updatedAt).toLocaleDateString()}</time>
                       </small>
                     </span>
                     <a className="chip" href={chapterHref} onClick={(e) => navigateClick(e, navigate, chapterHref)}>
@@ -729,6 +745,15 @@ export function LibraryPage({
                 detail={t('可在作品详情中收藏或编辑分类。')}
               />
             ) : null}
+            <details
+              id="library-management"
+              className="browse-tools"
+              open={window.location.hash === '#library-management'}
+              style={{ marginTop: 20 }}
+            >
+              <summary>{t('分类与历史管理')}</summary>
+              <LibraryManagement />
+            </details>
           </>
         )}
       </StateView>

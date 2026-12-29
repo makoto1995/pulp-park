@@ -352,9 +352,9 @@ export function SourceLoginControls({
           </button>
         )
       ) : isNativeWindow ? (
-        <div className="source-native-login-panel" style={{ display: 'grid', gap: 10 }}>
+        <div className="source-native-login-panel">
           {!verificationId && <h3>{t(verification ? '站点人工验证' : '原站网页登录')}</h3>}
-          <p role="status" style={status?.readyToComplete ? { color: 'var(--success)', fontWeight: 600 } : undefined}>
+          <p role="status" className={status?.readyToComplete ? 'source-login-ready-msg' : undefined}>
             {status?.readyToComplete
               ? t('已检测到原站登录状态，点击下方按钮即可保存并关闭窗口。')
               : t(
@@ -364,24 +364,23 @@ export function SourceLoginControls({
                 )}
           </p>
           {status?.url && !verificationId ? (
-            <p className="muted" style={{ fontSize: 12, overflowWrap: 'anywhere', margin: 0 }}>
-              {status.title ? `${status.title} · ` : ''}
-              {status.url}
-              {status.popupCount && status.popupCount > 0 ? ` · OAuth (${status.popupCount})` : ''}
-            </p>
+            <div className="source-login-url-meta">
+              {status.title ? <strong>{status.title}</strong> : null}
+              <span className="muted">{status.url}</span>
+              {status.popupCount && status.popupCount > 0 ? <span className="meta-code-tag">OAuth ({status.popupCount})</span> : null}
+            </div>
           ) : null}
           {!verificationId && actions}
         </div>
       ) : (
-        <div>
+        <div className="source-remote-login-panel">
           {!verificationId && <h3>{t(verification ? '站点人工验证' : '原站网页登录')}</h3>}
-          {!verification && <p>{t('登录信息会经本实例发送给原站，登录会话会保存在本实例。')}</p>}
           {status?.url && !verificationId ? (
-            <p className="muted" style={{ fontSize: 12, overflowWrap: 'anywhere' }}>
-              {status.title ? `${status.title} · ` : ''}
-              {status.url}
-              {status.popupCount && status.popupCount > 0 ? ` · OAuth (${status.popupCount})` : ''}
-            </p>
+            <div className="source-login-url-meta">
+              {status.title ? <strong>{status.title}</strong> : null}
+              <span className="muted">{status.url}</span>
+              {status.popupCount && status.popupCount > 0 ? <span className="meta-code-tag">OAuth ({status.popupCount})</span> : null}
+            </div>
           ) : null}
           <p>
             {t(
@@ -468,7 +467,7 @@ export function SourceLoginControls({
   const host = status?.url && URL.canParse(status.url) ? new URL(status.url).host : source;
   return <>
     <button type="button" className="chip" disabled={disabled || busy} onClick={() => void start()}>{t('去验证')}</button>
-    <AdaptiveSheet open={open} title={t('站点人工验证') + ' · ' + host} onClose={close}
+    <AdaptiveSheet open={open} title={`${t('站点人工验证')} (${host})`} onClose={close}
       footer={login && <div className="verification-actions">{feedback}{actions}</div>}>
       {controls}
     </AdaptiveSheet>

@@ -1,5 +1,5 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { StatusMessage, confirmAction, showToast } from '@hentai-park/design-system';
+import { StatusMessage, showToast } from '@hentai-park/design-system';
 import {
   api,
   type DirectoryImportResult,
@@ -151,7 +151,7 @@ export function NovelImportPanel({
         />
         <button
           type="button"
-          className="primary-link"
+          className={files.length > 0 ? 'chip' : 'primary-link'}
           disabled={busy}
           onClick={() => fileInputRef.current?.click()}
         >
@@ -345,7 +345,7 @@ export function NovelImportPanel({
       <div className="action-row">
         <button
           type="button"
-          className="primary-link"
+          className={files.length > 0 ? 'primary-link' : 'chip'}
           disabled={!files.length || busy || previewLoading}
           onClick={() => void handleImport()}
         >
@@ -642,7 +642,7 @@ export function ExternalDirectoryImportPanel({ onDone }: { onDone?: () => void }
               />
               <button
                 type="button"
-                className="primary-link"
+                className={(scanResult && selectedPaths.length > 0) || folderWorks.length > 0 ? 'chip' : 'primary-link'}
                 disabled={!dirPath.trim() || scanning || importing}
                 onClick={() => void runScan()}
               >
@@ -882,7 +882,7 @@ export function ExternalDirectoryImportPanel({ onDone }: { onDone?: () => void }
         {folderWorks.length > 0 ? (
           <button
             type="button"
-            className="primary-link"
+            className={scanResult && selectedPaths.length > 0 ? 'secondary-link' : 'primary-link'}
             disabled={importing}
             onClick={() => void runFolderUploadImport()}
           >
@@ -910,6 +910,7 @@ export function DownloadLabelManager({
   const [newName, setNewName] = useState('');
   const [editingName, setEditingName] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
+  const [confirmDeleteName, setConfirmDeleteName] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -948,14 +949,8 @@ export function DownloadLabelManager({
     void runAction(() => api.reorderDownloadLabels(names));
   };
 
-  const handleDelete = async (name: string) => {
-    const ok = await confirmAction({
-      title: t('删除下载分类「{name}」？', { name }),
-      description: t('仅清除该分类归属并重置为未分类，不会删除已下载的本地文件。'),
-      confirmLabel: t('删除'),
-      danger: true,
-    });
-    if (!ok) return;
+  const handleDelete = (name: string) => {
+    setConfirmDeleteName(null);
     void runAction(() => api.deleteDownloadLabel(name));
   };
 
@@ -1080,14 +1075,35 @@ export function DownloadLabelManager({
                     >
                       {t('重命名')}
                     </button>
-                    <button
-                      type="button"
-                      className="chip danger-action"
-                      disabled={busy}
-                      onClick={() => void handleDelete(item.name)}
-                    >
-                      {t('删除')}
-                    </button>
+                    {confirmDeleteName === item.name ? (
+                      <>
+                        <button
+                          type="button"
+                          className="chip danger-action"
+                          disabled={busy}
+                          onClick={() => handleDelete(item.name)}
+                        >
+                          {t('删除')}
+                        </button>
+                        <button
+                          type="button"
+                          className="chip"
+                          disabled={busy}
+                          onClick={() => setConfirmDeleteName(null)}
+                        >
+                          {t('取消')}
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        className="chip danger-action"
+                        disabled={busy}
+                        onClick={() => setConfirmDeleteName(item.name)}
+                      >
+                        {t('删除')}
+                      </button>
+                    )}
                   </div>
                 </>
               )}

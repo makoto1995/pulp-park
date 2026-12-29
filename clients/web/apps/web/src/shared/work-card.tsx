@@ -19,7 +19,7 @@ function formatCornerMetric(work: ApiWork): string {
   if (work.duration !== undefined && String(work.duration).trim()) return String(work.duration).trim();
   if (typeof work.pages === 'number' && work.pages > 0) return `${work.pages}P`;
   if (work.badge) return work.badge;
-  if (work.rating !== undefined && work.rating !== null) return `★ ${work.rating}`;
+  if (work.rating !== undefined && work.rating !== null) return String(work.rating);
   return '';
 }
 
@@ -63,6 +63,7 @@ export const WorkCard = memo(function WorkCard({
   const progressState = useSharedSelector((s) => (!isLive && s.incognito !== true ? s.progress[identity] : undefined));
   const categories = collection?.categoryIds ?? [];
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [categoryOpenRequest, setCategoryOpenRequest] = useState(0);
   const menuButton = useRef<HTMLButtonElement>(null);
   const closeMenu = () => {
     setSheetOpen(false);
@@ -169,7 +170,9 @@ export const WorkCard = memo(function WorkCard({
               {isLive ? <span className="browse-badge browse-badge-live">LIVE</span> : null}
               {isFavorite ? (
                 <span className="browse-badge browse-badge-fav" aria-label={t('已收藏')} title={t('已收藏')}>
-                  ★
+                  <svg className="inline-ui-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9z" />
+                  </svg>
                 </span>
               ) : null}
               {hasUnread ? (
@@ -243,68 +246,99 @@ export const WorkCard = memo(function WorkCard({
 
       {sheetOpen ? (
         <AdaptiveSheet open={sheetOpen} title={work.title} closeLabel={t('关闭')} onClose={closeMenu}>
-          <p className="muted" style={{ marginTop: 0 }}>
-            {sourceNames[work.source] ?? work.source}
-            {work.workCode ? ' · ' + work.workCode : ''}
-          </p>
-          {work.tags?.length ? (
-            <div className="tag-row" style={{ marginBottom: 16 }}>
-              {work.tags.slice(0, 12).map((tag, index) => (
-                <span className="chip" key={index}>
-                  <TranslatedTag source={tag.source} label={tag.label} namespace={tag.namespace} />
-                </span>
-              ))}
+          <div className="work-sheet-body">
+            <div className="work-sheet-meta">
+              <span className="work-sheet-source">{sourceNames[work.source] ?? work.source}</span>
+              {work.workCode ? <code className="meta-code-tag">{work.workCode}</code> : null}
             </div>
-          ) : null}
-          <div className="action-row">
-            <a
-              className="primary-link"
-              href={href}
-              onClick={(event) => {
-                setSheetOpen(false);
-                navigateClick(event, navigate, href);
-              }}
-            >
-              {t('打开作品')}
-            </a>
-            {!work.capabilities.metadataOnly ? (
-              <FavoriteButton key={identity} work={work} className="secondary-link" navigate={navigate} />
+            {work.tags?.length ? (
+              <div className="work-sheet-tags" aria-label={t('标签')}>
+                {work.tags.slice(0, 12).map((tag, index) => (
+                  <span className="work-sheet-tag" key={index}>
+                    <TranslatedTag source={tag.source} label={tag.label} namespace={tag.namespace} />
+                  </span>
+                ))}
+              </div>
             ) : null}
-            {!work.capabilities.metadataOnly && !compact ? (
+            <div className="action-row work-sheet-actions">
               <a
-                className="chip"
-                href={href + '#chapter-downloads'}
+                className="primary-link"
+                href={href}
                 onClick={(event) => {
                   setSheetOpen(false);
-                  navigateClick(event, navigate, href + '#chapter-downloads');
+                  navigateClick(event, navigate, href);
                 }}
               >
-                {t('选择章节下载')}
+                {t('打开作品')}
               </a>
-            ) : null}
-            {work.sourceUrl ? (
-              <a className="chip" href={work.sourceUrl} target="_blank" rel="noopener noreferrer">
-                {t('打开原站')}
-              </a>
-            ) : null}
-            {onRemove ? (
-              <button
-                type="button"
-                className="chip danger-action"
-                onClick={() => {
-                  setSheetOpen(false);
-                  onRemove();
-                }}
-              >
-                {t('移除')}
-              </button>
-            ) : null}
+              {!work.capabilities.metadataOnly ? (
+                <FavoriteButton
+                  key={identity}
+                  work={work}
+                  className="secondary-link"
+                  navigate={navigate}
+                  onBeforeOpenModal={() => setSheetOpen(false)}
+                />
+              ) : null}
+              {!work.capabilities.metadataOnly && (!compact || collection?.favorite) ? (
+                <button
+                  type="button"
+                  className="chip"
+                  onClick={() => {
+                    setSheetOpen(false);
+                    setCategoryOpenRequest((n) => n + 1);
+                  }}
+                >
+                  {t('编辑收藏分类')}
+                </button>
+              ) : null}
+              {!work.capabilities.metadataOnly && !compact ? (
+                <a
+                  className="chip"
+                  href={href + '#chapter-downloads'}
+                  onClick={(event) => {
+                    setSheetOpen(false);
+                    navigateClick(event, navigate, href + '#chapter-downloads');
+                  }}
+                >
+                  {t('选择章节下载')}
+                </a>
+              ) : null}
+              {work.sourceUrl ? (
+                <a className="chip" href={work.sourceUrl} target="_blank" rel="noopener noreferrer">
+                  {t('打开原站')}
+                </a>
+              ) : null}
+              {onRemove ? (
+                <button
+                  type="button"
+                  className="chip danger-action"
+                  onClick={() => {
+                    setSheetOpen(false);
+                    onRemove();
+                  }}
+                >
+                  {t('移除')}
+                </button>
+              ) : null}
+            </div>
+            <div className="work-sheet-secondary">
+              <HistoryCardActions work={work} />
+            </div>
           </div>
-          {!work.capabilities.metadataOnly && (!compact || collection?.favorite) ? (
-            <CategoryEditor source={work.source} workId={work.workId} title={work.title} />
-          ) : null}
-          <HistoryCardActions work={work} />
         </AdaptiveSheet>
+      ) : null}
+      {categoryOpenRequest > 0 ? (
+        <CategoryEditor
+          source={work.source}
+          workId={work.workId}
+          title={work.title}
+          openRequest={categoryOpenRequest}
+          onFinish={() => {
+            setCategoryOpenRequest(0);
+            requestAnimationFrame(() => menuButton.current?.focus({ preventScroll: true }));
+          }}
+        />
       ) : null}
     </article>
   );

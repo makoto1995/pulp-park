@@ -12,6 +12,7 @@ export function installOfficialPack(item:Entry,signal?:AbortSignal){
 export function OfficialTagPacks({onInstalled,installed,sourceNames={},renderInstalled}:{onInstalled:(entry:Pick<Entry,'source'|'locale'>)=>void;installed:{source:string;locale:string;version:string}[];sourceNames?:Record<string,string>;renderInstalled:(entries:Entry[],install:(entry:Entry)=>void,busy:boolean)=>ReactNode}){
  const language=useLanguage(),[locale,setLocale]=useState(language),[source,setSource]=useState(''),[available,setItems]=useState<Entry[]>([]),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');const controller=useRef<AbortController|undefined>(undefined);useEffect(()=>{setLocale(language);setNotice('');},[language]);useEffect(()=>()=>controller.current?.abort(),[]);
  const [catalogOpen,setCatalogOpen]=useState(false);
+ const [openHash,setOpenHash]=useState<Record<string,boolean>>({});
  const items = useMemo(() => {
    const versions = new Map(installed.map(pack => [JSON.stringify([pack.source,pack.locale]),pack.version]));
    return available.map(entry => {
@@ -55,29 +56,33 @@ export function OfficialTagPacks({onInstalled,installed,sourceNames={},renderIns
    onInstalled(item);
    setNotice(t('标签词包已安装。'));
  });
- return <><div className="tag-pack-toolbar"><button className="chip" disabled={busy} onClick={()=>void check()}>{t('检查更新')}</button></div>{renderInstalled(items,install,busy)}{notice&&!catalogOpen&&<p role="status" className="tag-pack-feedback">{notice}</p>}<details className="tag-pack-catalog" onToggle={event=>setCatalogOpen(event.currentTarget.open)}><summary>{t('新增官方词包')}</summary><section className="tag-pack-official" aria-label={t('官方词包')}><div className="tag-pack-section-heading"><div><h3>{t('官方词包')}</h3><p>{t('查找站点的标签词包，下载或更新已安装版本。')}</p></div><button className="primary-link" disabled={busy} onClick={()=>void check()}>{t(busy?'正在检查或下载':'检查官方词包')}</button></div>
- <details className="tag-pack-verification"><summary>{t('下载与校验说明')}</summary><p>{t('仅从官方索引的固定提交获取词包，验证 SHA-256 与版本后安装；不会执行词包代码。')}</p></details>
+ return <><div className="tag-pack-toolbar"><button type="button" className="chip" disabled={busy} onClick={()=>void check()}>{t('检查更新')}</button></div>{renderInstalled(items,install,busy)}{notice&&!catalogOpen&&<p role="status" className="tag-pack-feedback">{notice}</p>}<details className="tag-pack-catalog" onToggle={event=>setCatalogOpen(event.currentTarget.open)}><summary>{t('新增官方词包')}</summary><section className="tag-pack-official" aria-label={t('官方词包')}><div className="tag-pack-section-heading"><div><h3>{t('官方词包')}</h3><p>{t('查找站点的标签词包，下载或更新已安装版本。')}</p></div><button type="button" className="secondary-link" disabled={busy} onClick={()=>void check()}>{t(busy?'正在检查或下载':'检查官方词包')}</button></div>
+ <p className="muted tag-pack-verify-note">{t('仅从官方索引的固定提交获取词包，验证 SHA-256 与版本后安装；不会执行词包代码。')}</p>
  <div className="form-row">
    <label>{t('词包语言')}<select disabled={busy} value={locale} onChange={event=>{setLocale(event.target.value);setBatch({});}}>
      {Object.entries(languageNames).map(([value,label])=><option key={value} value={value}>{label}</option>)}
    </select></label>
    <label>{t('筛选站点')}<input value={source} onChange={event=>setSource(event.target.value)} maxLength={100}/></label>
  </div>
- {updates.length>0 && <button className="chip" disabled={busy} onClick={installLanguage}>{t('下载全部站点的 {language} 词包',{language:languageNames[locale]??locale})}</button>}
+ {updates.length>0 && <button type="button" className="chip" disabled={busy} onClick={installLanguage}>{t('下载全部站点的 {language} 词包',{language:languageNames[locale]??locale})}</button>}
  {Object.keys(batch).length>0 && <ul className="tag-pack-list" aria-live="polite">{Object.entries(batch).map(([key,result])=>
    <li key={key}><span>{sourceNames[key]??key}</span><span>{result}</span></li>)}</ul>}
  <ul className="tag-pack-list">{targets.map(key=>{
    const local=bundled.find(pack=>pack.source===key && pack.locale===locale);
    const remote=items.find(pack=>pack.source===key && pack.locale===locale);
+   const showHash=openHash[key]===true;
    return <li key={key}>
      <div className="tag-pack-info"><strong>{sourceNames[key]??key}</strong>
-       <span>{languageNames[locale]??locale}{remote && ' · '+t('可用版本')+' '+remote.version}</span>
-       {remote && <details className="tag-pack-verification"><summary>{t('校验详情')}</summary><code>SHA-256 {remote.sha256}</code></details>}
+       <span className="tag-pack-meta-row"><span>{languageNames[locale]??locale}</span>{remote ? <code className="meta-code-tag tabular-num">{remote.version}</code> : null}</span>
+       {remote && showHash ? <code className="tag-pack-sha">SHA-256 {remote.sha256}</code> : null}
      </div>
-     {local && <button className="chip" disabled={busy} onClick={()=>installBundled(local)}>{t('安装内置词包')}</button>}
-     {remote && <button className="chip" disabled={busy || !remote.updateAvailable} onClick={()=>install(remote)}>{t('下载并安装')}</button>}
+     <div className="action-row" style={{margin:0}}>
+       {remote ? <button type="button" className="chip" aria-expanded={showHash} onClick={()=>setOpenHash(prev=>({...prev,[key]:!showHash}))}>{t('校验详情')}</button> : null}
+       {local && <button type="button" className="chip" disabled={busy} onClick={()=>installBundled(local)}>{t('安装内置词包')}</button>}
+       {remote && <button type="button" className="chip" disabled={busy || !remote.updateAvailable} onClick={()=>install(remote)}>{t('下载并安装')}</button>}
+     </div>
    </li>;
  })}</ul>
- {!targets.length && <p>{t('没有符合筛选条件的词包。')}</p>}
- {busy?<button className="chip" onClick={()=>{controller.current?.abort();setBusy(false);setNotice(t('已取消下载，已安装词包保留。'));}}>{t('取消')}</button>:null}{notice?<p role="status" className="tag-pack-feedback">{notice}</p>:null}</section></details></>;
+ {!targets.length && <p className="muted">{t('没有符合筛选条件的词包。')}</p>}
+ {busy?<button type="button" className="chip" onClick={()=>{controller.current?.abort();setBusy(false);setNotice(t('已取消下载，已安装词包保留。'));}}>{t('取消')}</button>:null}{notice?<p role="status" className="tag-pack-feedback">{notice}</p>:null}</section></details></>;
 }

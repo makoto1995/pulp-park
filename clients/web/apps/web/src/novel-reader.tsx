@@ -1,8 +1,8 @@
 import { ownMediaControls } from './media-session.js';
 import { uuid } from './uuid.js';
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { confirmAction, showToast } from '@hentai-park/design-system';
+import { AdaptiveSheet, confirmAction, showToast } from '@hentai-park/design-system';
 import { request } from './api.js';
 import { navigateClick } from './app/app-context.js';
 import { useChapterNavigation } from './content-controls.js';
@@ -103,8 +103,7 @@ export function NovelReader({ reader, initialOffset, onOffsetChange, navigate, w
   const panel = useRef<HTMLDivElement>(null);
   const panelFocus = useRef<HTMLElement | null>(null);
   const panelSelection = useRef<{ offset: number; endOffset: number; quote: string } | undefined>(undefined);
-  const directoryDialog = useRef<HTMLDialogElement>(null);
-  const directoryTitleId = useId();
+  const [directoryOpen, setDirectoryOpen] = useState(false);
   const chapterNav = useChapterNavigation(reader.source, reader.workId, reader.chapterId);
   const chapterSwitching = useRef(false);
   const prefs = usePreferences();
@@ -574,7 +573,8 @@ export function NovelReader({ reader, initialOffset, onOffsetChange, navigate, w
       panelSelection.current = undefined;
       window.getSelection()?.removeAllRanges();
       setActiveSelection(undefined);
-      showToast(bookmark ? t('书签已保存。') : t('标注已保存。'), 'success');
+      setNoticeTarget('notes');
+      setNotice(bookmark ? t('书签已保存。') : t('标注已保存。'));
     } catch (error) {
       setNotice(t('保存失败：') + String((error as Error).message));
     } finally {
@@ -701,17 +701,17 @@ export function NovelReader({ reader, initialOffset, onOffsetChange, navigate, w
     play(current.current);
   };
 
-  const saveRate = async () => {
+  const saveRate = async (nextRate = speechRate) => {
     setNoticeTarget('controls');
-    if (!validNovelSpeechRate(speechRate) || settingsVersion.current === undefined) return;
+    if (!validNovelSpeechRate(nextRate) || settingsVersion.current === undefined) return;
     setRateBusy(true);
     try {
       const result = await request<{ version: number }>('/api/v1/settings', {
         method: 'PATCH',
-        body: JSON.stringify({ settings: { novelSpeechRate: speechRate }, version: settingsVersion.current, requestKey: uuid() }),
+        body: JSON.stringify({ settings: { novelSpeechRate: nextRate }, version: settingsVersion.current, requestKey: uuid() }),
       });
       settingsVersion.current = result.version;
-      setNotice(t('朗读速度已保存。'));
+      setNotice('');
     } catch {
       try {
         settingsVersion.current = (await request<{ version: number }>('/api/v1/settings')).version;
@@ -748,11 +748,15 @@ export function NovelReader({ reader, initialOffset, onOffsetChange, navigate, w
     <>
       {prefs.error ? <p role="status">{prefs.error}</p> : null}
       <ReaderTools title={t('小说阅读设置')}>
-        <div className="reader-controls novel-settings-controls" style={{ color: 'inherit' }}>
-          <label className="reader-control-group">
-            {t('字号 ')}
+        <div className="reader-controls comic-controls-sheet novel-controls-sheet" style={{ color: 'inherit' }}>
+          <div className="comic-ctrl-section">
+            <div className="comic-ctrl-row-head">
+              <span className="comic-ctrl-label">{t('小说字号')}</span>
+              <span className="comic-ctrl-value">{size}px</span>
+            </div>
             <input
               aria-label={t('小说字号')}
+              className="novel-range-input"
               type="range"
               min="12"
               max="42"
@@ -763,101 +767,132 @@ export function NovelReader({ reader, initialOffset, onOffsetChange, navigate, w
                 requestAnimationFrame(() => locate(current.current));
               }}
             />
-            <span>{size}px</span>
-          </label>
-          <label>
-            {t('阅读主题 ')}
-            <select
-              value={theme}
-              onChange={(e) => {
-                setTheme(e.target.value);
-                void prefs.save({ novelTheme: e.target.value });
-              }}
-            >
-              <option value="white">{t('纸白')}</option>
-              <option value="paper">{t('暖纸')}</option>
-              <option value="dark">{t('夜间')}</option>
-              <option value="green">{t('护眼绿')}</option>
-              <option value="system">{t('跟随系统')}</option>
-            </select>
-          </label>
-          <label>
-            {t('阅读模式')}{' '}
-            <select
-              value={paged ? 'paged' : 'scroll'}
-              onChange={(e) => {
-                void prefs.save({ novelMode: e.target.value });
-              }}
-            >
-              <option value="scroll">{t('滚动')}</option>
-              <option value="paged">{t('分页')}</option>
-            </select>
-          </label>
-          <button
-            type="button"
-            className={`chip ${volumeKeyEnabled ? 'active' : ''}`}
-            aria-pressed={volumeKeyEnabled}
-            title={t('音量减下一页，音量加上一页；朗读时自动恢复音量调节')}
-            onClick={() => void prefs.save({ novelVolumeKeyPaging: !volumeKeyEnabled })}
-          >
-            {volumeKeyEnabled ? t('音量键翻页：开') : t('音量键翻页：关')}
-          </button>
-          {p.contentTranslationEnabled ? (
-            <button
-              type="button"
-              className={`chip ${bilingualAll ? 'active' : ''}`}
-              aria-pressed={bilingualAll}
-              onClick={() => setBilingualAll((v) => !v)}
-            >
-              {t('全章双语对照')}
-            </button>
-          ) : null}
-        </div>
-        <details className="reader-task-group">
-          <summary>{t('朗读')}</summary>
-          <div className="reader-controls">
-            <label className="novel-speech-setting">
-              <span>{t('朗读速度（1×为标准）')}</span>
-              <span className="reader-control-group">
-                <input
-                  aria-label={t('朗读速度')}
-                  type="range"
-                  min="0.5"
-                  max="2"
-                  step="0.1"
-                  value={speechRate}
-                  disabled={!settingsReady || rateBusy}
-                  onChange={(event) => {
-                    stopSpeech();
-                    setSpeechRate(Number(event.target.value));
+          </div>
+
+          <div className="comic-ctrl-section">
+            <span className="comic-ctrl-label">{t('小说主题')}</span>
+            <div className="comic-seg-group novel-theme-group" role="radiogroup" aria-label={t('小说主题')}>
+              {(
+                [
+                  ['white', t('纸白')],
+                  ['paper', t('暖纸')],
+                  ['dark', t('夜间')],
+                  ['green', t('护眼绿')],
+                  ['system', t('跟随系统')],
+                ] as const
+              ).map(([themeVal, label]) => (
+                <button
+                  key={themeVal}
+                  type="button"
+                  role="radio"
+                  aria-checked={theme === themeVal}
+                  className={`comic-seg-btn${theme === themeVal ? ' active' : ''}`}
+                  onClick={() => {
+                    setTheme(themeVal);
+                    void prefs.save({ novelTheme: themeVal });
                   }}
-                />
-                <output>{speechRate.toFixed(1)}×</output>
-              </span>
-            </label>
-            <button className="chip" disabled={!settingsReady || rateBusy} onClick={() => void saveRate()}>
-              {t('保存朗读速度')}
-            </button>
-            <button className="chip" onClick={speak}>
-              {speaking ? t('停止朗读') : t('从当前位置朗读')}
-            </button>
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
-        </details>
-        <details className="reader-task-group">
-          <summary>{t('阅读辅助')}</summary>
-          <div className="reader-controls novel-reading-actions">
-            <ReaderOrientation value={p.novelOrientation} />
-            {!auto ? (
-              <button className="chip" disabled={paged} onClick={() => setAuto(true)}>
-                {t('开始自动滚动')}
+
+          <div className="comic-ctrl-section">
+            <div className="comic-ctrl-row">
+              <span className="comic-ctrl-label">{t('阅读模式')}</span>
+              <div className="comic-seg-group is-compact" role="radiogroup" aria-label={t('阅读模式')}>
+                {(
+                  [
+                    ['scroll', t('滚动')],
+                    ['paged', t('分页')],
+                  ] as const
+                ).map(([modeVal, label]) => {
+                  const activeMode = (paged ? 'paged' : 'scroll') === modeVal;
+                  return (
+                    <button
+                      key={modeVal}
+                      type="button"
+                      role="radio"
+                      aria-checked={activeMode}
+                      className={`comic-seg-btn${activeMode ? ' active' : ''}`}
+                      onClick={() => void prefs.save({ novelMode: modeVal })}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="comic-ctrl-toggles">
+              <button
+                type="button"
+                className={`chip ${volumeKeyEnabled ? 'active' : ''}`}
+                aria-pressed={volumeKeyEnabled}
+                title={t('音量减下一页，音量加上一页；朗读时自动恢复音量调节')}
+                onClick={() => void prefs.save({ novelVolumeKeyPaging: !volumeKeyEnabled })}
+              >
+                {volumeKeyEnabled ? t('音量键翻页：开') : t('音量键翻页：关')}
               </button>
-            ) : null}
-            <button className="chip" onClick={() => void add(true)} disabled={busy}>
-              {t('添加书签')}
-            </button>
+              {p.contentTranslationEnabled ? (
+                <button
+                  type="button"
+                  className={`chip ${bilingualAll ? 'active' : ''}`}
+                  aria-pressed={bilingualAll}
+                  onClick={() => setBilingualAll((v) => !v)}
+                >
+                  {t('全章双语对照')}
+                </button>
+              ) : null}
+            </div>
           </div>
-          <a href="/settings?section=reading">{t('全部阅读设置')}</a>
-        </details>
+
+          <div className="comic-ctrl-section">
+            <div className="comic-ctrl-row-head">
+              <span className="comic-ctrl-label">{t('朗读速度')}</span>
+              <output className="comic-ctrl-value">{speechRate.toFixed(1)}×</output>
+            </div>
+            <input
+              aria-label={t('朗读速度')}
+              className="novel-range-input"
+              type="range"
+              min="0.5"
+              max="2"
+              step="0.1"
+              value={speechRate}
+              disabled={!settingsReady || rateBusy}
+              onChange={(event) => {
+                stopSpeech();
+                setSpeechRate(Number(event.target.value));
+              }}
+              onPointerUp={(event) => void saveRate(Number(event.currentTarget.value))}
+              onKeyUp={(event) => void saveRate(Number(event.currentTarget.value))}
+            />
+            <div className="comic-ctrl-toggles">
+              <button type="button" className="chip" onClick={speak}>
+                {speaking ? t('停止朗读') : t('从当前位置朗读')}
+              </button>
+              <ReaderOrientation value={p.novelOrientation} />
+              {!auto ? (
+                <button type="button" className="chip" disabled={paged} onClick={() => setAuto(true)}>
+                  {t('开始自动滚动')}
+                </button>
+              ) : null}
+              <button type="button" className="chip" onClick={() => void add(true)} disabled={busy}>
+                {t('添加书签')}
+              </button>
+              <a
+                className="chip"
+                href="/settings?section=reading"
+                onClick={(event) => {
+                  if (navigate) navigateClick(event, navigate, '/settings?section=reading');
+                }}
+              >
+                {t('全部阅读设置')}
+              </a>
+            </div>
+          </div>
+        </div>
       </ReaderTools>
       {notice && noticeTarget === 'controls' ? (
         <p className="novel-feedback" role="status">
@@ -867,7 +902,7 @@ export function NovelReader({ reader, initialOffset, onOffsetChange, navigate, w
     </>
   );
 
-  const openDirectory = () => directoryDialog.current?.showModal();
+  const openDirectory = () => setDirectoryOpen(true);
   const renderChapterLink = (
     href: string | undefined,
     label: string,
@@ -904,15 +939,18 @@ export function NovelReader({ reader, initialOffset, onOffsetChange, navigate, w
             if (navigate) navigateClick(event, navigate, workHref);
           }}
         >
-          ← {t('详情')}
+          <svg className="inline-ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M15 18l-6-6 6-6" />
+          </svg>
+          <span>{t('详情')}</span>
         </a>
       ) : null}
       <div className="novel-strip-nav">
-        {renderChapterLink(chapterNav.previousHref, '‹ ' + t('上一章'), chapterNav.previous?.title, 'novel-strip-btn')}
+        {renderChapterLink(chapterNav.previousHref, t('上一章'), chapterNav.previous?.title, 'novel-strip-btn')}
         <button type="button" className="novel-strip-btn novel-strip-toc" onClick={openDirectory}>
           {t('章节目录')}
         </button>
-        {renderChapterLink(chapterNav.nextHref, t('下一章') + ' ›', chapterNav.next?.title, 'novel-strip-btn')}
+        {renderChapterLink(chapterNav.nextHref, t('下一章'), chapterNav.next?.title, 'novel-strip-btn')}
       </div>
     </nav>
   );
@@ -944,7 +982,7 @@ export function NovelReader({ reader, initialOffset, onOffsetChange, navigate, w
             }
           }}
         />
-        <span>{progressLabel}</span>
+        <span className="novel-progress-value">{progressLabel}</span>
         <button className="chip" disabled={paged && position.page >= position.pages - 1 && !chapterNav.nextHref} onClick={() => turn(1)}>
           {t('下一页')}
         </button>
@@ -958,69 +996,69 @@ export function NovelReader({ reader, initialOffset, onOffsetChange, navigate, w
       {p.autoTranslateContent && !bilingualAll ? (
         <section className="novel-translation" aria-label={t('当前段落译文')}>
           <h2>{t('当前段落译文')}</h2>
-          <p>{t('译文随阅读位置更新，原文位置保持不变。')}</p>
-          <label>
-            {t('阅读模式')}{' '}
-            <select
-              value={paged ? 'paged' : 'scroll'}
-              onChange={(e) => {
-                void prefs.save({ novelMode: e.target.value });
-              }}
-            >
-              <option value="scroll">{t('滚动')}</option>
-              <option value="paged">{t('分页')}</option>
-            </select>
-          </label>
-          <button
-            type="button"
-            className={`chip ${volumeKeyEnabled ? 'active' : ''}`}
-            aria-pressed={volumeKeyEnabled}
-            title={t('音量减下一页，音量加上一页；朗读时自动恢复音量调节')}
-            onClick={() => void prefs.save({ novelVolumeKeyPaging: !volumeKeyEnabled })}
-          >
-            {volumeKeyEnabled ? t('音量键翻页：开') : t('音量键翻页：关')}
-          </button>
           {p.contentTranslationEnabled ? (
             <TranslateText text={paragraphs[translatedParagraph] ?? ''} automatic />
           ) : (
-            <a href="/settings?section=search">{t('在设置中开启内容翻译')}</a>
+            <a
+              className="editorial-inline-link"
+              href="/settings?section=search"
+              onClick={(event) => {
+                if (navigate) navigateClick(event, navigate, '/settings?section=search');
+              }}
+            >
+              {t('在设置中开启内容翻译')}
+            </a>
           )}
         </section>
       ) : null}
-      <details className="settings-panel novel-notes" style={{ marginTop: 32, color: 'inherit', background: 'transparent' }}>
+      <details className="novel-notes" style={{ marginTop: 24, color: 'inherit' }}>
         <summary>
           {t('书签与标注（')}
           {notes.length}）
         </summary>
-        <label>
-          {t('标注备注 ')}
-          <textarea aria-label={t('标注备注')} value={noteText} maxLength={4000} onChange={(e) => setNoteText(e.target.value)} />
-        </label>
-        <button className="chip" disabled={busy} onClick={() => void add(false)}>
-          {t('保存所选文字标注')}
-        </button>
-        <ul>
+        <div className="novel-notes-composer">
+          <label>
+            {t('标注备注 ')}
+            <textarea aria-label={t('标注备注')} value={noteText} maxLength={4000} onChange={(e) => setNoteText(e.target.value)} />
+          </label>
+          <button type="button" className="chip" disabled={busy} onClick={() => void add(false)}>
+            {t('保存所选文字标注')}
+          </button>
+        </div>
+        <ul className="novel-notes-list">
           {notes.map((note) => (
-            <li key={note.id}>
-              <button
-                className="chip"
-                onClick={() => {
-                  locate(note.offset);
-                  save.current(note.offset);
-                }}
-              >
-                {note.bookmark ? t('书签') : t('标注')}
-                {t(' · 位置 ')}
-                {note.offset}
-              </button>
+            <li key={note.id} className="novel-note-item">
+              <div className="novel-note-head">
+                <button
+                  type="button"
+                  className="chip novel-note-jump"
+                  onClick={() => {
+                    locate(note.offset);
+                    save.current(note.offset);
+                  }}
+                >
+                  <span>{note.bookmark ? t('书签') : t('标注')}</span>
+                  <span className="novel-note-offset">#{note.offset}</span>
+                </button>
+                <div className="novel-note-actions">
+                  {!note.bookmark && (
+                    <NovelNoteEditor
+                      key={path + '/' + note.id}
+                      path={path}
+                      note={note}
+                      disabled={busy}
+                      onSaved={(value) => setNotes((current) => current.map((row) => (row.id === note.id ? { ...row, ...value } : row)))}
+                      reload={refresh}
+                    />
+                  )}
+                  <button type="button" className="chip danger-action" disabled={busy} onClick={() => void remove(note.id)}>
+                    {t('删除此')}
+                    {note.bookmark ? t('书签') : t('标注')}
+                  </button>
+                </div>
+              </div>
               <blockquote style={{ whiteSpace: 'pre-wrap' }}>{note.quote}</blockquote>
               {note.note ? <p>{note.note}</p> : null}
-              {!note.bookmark && <NovelNoteEditor key={path + '/' + note.id} path={path} note={note} disabled={busy}
-                onSaved={value=>setNotes(current=>current.map(row=>row.id===note.id?{...row,...value}:row))} reload={refresh}/>}
-              <button className="chip danger-action" disabled={busy} onClick={() => void remove(note.id)}>
-                {t('删除此')}
-                {note.bookmark ? t('书签') : t('标注')}
-              </button>
             </li>
           ))}
         </ul>
@@ -1058,7 +1096,7 @@ export function NovelReader({ reader, initialOffset, onOffsetChange, navigate, w
         </>
       )}
 
-      {chapterStrip('top')}
+      {!chrome.mobile ? chapterStrip('top') : null}
 
       <div
         ref={viewport}
@@ -1128,48 +1166,52 @@ export function NovelReader({ reader, initialOffset, onOffsetChange, navigate, w
 
       {!paged || !chrome.mobile ? chapterStrip('bottom') : null}
 
-      <dialog ref={directoryDialog} className="reader-directory-dialog" aria-labelledby={directoryTitleId}>
-        <header>
-          <h2 id={directoryTitleId}>{t('章节目录')}</h2>
-          <button className="chip" type="button" onClick={() => directoryDialog.current?.close()}>
-            {t('关闭')}
-          </button>
-        </header>
-        {chapterNav.error && !chapterNav.rows.length ? (
-          <p role="status">
-            {chapterNav.error}
-            <button className="chip" type="button" onClick={chapterNav.retry}>
-              {t('重试目录')}
-            </button>
-          </p>
-        ) : (
-          <ol>
-            {chapterNav.rows.map((item) => {
-              const targetHref = chapterNav.chapterHref(item.chapterId);
-              return (
-                <li key={item.chapterId}>
-                  <a
-                    href={targetHref}
-                    aria-current={item.chapterId === reader.chapterId ? 'page' : undefined}
-                    onClick={(event) => {
-                      directoryDialog.current?.close();
-                      if (navigate) navigateClick(event, navigate, targetHref, true);
-                    }}
-                  >
-                    {item.title}
-                  </a>
-                </li>
-              );
-            })}
-          </ol>
-        )}
-        {chapterNav.nextCursor ? (
-          <button className="chip" type="button" disabled={chapterNav.busy} onClick={() => void chapterNav.loadMore()}>
-            {t('继续读取目录')}
-          </button>
-        ) : null}
-        {chapterNav.error && chapterNav.rows.length ? <p role="status">{chapterNav.error}</p> : null}
-      </dialog>
+      <AdaptiveSheet
+        open={directoryOpen}
+        title={t('章节目录')}
+        closeLabel={t('关闭')}
+        onClose={() => setDirectoryOpen(false)}
+      >
+        <div className="reader-directory-sheet">
+          {chapterNav.error && !chapterNav.rows.length ? (
+            <p role="status" className="action-row">
+              <span>{chapterNav.error}</span>
+              <button className="chip" type="button" onClick={chapterNav.retry}>
+                {t('重试目录')}
+              </button>
+            </p>
+          ) : (
+            <ol className="reader-directory-list">
+              {chapterNav.rows.map((item) => {
+                const targetHref = chapterNav.chapterHref(item.chapterId);
+                return (
+                  <li key={item.chapterId}>
+                    <a
+                      className={`reader-directory-row${item.chapterId === reader.chapterId ? ' is-current' : ''}`}
+                      href={targetHref}
+                      aria-current={item.chapterId === reader.chapterId ? 'page' : undefined}
+                      onClick={(event) => {
+                        setDirectoryOpen(false);
+                        if (navigate) navigateClick(event, navigate, targetHref, true);
+                      }}
+                    >
+                      {item.title}
+                    </a>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+          {chapterNav.nextCursor ? (
+            <div className="action-row">
+              <button className="chip" type="button" disabled={chapterNav.busy} onClick={() => void chapterNav.loadMore()}>
+                {t('继续读取目录')}
+              </button>
+            </div>
+          ) : null}
+          {chapterNav.error && chapterNav.rows.length ? <p role="status">{chapterNav.error}</p> : null}
+        </div>
+      </AdaptiveSheet>
 
       {activeSelection ? (
         <div className="novel-selection-bar" role="toolbar" aria-label={t('选区操作')}>
@@ -1199,15 +1241,18 @@ export function NovelReader({ reader, initialOffset, onOffsetChange, navigate, w
             style={{ background: colors.background, color: colors.color }}
             aria-label={t('阅读目录与章节')}
           >
-            {renderChapterLink(chapterNav.previousHref, '‹ ' + t('上一章'), chapterNav.previous?.title, 'novel-mobile-bar-btn')}
+            {renderChapterLink(chapterNav.previousHref, t('上一章'), chapterNav.previous?.title, 'novel-mobile-bar-btn')}
             <button
               type="button"
               className="novel-mobile-bar-btn novel-mobile-bar-toc"
-              onClick={openDirectory}
+              onClick={() => {
+                if (chrome.open) chrome.toggle();
+                openDirectory();
+              }}
               title={reader.title}
             >
               <span>{t('目录')}</span>
-              {p.novelShowStatus ? <span className="novel-mobile-bar-progress">{progressLabel}</span> : null}
+              {p.novelShowStatus ? <span className="novel-mobile-bar-progress tabular-num">{progressLabel}</span> : null}
             </button>
             <button
               type="button"
@@ -1217,7 +1262,7 @@ export function NovelReader({ reader, initialOffset, onOffsetChange, navigate, w
             >
               {t('设置')}
             </button>
-            {renderChapterLink(chapterNav.nextHref, t('下一章') + ' ›', chapterNav.next?.title, 'novel-mobile-bar-btn')}
+            {renderChapterLink(chapterNav.nextHref, t('下一章'), chapterNav.next?.title, 'novel-mobile-bar-btn')}
           </nav>
           <div
             hidden={!chrome.open}

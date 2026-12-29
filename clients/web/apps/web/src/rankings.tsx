@@ -158,9 +158,6 @@ export function RankingsPage({ search, navigate }: { search: string; navigate: (
         <div>
           <h1>{t('排行榜')}</h1>
         </div>
-        <a className="chip" href="/discover" onClick={(event) => jump(event, '/discover', navigate)}>
-          {t('返回发现')}
-        </a>
       </section>
 
       {sources.error ? (
@@ -369,8 +366,8 @@ export function RankingsPage({ search, navigate }: { search: string; navigate: (
                     >
                       <div className="browse-cover-top-badges">
                         <span
-                          className="browse-badge"
-                          style={rankBadgeColor ? { background: rankBadgeColor } : undefined}
+                          className="browse-badge ranking-rank-num"
+                          style={rankBadgeColor ? { background: rankBadgeColor, color: '#fff', justifyContent: 'center' } : { justifyContent: 'center' }}
                         >
                           #{item.rank}
                         </span>

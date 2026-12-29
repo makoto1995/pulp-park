@@ -392,7 +392,6 @@ function ShortVideoSlot({
       const nextFav = !entry?.favorite;
       await api.setLibrary({ source, workId, favorite: nextFav, version: entry?.version ?? 0 });
       window.dispatchEvent(new Event('hp:invalidate'));
-      showToast(t(nextFav ? '已加入收藏' : '已取消收藏'), 'success');
     } catch (error) {
       showToast(error instanceof Error ? error.message : t('操作未完成，请重试。'), 'danger');
     } finally {
@@ -534,7 +533,7 @@ function ShortVideoSlot({
               className={`short-video-bottom-meta${expandedTitle ? ' is-expanded' : ''}`}
               onClick={() => setExpandedTitle((v) => !v)}
             >
-              <span className="short-video-bottom-source">@{sourceLabel}</span>
+              <span className="short-video-bottom-source">{sourceLabel}</span>
               <h2>{content.data.work.title}</h2>
               {content.data.work.subtitle && content.data.work.subtitle !== content.data.work.title ? (
                 <p>{content.data.work.subtitle}</p>

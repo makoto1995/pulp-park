@@ -38,7 +38,7 @@ export function CombinedTagSearch({ tags, maxTerms, maxLength, navigate }: {
         onChange={() => setOrder(next)} /><TranslatedTag {...tag} /></label>;
     })}
     <button type="button" className="chip" onClick={close}>{t('取消')}</button>
-    <button type="button" className="primary-link" disabled={selected.length < 2 || !fits(selected)} onClick={() => {
+    <button type="button" className="secondary-link" disabled={selected.length < 2 || !fits(selected)} onClick={() => {
       const first = terms.get(selected[0]);
       if (first) { const href = tagHref({...first, keyword:selected.join(' ')}); close(); navigate(href); }
     }}>{t('搜索')}</button>
@@ -84,21 +84,29 @@ export function DetailTagActions({tag, subscribable, navigate, close}: {
       label:tag.label, enabled:true, notify:true});
   }, t('已添加更新订阅'));
   return <AdaptiveSheet open title={rule} closeLabel={t('关闭')} onClose={close}>
-    <div className="action-row">
-      {canSearchTag(tag) && <a className="primary-link" href={tagHref(tag)}
-        onClick={event => {close(); navigateClick(event, navigate, tagHref(tag));}}>{t('搜索此标签')}</a>}
-      <button type="button" className="chip" disabled={busy} onClick={() => void copy(tag.label)}>{t('复制')}</button>
-      <button type="button" className="chip" disabled={busy} onClick={() => {setError(''); setAttempt(value => value + 1);}}>
-        {t(attempt && error ? '重试' : '翻译')}</button>
-      {subscribable && <button type="button" className="chip" disabled={busy} onClick={() => void subscribe()}>{t('订阅此标签更新')}</button>}
-      <button type="button" className="button danger-action" disabled={busy} onClick={() => void block(tag.label)}>
-        {t('屏蔽「{label}」',{label:tag.label})}</button>
-      {tag.namespace && <button type="button" className="button danger-action" disabled={busy} onClick={() => void block(rule)}>
-        {t('仅屏蔽「{label}」',{label:rule})}</button>}
+    <div className="tag-actions-sheet">
+      <div className="action-row">
+        {canSearchTag(tag) && <a className="primary-link" href={tagHref(tag)}
+          onClick={event => {close(); navigateClick(event, navigate, tagHref(tag));}}>{t('搜索此标签')}</a>}
+        <button type="button" className="chip" disabled={busy} onClick={() => void copy(tag.label)}>{t('复制')}</button>
+        <button type="button" className="chip" disabled={busy} onClick={() => {setError(''); setAttempt(value => value + 1);}}>
+          {t(attempt && error ? '重试' : '翻译')}</button>
+        {subscribable && <button type="button" className="chip" disabled={busy} onClick={() => void subscribe()}>{t('订阅此标签更新')}</button>}
+      </div>
+      {attempt > 0 && (local || translated ? <div className="tag-translation-result">
+        <div className="tag-translation-copy">
+          <small className="muted">{t(local ? '词库译文' : '机器翻译，原文保留。')}</small>
+          <p>{local || translated}</p>
+        </div>
+        <button type="button" className="chip" disabled={busy} onClick={() => void copy(local || translated)}>{t('复制译文')}</button>
+      </div> : !error && <p role="status" className="muted">{t('正在翻译')}</p>)}
+      <div className="tag-actions-danger">
+        <button type="button" className="chip danger-action" disabled={busy} onClick={() => void block(tag.label)}>
+          {t('屏蔽「{label}」',{label:tag.label})}</button>
+        {tag.namespace && <button type="button" className="chip danger-action" disabled={busy} onClick={() => void block(rule)}>
+          {t('仅屏蔽「{label}」',{label:rule})}</button>}
+      </div>
+      {error && <p role="alert">{error}</p>}
     </div>
-    {attempt > 0 && (local || translated ? <div><small>{t(local ? '词库译文' : '机器翻译，原文保留。')}</small>
-      <p>{local || translated}</p><button className="chip" disabled={busy} onClick={() => void copy(local || translated)}>{t('复制译文')}</button>
-    </div> : !error && <p role="status">{t('正在翻译')}</p>)}
-    {error && <p role="alert">{error}</p>}
   </AdaptiveSheet>;
 }

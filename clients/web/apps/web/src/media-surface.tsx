@@ -976,32 +976,41 @@ export function MediaSurface({
         </header>
         {!audio && volumeControl}
         {settings || (
-          <label>
-            {t('播放速度')}
-            <select value={playbackRate} onChange={(event) => applyRate(Number(event.target.value))}>
+          <div className="media-settings-section">
+            <span className="media-settings-label">{t('播放速度')}</span>
+            <div className="comic-seg-group media-rate-seg" role="radiogroup" aria-label={t('播放速度')}>
               {RATES.map((rate) => (
-                <option key={rate} value={rate}>
+                <button
+                  key={rate}
+                  type="button"
+                  role="radio"
+                  aria-checked={playbackRate === rate}
+                  className={`comic-seg-btn${playbackRate === rate ? ' active' : ''}`}
+                  onClick={() => applyRate(rate)}
+                >
                   {rate}×
-                </option>
+                </button>
               ))}
-            </select>
-          </label>
+            </div>
+          </div>
         )}
         {captionTracks.length > 0 ? (
-          <label>
-            {t('字幕')}
-            <select
-              value={String(activeCaption)}
-              onChange={(event) => selectCaption(Number(event.target.value))}
-            >
-              <option value="-1">{t('关闭')}</option>
-              {captionTracks.map((track) => (
-                <option key={track.index} value={String(track.index)}>
-                  {track.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="media-settings-section">
+            <label className="media-settings-row">
+              <span className="media-settings-label">{t('字幕')}</span>
+              <select
+                value={String(activeCaption)}
+                onChange={(event) => selectCaption(Number(event.target.value))}
+              >
+                <option value="-1">{t('关闭')}</option>
+                {captionTracks.map((track) => (
+                  <option key={track.index} value={String(track.index)}>
+                    {track.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
         ) : null}
         <button
           type="button"

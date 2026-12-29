@@ -1161,21 +1161,22 @@ export function ReaderContent({
 
     const settingsNode = (
       <>
-        <div className="reader-controls">
-          <label>
-            {t('播放速度')}
-            <select
-              aria-label={t('播放速度')}
-              value={rate}
-              onChange={(event) => handleRateChange(Number(event.target.value))}
-            >
-              {[0.5, 0.75, 1, 1.25, 1.5, 2].map((value) => (
-                <option key={value} value={value}>
-                  {value}×
-                </option>
-              ))}
-            </select>
-          </label>
+        <div className="media-settings-section">
+          <span className="media-settings-label">{t('播放速度')}</span>
+          <div className="comic-seg-group media-rate-seg" role="radiogroup" aria-label={t('播放速度')}>
+            {[0.5, 0.75, 1, 1.25, 1.5, 2].map((value) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={rate === value}
+                className={`comic-seg-btn${rate === value ? ' active' : ''}`}
+                onClick={() => handleRateChange(value)}
+              >
+                {value}×
+              </button>
+            ))}
+          </div>
         </div>
         {playbackOptions}
       </>
@@ -1678,7 +1679,7 @@ export function ReaderContent({
           <aside className="video-episodes-rail" aria-label={t('选集列表')}>
             <header className="video-episodes-header">
               <h2>{t('选集')}</h2>
-              <span>
+              <span className="tabular-num">
                 {navItems.findIndex((row) => row.chapterId === effectiveChapterId) + 1 || 1} / {navItems.length}
               </span>
             </header>

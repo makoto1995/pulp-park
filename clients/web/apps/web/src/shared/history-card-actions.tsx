@@ -81,7 +81,7 @@ export function HistoryCardActions({ work }: { work: ApiWork }) {
         <button className="chip" disabled={busy} onClick={() => { setAuthors(undefined); authorButton.current?.focus(); }}>{t('取消')}</button>
       </div>
     </fieldset>}
-    {source?.enabled && capabilities?.interaction === true && <details onToggle={event => setInteraction(event.currentTarget.open)}>
+    {source?.enabled && capabilities?.interaction === true && <details className="work-sheet-disclosure" onToggle={event => setInteraction(event.currentTarget.open)}>
       <summary>{t('原站互动')}</summary>
       {interaction && <InteractionPanel source={work.source} workId={work.workId} />}
     </details>}

@@ -251,22 +251,39 @@ function OfflinePlayback({ content,position,onProgress,onFailure,active }: { con
   const volumes = content.volumes ?? [];
   const url = volumes[volume]?.url ?? content.mediaUrl;
   return (
-    <>
+    <div className="offline-media-stage">
       {volumes.length > 1 ? (
-        <label>
-          {t('录制分卷')}
-          <select value={volume} onChange={(event) => setVolume(Number(event.target.value))}>
-            {volumes.map((item, index) => (
-              <option key={item.volume} value={index}>
-                {t('第 {volume} 卷', { volume: item.volume + 1 })}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="offline-volume-bar" role="group" aria-label={t('录制分卷')}>
+          <span className="offline-volume-label">{t('录制分卷')}</span>
+          {volumes.length <= 6 ? (
+            <div className="comic-seg-group is-compact" role="radiogroup" aria-label={t('录制分卷')}>
+              {volumes.map((item, index) => (
+                <button
+                  key={item.volume}
+                  type="button"
+                  role="radio"
+                  aria-checked={volume === index}
+                  className={`comic-seg-btn${volume === index ? ' active' : ''}`}
+                  onClick={() => setVolume(index)}
+                >
+                  {t('第 {volume} 卷', { volume: item.volume + 1 })}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <select aria-label={t('录制分卷')} value={volume} onChange={(event) => setVolume(Number(event.target.value))}>
+              {volumes.map((item, index) => (
+                <option key={item.volume} value={index}>
+                  {t('第 {volume} 卷', { volume: item.volume + 1 })}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
       ) : null}
       {url ? <OfflineMedia key={url} onFailure={onFailure} active={active} url={url} audio={content.mediaKind === 'voice'}
         position={volumes.length > 1 ? undefined : position} onProgress={volumes.length > 1 ? undefined : onProgress} /> : null}
-    </>
+    </div>
   );
 }
 
@@ -281,10 +298,8 @@ export function OfflinePage({ taskId }: { taskId: string }) {
   const isNovel = Boolean(data && data.mediaKind === 'novel' && (data.paragraphs?.length || data.content));
   const isArticle = Boolean(data && data.blocks && data.blocks.length > 0);
   const isImmersiveReader = isComic || isNovel;
-  const headingText = data
-    ? [data.workTitle, data.title && data.title !== data.workTitle ? data.title : ''].filter(Boolean).join(' · ') ||
-      t('离线阅读与播放')
-    : t('离线阅读与播放');
+  const primaryHeading = data?.workTitle || data?.title || t('离线阅读与播放');
+  const secondaryHeading = data?.title && data.title !== primaryHeading ? data.title : '';
 
   return (
     <ReadingChrome active={isImmersiveReader}>
@@ -302,8 +317,9 @@ export function OfflinePage({ taskId }: { taskId: string }) {
               {t('返回下载')}
             </a>
             {!isArticle ? (
-              <span className="offline-reader-title" title={headingText}>
-                {headingText}
+              <span className="offline-reader-title" title={secondaryHeading ? `${primaryHeading} ${secondaryHeading}` : primaryHeading}>
+                <span>{primaryHeading}</span>
+                {secondaryHeading ? <small className="offline-reader-subtitle">{secondaryHeading}</small> : null}
               </span>
             ) : null}
           </div>
@@ -754,8 +770,8 @@ export function LibraryManagement() {
         {history.data?.items.map((item) => {
           const id = historyScopeKey(item);
           return (
-            <li key={id} style={{ padding: 12 }}>
-              <label>
+            <li key={id} className="library-mgmt-history-row">
+              <label className="library-mgmt-history-check">
                 <input
                   type="checkbox"
                   checked={selected.includes(id)}
@@ -764,7 +780,8 @@ export function LibraryManagement() {
                     setSelected((value) => (event.target.checked ? [...value, id] : value.filter((k) => k !== id)))
                   }
                 />
-                {item.source} · {item.workTitle ?? item.chapterTitle ?? item.workId}
+                <span className="meta-code-tag">{item.source}</span>
+                <span className="library-mgmt-history-title">{item.workTitle ?? item.chapterTitle ?? item.workId}</span>
               </label>
             </li>
           );

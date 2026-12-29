@@ -11,8 +11,8 @@ import { PreferenceSettingsContext } from '../preferences.js';
 
 type SimilarFavorite = NonNullable<Awaited<ReturnType<typeof api.similarFavorite>>['match']>;
 
-export function FavoriteButton({ work, navigate, className, disabled }: {
-  work: Pick<ApiWork, 'source' | 'workId' | 'title'>; navigate: (to: string) => void; className: string; disabled?: boolean;
+export function FavoriteButton({ work, navigate, className, disabled, onBeforeOpenModal }: {
+  work: Pick<ApiWork, 'source' | 'workId' | 'title'>; navigate: (to: string) => void; className: string; disabled?: boolean; onBeforeOpenModal?: () => void;
 }) {
   const { source, workId, title } = work;
   const shared = useSharedState();
@@ -40,10 +40,11 @@ export function FavoriteButton({ work, navigate, className, disabled }: {
       if (!favorite && !confirmed) {
         const result = await api.similarFavorite(source, workId, controller.signal);
         if (controller.signal.aborted) return;
-        if (result.match) { setMatch(result.match); return; }
+        if (result.match) { onBeforeOpenModal?.(); setMatch(result.match); return; }
       }
       setMatch(undefined);
       if (!favorite && prefs.askCategoryOnFavorite && (categories.loading || categories.error || categories.items.length)) {
+        onBeforeOpenModal?.();
         setChoosing(true);
         return;
       }

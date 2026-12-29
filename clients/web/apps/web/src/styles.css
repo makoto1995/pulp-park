@@ -11,7 +11,7 @@ a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 3px; 
 .brand { display: flex; align-items: center; gap: 10px; padding: 4px 12px 30px; font-weight: 750; font-size: 16px; text-decoration: none; }
 .brand-mark { display: grid; place-items: center; width: 34px; height: 34px; color: white; background: #1268d5; border-radius: 12px; font-size: 12px; letter-spacing: -.04em; }
 .brand-muted { color: #737b88; font-weight: 500; }
-.nav-heading { display: block; margin: 18px 12px 8px; color: #737b88; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; }
+.nav-heading { display: block; margin: 18px 12px 8px; color: #737b88; font-size: 12px; font-weight: 500; }
 .nav-link { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 12px; color: #5f6672; border-radius: 14px; text-decoration: none; font-size: 14px; }
 .nav-link:hover, .nav-link.active { color: var(--control-accent); background: var(--control-soft); }
 .nav-icon { width: 20px; text-align: center; font-size: 18px; }
@@ -44,7 +44,7 @@ html[data-theme='dark'] .sidebar, html[data-theme='dark'] .mobile-nav, html[data
 .settings-panel .action-row { margin: 16px 0 0; }
 .diagnostics { max-height: 280px; margin: 0; overflow: auto; white-space: pre-wrap; color: #5f6672; font-size: 12px; line-height: 1.55; }
 .cover { background-position: center; background-size: cover; background-repeat: no-repeat; }
-.cover-empty, .detail-cover.cover-empty { background: linear-gradient(135deg, #c9d7ea, #e9edf4); }
+.cover-empty, .detail-cover.cover-empty { background: var(--cover-surface, var(--color-fill-2, #eceae2)); }
 .reader-canvas { padding: 22px; }
 .comic-pages { width: min(100%, 860px); display: grid; gap: 18px; }
 .comic-pages figure { margin: 0; }
@@ -701,11 +701,9 @@ html .nav-link.active,html .tab.active { background:var(--navigation-selected);c
   margin: 12px 32px 0;
   padding: 0 10px;
   border: 1px solid var(--desktop-rim);
-  border-radius: 14px;
-  background: linear-gradient(110deg, var(--desktop-highlight), transparent 65%), var(--desktop-fill);
-  box-shadow: inset 0 1px 0 var(--desktop-highlight), 0 4px 16px rgb(35 48 72 / 4%);
-  backdrop-filter: blur(20px) saturate(120%);
-  -webkit-backdrop-filter: blur(20px) saturate(120%);
+  border-radius: 12px;
+  background: var(--desktop-fill);
+  box-shadow: none;
 }
 .workspace-search { display: inline-flex; align-items: center; gap: 8px; min-height: 34px; margin-inline-start: auto; padding: 7px 12px; color: var(--browse-muted); border: 1px solid var(--desktop-rim); border-radius: 10px; background: var(--desktop-selected); text-decoration: none; font-size: 12px; }
 .workspace-search svg { width: 14px; height: 14px; }

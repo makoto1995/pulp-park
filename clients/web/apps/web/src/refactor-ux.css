@@ -1050,9 +1050,9 @@
   .novel-inline-translation {
     margin: -6px 0 16px;
     padding: 8px 12px;
-    border-inline-start: 3px solid var(--control-accent);
-    background: rgb(128 140 160 / 10%);
-    border-radius: 0 8px 8px 0;
+    border: 1px solid var(--color-border-1);
+    background: var(--color-fill-1);
+    border-radius: 8px;
     font-size: 0.92em;
     opacity: 0.92;
   }
@@ -6896,6 +6896,7 @@
    * Full-Viewport TikTok / Douyin Mode for Short-Video Sources (All Viewports)
    * ========================================================================== */
   html .app-shell:has(.short-video-tiktok) .topbar,
+  html .app-shell:has(.short-video-tiktok) .sidebar,
   html .app-shell:has(.short-video-tiktok) #page-content > .desktop-back {
     display: none !important;
   }
@@ -8371,5 +8372,1488 @@
     width: 100%;
     height: auto;
     margin: 0 auto;
+  }
+
+  /* ── 5. Global Deslop-UI Baseline: Scrollbars, Tabular Numbers, Interactive Rows, De-nested Panels ── */
+  .sidebar > nav,
+  .adaptive-sheet-body,
+  .diagnostics,
+  .chapter-list,
+  .download-chapter-rows,
+  .search-combobox-list {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-border-2, var(--color-border-1)) transparent;
+  }
+
+  :is(.sidebar > nav, .adaptive-sheet-body, .diagnostics, .chapter-list, .download-chapter-rows, .search-combobox-list)::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  :is(.sidebar > nav, .adaptive-sheet-body, .diagnostics, .chapter-list, .download-chapter-rows, .search-combobox-list)::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  :is(.sidebar > nav, .adaptive-sheet-body, .diagnostics, .chapter-list, .download-chapter-rows, .search-combobox-list)::-webkit-scrollbar-thumb {
+    background: var(--color-border-2, var(--color-border-1));
+    border-radius: 999px;
+  }
+
+  :is(
+    .top-status-pill,
+    .chapter-state,
+    .download-work-stats,
+    .download-chapter-meta,
+    .download-work-progress-pct,
+    .work-code-pill,
+    .filter-count-dot,
+    .continue-mini-progress,
+    .ranking-rank-num,
+    .diagnostics,
+    .logs-count-meta,
+    .sub-feed-time
+  ) {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Prevent layout shift on selection: keep stable font-weight on toggle chips & segmented tabs */
+  html .app-shell :is(.chip, .segmented-tab, .sub-view-tab) {
+    font-weight: 500;
+  }
+
+  html .app-shell :is(.chip.active, .chip[aria-pressed='true'], .segmented-tab[aria-selected='true']) {
+    font-weight: 500;
+  }
+
+  /* Full-row clickable list items with pre-hover affordance and subtle hover highlight */
+  .clickable-list-row {
+    position: relative;
+    cursor: pointer;
+    transition: background-color 120ms ease;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .clickable-list-row:hover {
+      background: var(--color-fill-1);
+    }
+  }
+
+  .clickable-row-link {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-width: 0;
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .clickable-row-cue {
+    flex-shrink: 0;
+    color: var(--color-text-3);
+    display: inline-flex;
+    align-items: center;
+  }
+
+  /* De-nest bordered boxes inside sheets and panels */
+  .adaptive-sheet-body .settings-panel,
+  .settings-panel .settings-panel {
+    border: 0;
+    border-radius: 0;
+    padding-inline: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .settings-panel .settings-panel + .settings-panel {
+    border-top: 1px solid var(--color-border-1);
+    padding-top: 16px;
+  }
+
+  /* Quiet non-interactive metadata tag (replaces fake .chip buttons on static license/version labels) */
+  .meta-code-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: var(--color-fill-2);
+    color: var(--color-text-2);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  /* Subscription detail definition list (replaces middot-joined status prose) */
+  .sub-meta-dl {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 8px 16px;
+    margin: 10px 0 0;
+    padding-top: 10px;
+    border-top: 1px solid var(--color-border-1);
+  }
+
+  .sub-meta-dl > div {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .sub-meta-dl dt {
+    font-size: 11.5px;
+    color: var(--color-text-3);
+  }
+
+  .sub-meta-dl dd {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--color-text-1);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+
+  /* Logs unified toolbar without nested box wall */
+  .logs-toolbar-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px 14px;
+    padding: 10px 0;
+    margin-bottom: 12px;
+    border-top: 1px solid var(--color-border-1);
+    border-bottom: 1px solid var(--color-border-1);
+  }
+
+  .logs-toolbar-strip label {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--color-text-1);
+    cursor: pointer;
+    margin: 0;
+  }
+
+  .logs-count-meta {
+    font-size: 12.5px;
+    color: var(--color-text-2);
+  }
+
+  /* Ranking filter inline bar & aligned rank number */
+  .ranking-rank-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    min-width: 28px;
+    font-family: var(--font-mono);
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--color-text-2);
+    flex-shrink: 0;
+  }
+
+  /* Inline SVG icon alignment inside badges/buttons */
+  .inline-ui-icon {
+    display: inline-block;
+    width: 13px;
+    height: 13px;
+    vertical-align: -2px;
+    flex-shrink: 0;
+  }
+
+  /* =========================================================================
+     6. Deslop-UI Round 2: Immersive Readers, Media Overlays, Settings & Sheets
+     ========================================================================= */
+  .tabular-num,
+  .novel-progress-value,
+  .novel-note-offset,
+  .comic-ctrl-value,
+  .short-video-counter {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Novel controls sheet matching comic reader segmented controls */
+  .novel-controls-sheet {
+    width: 100%;
+  }
+
+  .novel-range-input {
+    width: 100%;
+    accent-color: var(--action);
+    cursor: pointer;
+  }
+
+  .novel-controls-sheet .comic-seg-group.novel-theme-group {
+    display: grid !important;
+    grid-auto-flow: row !important;
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+  }
+
+  @media (max-width: 599px) {
+    .novel-controls-sheet .comic-seg-group.novel-theme-group {
+      grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    }
+
+    .backup-field-grid,
+    .backup-import-row {
+      grid-template-columns: minmax(0, 1fr) !important;
+    }
+
+    .backup-field-grid > *,
+    .backup-import-row > * {
+      min-width: 0;
+    }
+  }
+
+  .novel-notes {
+    border-top: 1px solid var(--color-border-1);
+    padding-top: 14px;
+  }
+
+  .novel-notes > summary {
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 14px;
+  }
+
+  .novel-notes-composer {
+    display: grid;
+    gap: 10px;
+    margin-block: 12px 16px;
+  }
+
+  .novel-notes-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 12px;
+  }
+
+  .novel-note-item {
+    display: grid;
+    gap: 8px;
+    padding-top: 12px;
+    border-top: 1px solid var(--color-border-1);
+  }
+
+  .novel-note-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .novel-note-jump {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .novel-note-offset {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    opacity: 0.72;
+  }
+
+  .novel-note-actions {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .novel-note-editor {
+    display: grid;
+    gap: 8px;
+    width: 100%;
+  }
+
+  /* Unified directory AdaptiveSheet for comic & novel readers */
+  .reader-directory-sheet {
+    display: grid;
+    gap: 12px;
+  }
+
+  .reader-directory-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 2px;
+  }
+
+  .reader-directory-row {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-height: 40px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    color: var(--color-text-1);
+    text-decoration: none;
+    font-size: 13.5px;
+    transition: background-color 120ms ease;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .reader-directory-row:hover {
+      background: var(--color-fill-1);
+    }
+  }
+
+  .reader-directory-row.is-current {
+    background: var(--color-fill-2);
+    font-weight: 600;
+  }
+
+  /* Media player settings overlay segmented rate & choices */
+  .media-settings-section {
+    display: grid;
+    gap: 8px;
+    padding-top: 10px;
+    border-top: 1px solid var(--color-border-1);
+  }
+
+  .media-settings-label {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--color-text-2);
+  }
+
+  .media-settings-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .comic-seg-group.media-rate-seg {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .comic-seg-group.media-rate-seg .comic-seg-btn {
+    padding-inline: 4px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .comic-seg-group.media-choice-seg {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
+  }
+
+  /* Offline media volume switcher & structured heading */
+  .offline-media-stage {
+    display: grid;
+    gap: 12px;
+  }
+
+  .offline-volume-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding-block: 4px;
+  }
+
+  .offline-volume-label {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--color-text-2);
+  }
+
+  .offline-reader-title {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .offline-reader-subtitle {
+    font-size: 12px;
+    color: var(--color-text-3);
+    font-weight: 400;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Library management history rows */
+  .library-mgmt-history-row {
+    padding: 8px 12px;
+  }
+
+  .library-mgmt-history-check {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    cursor: pointer;
+    margin: 0;
+  }
+
+  .library-mgmt-history-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Web player & live tools */
+  .web-player-meta {
+    display: grid;
+    gap: 2px;
+    font-size: 12.5px;
+    overflow-wrap: anywhere;
+  }
+
+  .live-tool-disclosure {
+    border-top: 1px solid var(--color-border-1);
+    padding-top: 12px;
+  }
+
+  .live-tool-disclosure > summary {
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 14px;
+  }
+
+  .live-tool-body {
+    display: grid;
+    gap: 10px;
+    margin-top: 12px;
+  }
+
+  .live-chat-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .live-chat-header h2 {
+    margin: 0;
+  }
+
+  .live-chat-header p {
+    margin: 4px 0 0;
+    font-size: 12.5px;
+  }
+
+  .live-chat-controls {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px 16px;
+    padding-block: 10px;
+    border-top: 1px solid var(--color-border-1);
+    border-bottom: 1px solid var(--color-border-1);
+  }
+
+  /* Settings grouped sections (clean 1px hairline divisions, zero nested boxes) */
+  .settings-grouped-panel {
+    display: grid;
+    gap: 20px;
+  }
+
+  .settings-subblock {
+    display: grid;
+    gap: 12px;
+  }
+
+  .settings-subblock + .settings-subblock {
+    padding-top: 18px;
+    border-top: 1px solid var(--color-border-1);
+  }
+
+  .settings-subblock > h2 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  /* Backup preview numeric alignment */
+  .backup-preview-table :is(th.is-num, td.is-num) {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Storage stats & cookie site picker sheet */
+  .storage-controls-section {
+    display: grid;
+    gap: 12px;
+  }
+
+  .storage-controls-section > h3 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  .storage-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 10px 16px;
+    margin: 0;
+    padding: 12px 0;
+    border-top: 1px solid var(--color-border-1);
+    border-bottom: 1px solid var(--color-border-1);
+  }
+
+  .storage-stats > div {
+    display: grid;
+    gap: 4px;
+  }
+
+  .storage-stats dt {
+    font-size: 12px;
+    color: var(--color-text-3);
+  }
+
+  .storage-stats dd {
+    margin: 0;
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--color-text-1);
+  }
+
+  .storage-cookie-sheet {
+    display: grid;
+    gap: 12px;
+  }
+
+  .storage-cookie-site-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-height: min(44dvh, 320px);
+    overflow-y: auto;
+    display: grid;
+    gap: 4px;
+    border-top: 1px solid var(--color-border-1);
+    border-bottom: 1px solid var(--color-border-1);
+    padding-block: 8px;
+  }
+
+  .storage-cookie-site-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    min-height: 40px;
+    padding: 8px 10px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--color-text-1);
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 120ms ease, border-color 120ms ease;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .storage-cookie-site-row:hover {
+      background: var(--color-fill-1);
+    }
+  }
+
+  .storage-cookie-site-row.is-selected {
+    background: var(--color-fill-2);
+    border-color: var(--color-border-2, var(--color-border-1));
+  }
+
+  /* Inline confirmation banner inside sheets (replaces nested modal dialogs) */
+  .sheet-inline-confirm {
+    display: grid;
+    gap: 10px;
+    padding: 12px;
+    border-radius: 10px;
+    border: 1px solid var(--color-border-2, var(--color-border-1));
+    background: var(--color-fill-1);
+  }
+
+  .sheet-inline-confirm p {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--color-text-1);
+  }
+
+  .collection-sheet-body,
+  .file-actions-sheet {
+    display: grid;
+    gap: 12px;
+  }
+
+  /* =========================================================================
+     7. Deslop-UI Round 3: Settings Sub-Menus, Source Management & Login Flows
+     ========================================================================= */
+  .privacy-pin-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 12px;
+  }
+
+  @media (max-width: 599px) {
+    .privacy-pin-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .app-update-meta,
+  .app-update-version-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    font-size: 12.5px;
+    margin-top: 4px;
+  }
+
+  .app-update-asset-info {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  /* Single-source management stack: 1px hairline divisions, zero nested boxes */
+  .source-manage-stack {
+    display: grid;
+    gap: 0;
+  }
+
+  .source-manage-section {
+    padding-block: 16px;
+    border-top: 1px solid var(--color-border-1);
+    background: transparent;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .source-manage-section:first-child {
+    padding-top: 4px;
+    border-top: 0;
+  }
+
+  .source-manage-section.source-account-summary-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .source-manage-title-line {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    min-width: 0;
+  }
+
+  .source-manage-title-link {
+    color: var(--color-text-1);
+    text-decoration: none;
+  }
+
+  .source-manage-subline {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    color: var(--color-text-3);
+  }
+
+  .sources-manage-row.is-selected {
+    background: var(--color-fill-2);
+  }
+
+  .source-pkg-controls {
+    display: grid;
+    gap: 12px;
+  }
+
+  .source-pkg-controls > h3 {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .source-pkg-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 4px;
+  }
+
+  .source-pkg-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 0;
+    border-top: 1px solid var(--color-border-1);
+  }
+
+  .source-pkg-info {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  /* Login & verification flows */
+  .source-native-login-panel,
+  .source-remote-login-panel {
+    display: grid;
+    gap: 10px;
+  }
+
+  .source-login-ready-msg {
+    color: var(--success, #277e52);
+    font-weight: 600;
+  }
+
+  .source-login-url-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+
+  /* =========================================================================
+     8. Deslop-UI Round 4: All Remaining Secondary/Tertiary Menus, Sheets & Disclosures
+     ========================================================================= */
+  .adaptive-sheet-header > button {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .adaptive-sheet-header > h2 {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .media-lightbox-counter,
+  .media-lightbox-zoom-reset {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* WorkHeading full title sheet */
+  .work-title-full-copy {
+    margin: 0;
+    font-size: 15px;
+    line-height: 1.65;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+
+  /* WorkCard context AdaptiveSheet */
+  .work-sheet-body {
+    display: grid;
+    gap: 14px;
+  }
+
+  .work-sheet-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--color-text-3);
+  }
+
+  .work-sheet-source {
+    font-weight: 500;
+    color: var(--color-text-2);
+  }
+
+  .work-sheet-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .work-sheet-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: var(--color-fill-1);
+    color: var(--color-text-2);
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  .work-sheet-actions {
+    margin: 0;
+  }
+
+  .work-sheet-secondary {
+    display: grid;
+    gap: 10px;
+    padding-top: 12px;
+    border-top: 1px solid var(--color-border-1);
+  }
+
+  .work-sheet-disclosure {
+    border-top: 1px solid var(--color-border-1);
+    padding-top: 10px;
+  }
+
+  .work-sheet-disclosure > summary {
+    cursor: pointer;
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--color-text-2);
+    padding: 4px 0;
+  }
+
+  /* DetailTagActions sheet */
+  .tag-actions-sheet {
+    display: grid;
+    gap: 14px;
+  }
+
+  .tag-actions-sheet > .action-row {
+    margin: 0;
+  }
+
+  .tag-translation-result {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px;
+    border-radius: 10px;
+    background: var(--color-fill-1);
+    border: 1px solid var(--color-border-1);
+  }
+
+  .tag-translation-copy {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .tag-translation-copy p {
+    margin: 0;
+    font-size: 14px;
+    overflow-wrap: anywhere;
+  }
+
+  .tag-actions-danger {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-top: 12px;
+    border-top: 1px solid var(--color-border-1);
+  }
+
+  /* Work summary, actors, magnets, comments & interaction */
+  .work-summary-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    font-size: 13px;
+    color: var(--color-text-2);
+  }
+
+  .work-summary-item {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .work-actors-row {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    margin-block: 4px;
+  }
+
+  .work-magnets-section {
+    display: grid;
+    gap: 8px;
+  }
+
+  .magnet-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .magnet-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 0;
+    border-top: 1px solid var(--color-border-1);
+  }
+
+  .magnet-row:first-child {
+    border-top: 0;
+  }
+
+  .magnet-row-main {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .magnet-row-main a {
+    overflow-wrap: anywhere;
+    font-size: 13.5px;
+  }
+
+  .comments-panel {
+    display: grid;
+    gap: 12px;
+    padding-top: 8px;
+  }
+
+  .comments-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
+
+  .comments-sort-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+  }
+
+  .comments-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .comment-item {
+    padding: 14px 0;
+    border-top: 1px solid var(--color-border-1);
+    overflow-wrap: anywhere;
+  }
+
+  .comments-list > .comment-item:first-child {
+    border-top: 0;
+    padding-top: 4px;
+  }
+
+  .comment-item-meta {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    margin-bottom: 6px;
+    font-size: 13px;
+  }
+
+  .comment-body-text {
+    font-size: 14px;
+    line-height: 1.6;
+  }
+
+  .comment-spoiler {
+    display: grid;
+    gap: 8px;
+    justify-items: start;
+  }
+
+  .comment-replies-list {
+    margin-top: 8px;
+    padding-inline-start: 14px;
+    border-inline-start: 1px solid var(--color-border-1);
+  }
+
+  .interaction-panel {
+    display: grid;
+    gap: 10px;
+    padding-top: 6px;
+  }
+
+  .interaction-rating-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+  }
+
+  /* SubscriptionBuilder inside AdaptiveSheet */
+  .sub-builder-lead {
+    margin: 0 0 12px;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .sub-builder-form .sub-builder-body {
+    padding: 0 !important;
+    overflow: visible !important;
+    max-height: none !important;
+    gap: 0 !important;
+  }
+
+  .sub-builder-form .sub-builder-section {
+    border: 0 !important;
+    border-top: 1px solid var(--color-border-1) !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    padding: 14px 0 !important;
+  }
+
+  .sub-builder-form .sub-builder-section:first-child {
+    border-top: 0 !important;
+    padding-top: 4px !important;
+  }
+
+  .sub-builder-source-desc {
+    display: block;
+    color: var(--color-text-3);
+    margin-top: 2px;
+  }
+
+  .subscription-picker-hint {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    font-size: 13px;
+    margin-top: 8px;
+  }
+
+  /* Block preferences unified disclosures & preset summary */
+  .block-sub-disclosure {
+    border-top: 1px solid var(--color-border-1);
+    padding: 10px 0 4px;
+  }
+
+  .block-sub-disclosure > summary {
+    cursor: pointer;
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--color-text-1);
+  }
+
+  .block-sub-disclosure-body {
+    display: grid;
+    gap: 12px;
+    padding-top: 10px;
+  }
+
+  .block-alias-label-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .block-preset-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .block-preset-summary-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+  }
+
+  .block-preset-active-pill {
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 600;
+    background: var(--color-fill-2);
+    color: var(--color-text-1);
+  }
+
+  .block-preset-aliases-body {
+    display: grid;
+    gap: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--color-border-1);
+  }
+
+  /* SearchScope & SearchTools & ReverseHistory */
+  .search-scope-block {
+    display: grid;
+    gap: 12px;
+    margin-block: 8px 12px;
+  }
+
+  .search-scope-selects {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 10px 12px;
+  }
+
+  .search-scope-selects select {
+    padding-inline-end: 30px;
+  }
+
+  .search-scope-sources {
+    margin: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--color-border-1);
+    border-radius: 10px;
+  }
+
+  .search-scope-sources > legend {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--color-text-2);
+    padding-inline: 4px;
+  }
+
+  .search-scope-grid,
+  .search-translate-locales {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+    gap: 6px 10px;
+    max-height: 220px;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+
+  .search-scope-option {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    min-width: 0;
+    cursor: pointer;
+  }
+
+  .search-scope-option > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .search-tools-body {
+    display: grid;
+    gap: 12px;
+    padding-top: 10px;
+  }
+
+  .search-candidate-list,
+  .reverse-history-list,
+  .reverse-history-results,
+  .maintenance-status-list,
+  .maintenance-backup-files,
+  .playlist-track-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .search-translate-fieldset {
+    margin: 0;
+    padding: 12px;
+    border: 1px solid var(--color-border-1);
+    border-radius: 10px;
+  }
+
+  .reverse-history-row {
+    padding: 12px 0;
+    border-top: 1px solid var(--color-border-1);
+  }
+
+  .reverse-history-row:first-child {
+    border-top: 0;
+  }
+
+  .reverse-history-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    font-size: 13px;
+  }
+
+  .reverse-history-results {
+    margin-top: 8px;
+    padding-inline-start: 12px;
+    border-inline-start: 1px solid var(--color-border-1);
+    display: grid;
+    gap: 6px;
+    font-size: 13px;
+  }
+
+  .reverse-history-results li {
+    display: grid;
+    gap: 2px;
+  }
+
+  /* Tag packs */
+  .tag-pack-verify-note {
+    margin: 0 0 10px;
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+
+  .tag-pack-meta-row {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    font-size: 12.5px;
+    color: var(--color-text-3);
+  }
+
+  .tag-pack-update-pill {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--action);
+  }
+
+  .tag-pack-sha {
+    display: block;
+    margin-top: 4px;
+    font-size: 11.5px;
+    font-family: var(--font-mono);
+    color: var(--color-text-3);
+    overflow-wrap: anywhere;
+  }
+
+  .tag-pack-row-actions {
+    margin: 0;
+    flex-shrink: 0;
+  }
+
+  /* Author playlists */
+  .playlist-queue {
+    display: grid;
+    gap: 8px;
+    padding-top: 10px;
+  }
+
+  .playlist-queue-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .playlist-queue-head h3 {
+    margin: 0;
+    font-size: 14px;
+  }
+
+  .playlist-queue-stats {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 12.5px;
+  }
+
+  .playlist-track-row {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 10px;
+    border: 0;
+    border-top: 1px solid var(--color-border-1);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--color-text-1);
+    text-align: left;
+    cursor: pointer;
+    font-size: 13.5px;
+  }
+
+  .playlist-track-row:hover {
+    background: var(--color-fill-1);
+  }
+
+  .playlist-track-row.is-current {
+    background: var(--color-fill-2);
+    font-weight: 600;
+  }
+
+  .playlist-track-idx {
+    min-width: 22px;
+    font-size: 12px;
+    color: var(--color-text-3);
+  }
+
+  .playlist-track-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Maintenance status */
+  .maintenance-status-body {
+    display: grid;
+    gap: 10px;
+    padding-top: 8px;
+  }
+
+  .maintenance-status-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    padding: 10px 0;
+    border-top: 1px solid var(--color-border-1);
+  }
+
+  .maintenance-status-row:first-child {
+    border-top: 0;
+  }
+
+  .maintenance-status-main {
+    display: grid;
+    gap: 2px;
+    font-size: 13px;
+  }
+
+  .maintenance-status-state {
+    font-size: 12px;
+    color: var(--color-text-3);
+  }
+
+  .maintenance-status-state.is-error {
+    color: var(--danger);
+    font-weight: 600;
+  }
+
+  /* Game download list & resource meta */
+  .game-download-section {
+    border: 0 !important;
+    background: transparent !important;
+    padding: 0 !important;
+    margin-block: 12px 16px;
+  }
+
+  .game-download-item {
+    border: 0 !important;
+    border-top: 1px solid var(--color-border-1) !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    padding: 14px 0 !important;
+    margin: 0 !important;
+  }
+
+  .game-download-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .game-download-head h3 {
+    margin: 0;
+    font-size: 15px;
+  }
+
+  .game-download-state {
+    font-size: 12px;
+    color: var(--color-text-3);
+    white-space: nowrap;
+  }
+
+  .game-download-state.is-failed,
+  .game-download-state.is-missing {
+    color: var(--danger);
+    font-weight: 600;
+  }
+
+  .game-download-filename {
+    margin: 4px 0 8px;
+    font-size: 12.5px;
+    overflow-wrap: anywhere;
+  }
+
+  .game-download-codes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    margin-bottom: 10px;
+    font-size: 12.5px;
+  }
+
+  .game-download-codes > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .game-resource-meta,
+  .album-post-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    font-size: 12.5px;
+    margin-block: 4px 8px;
+  }
+
+  /* Download line picker sheets */
+  .download-line-list,
+  .download-line-picker-sheet,
+  .download-line-picker-list {
+    display: grid;
+    gap: 10px;
+  }
+
+  .download-line-picker-target {
+    display: grid;
+    gap: 2px;
+    font-size: 13.5px;
+  }
+
+  .download-line-picker-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  @media (max-width: 599px) {
+    .media-dl-popover {
+      max-width: calc(100vw - 24px);
+    }
+
+    .search-scope-grid,
+    .search-translate-locales {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
 }

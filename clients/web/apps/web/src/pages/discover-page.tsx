@@ -707,7 +707,14 @@ export function DiscoverPage({
                 const sourceName = sourceNames[entry.source] ?? entry.source;
                 const isLandscape = work ? workCoverAspect(work) > 1.1 : play;
                 return (
-                  <article className="continue-mini-card" key={historyKey}>
+                  <article
+                    className="continue-mini-card clickable-list-row"
+                    key={historyKey}
+                    onClick={(event) => {
+                      if ((event.target as HTMLElement | null)?.closest('a, button')) return;
+                      navigate(href);
+                    }}
+                  >
                     <a
                       className={`continue-mini-thumb ${isLandscape ? 'is-landscape' : ''}`}
                       href={href}
@@ -739,9 +746,8 @@ export function DiscoverPage({
                       >
                         <DiscoveryTitle text={title} />
                       </a>
-                      <p className="continue-mini-meta">
+                      <p className="continue-mini-meta" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                         {progressLabel ? <span className="continue-mini-progress">{progressLabel}</span> : null}
-                        {progressLabel ? ' · ' : ''}
                         <span>{sourceName}</span>
                       </p>
                       {progressRatio !== undefined && progressRatio > 0 ? (

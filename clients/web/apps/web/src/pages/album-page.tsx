@@ -140,7 +140,7 @@ export function AlbumPage({
       </PageHeader>
       <StateView loading={sourceState.loading} error={sourceState.error} empty={false}>
         {caps?.album !== true ? (
-          <StatusMessage title={t('此站点暂无可浏览的相册。')}>{t('此站点暂无可浏览的相册。')}</StatusMessage>
+          <EmptyState title={t('此站点暂无可浏览的相册。')} detail="" />
         ) : (
           <>
             <details className="album-options" open={!scope}>
@@ -177,7 +177,7 @@ export function AlbumPage({
                     {t('频道或用户目标')}
                     <input aria-label={t('相册目标')} required value={target} onChange={(event) => setTarget(event.target.value)} />
                   </label>
-                  <button className="primary-link">{t('打开目标相册')}</button>
+                  <button className={scope ? 'secondary-link' : 'primary-link'}>{t('打开目标相册')}</button>
                 </form>
               ) : null}
               {!scope ? <p role="status">{t('选择目录，或从站内搜索/筛选打开相册。')}</p> : null}
@@ -215,8 +215,8 @@ export function AlbumPage({
                     <option value="video">{t('视频')}</option>
                   </select>
                 </label>
-                <button className="chip" aria-expanded={!!dateDraft} onClick={() => setDateDraft(dateDraft ? undefined : { from, to })}>
-                  {t('日期范围')}{(from || to) && ' · ' + [from, to].filter(Boolean).join(' – ')}
+                <button type="button" className="chip tabular-num" aria-expanded={!!dateDraft} onClick={() => setDateDraft(dateDraft ? undefined : { from, to })}>
+                  {t('日期范围')}{(from || to) ? ` (${[from, to].filter(Boolean).join(' – ')})` : ''}
                 </button>
                 {(from || to) && <button className="chip" onClick={() => { setFrom(''); setTo(''); setDateDraft(undefined); }}>{t('清除日期')}</button>}
               </div>
@@ -295,10 +295,10 @@ export function AlbumPage({
                         {open ? t('收起') : t('展开')} ({media.length})
                       </button>
                     </div>
-                    <p style={{ fontSize: 12 }}>
-                      {row.date ? new Date(row.date).toLocaleString() : t('日期未知')}
-                      {row.locked ? t(' · 原站锁定，仅公开预览') : ''}
-                    </p>
+                    <div className="album-post-meta">
+                      <span className="muted tabular-num">{row.date ? new Date(row.date).toLocaleString() : t('日期未知')}</span>
+                      {row.locked ? <span className="meta-code-tag">{t('仅原站公开预览')}</span> : null}
+                    </div>
                     {open ? (
                       <>
                         {row.text ? <p className="article-text">{row.text}</p> : null}
@@ -330,9 +330,12 @@ export function AlbumPage({
                                 {m.type === 'video' ? (
                                   <span
                                     className="browse-badge"
-                                    style={{ position: 'absolute', bottom: 8, right: 8 }}
+                                    style={{ position: 'absolute', bottom: 8, right: 8, display: 'inline-flex', alignItems: 'center', gap: 4 }}
                                   >
-                                    ▶ {m.previewOnly ? t('公开预览') : t('视频')}
+                                    <svg className="inline-ui-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                      <path d="M8 5v14l11-7z" />
+                                    </svg>
+                                    <span>{m.previewOnly ? t('公开预览') : t('视频')}</span>
                                   </span>
                                 ) : null}
                               </div>

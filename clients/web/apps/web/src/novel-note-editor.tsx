@@ -29,10 +29,12 @@ export function NovelNoteEditor({path, note, disabled, onSaved, reload}: {
     } finally {if(!signal.aborted)setSaving(false);}
   };
   if(!draft) return <button className="chip" disabled={disabled} onClick={()=>{setDraft({note:note.note??'',version:note.version});setError('');}}>{t('编辑')}</button>;
-  return <div>
+  return <div className="novel-note-editor">
     <textarea aria-label={t('标注备注')} value={draft.note} maxLength={4000} disabled={saving} onChange={e=>setDraft({...draft,note:e.target.value})}/>
     {error && <p role="alert">{error}</p>}
-    <button className="chip" disabled={saving || disabled || draft.version!==note.version} onClick={()=>void save()}>{t('保存')}</button>
-    <button className="chip" disabled={saving} onClick={()=>{setDraft(undefined);setError('');}}>{t('取消')}</button>
+    <div className="action-row">
+      <button type="button" className="primary-link" disabled={saving || disabled || draft.version!==note.version} onClick={()=>void save()}>{t('保存')}</button>
+      <button type="button" className="chip" disabled={saving} onClick={()=>{setDraft(undefined);setError('');}}>{t('取消')}</button>
+    </div>
   </div>;
 }

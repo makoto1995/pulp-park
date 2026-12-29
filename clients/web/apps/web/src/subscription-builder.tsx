@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent } from 'react';
-import { StatusMessage, showToast } from '@hentai-park/design-system';
+import { AdaptiveSheet, StatusMessage, showToast } from '@hentai-park/design-system';
+import { useBackDismissable } from './native.js';
 import { api, request, type ApiWork, type Source, type Subscription } from './api.js';
 import { navigateClick } from './app/app-context.js';
 import { MediaPlaceholderIcon, categoryLabels } from './browse-ui.js';
@@ -102,7 +103,7 @@ export function SubscriptionOnboarding({
               href="/discover"
               onClick={(event) => navigateClick(event, navigate, '/discover')}
             >
-              {t('发现')} →
+              {t('发现')}
             </a>
           </div>
           <div className="sub-onboarding-chips">
@@ -140,7 +141,7 @@ export function SubscriptionOnboarding({
               href="/settings?section=accounts"
               onClick={(event) => navigateClick(event, navigate, '/settings?section=accounts')}
             >
-              {t('站点账号')} →
+              {t('站点账号')}
             </a>
           </div>
           <ul className="sub-onboarding-community-list">
@@ -195,9 +196,6 @@ export function SubscriptionOnboarding({
             </button>
           </div>
         </div>
-        <p className="muted" style={{ margin: 0 }}>
-          {t('支持按栏目、关键词、筛选条件或番号建立追更规则，保存前可预览结果。')}
-        </p>
       </div>
     </section>
   );
@@ -222,7 +220,7 @@ export function SubscriptionBuilderDialog({
   onClose: () => void;
   onSaved: (message: string) => void;
 }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
+  const formId = 'sub-builder-form';
   const [sourceKey, setSourceKey] = useState('');
   const [sourcePickerOpen, setSourcePickerOpen] = useState(false);
   const [sourceQuery, setSourceQuery] = useState('');
@@ -335,16 +333,13 @@ export function SubscriptionBuilderDialog({
     return Object.keys(entry).length ? { [commonDim]: entry } : {};
   };
 
-  // Sync dialog open/close
+  useBackDismissable(open, () => {
+    if (!busy) onClose();
+  });
+
+  // Abort pending previews when sheet closes
   useEffect(() => {
-    const el = dialogRef.current;
-    if (!el) return;
-    if (open) {
-      if (!el.open) el.showModal();
-    } else {
-      previewAbort.current?.abort();
-      if (el.open) el.close();
-    }
+    if (!open) previewAbort.current?.abort();
   }, [open]);
 
   // Initialize state whenever dialog opens
@@ -834,30 +829,33 @@ export function SubscriptionBuilderDialog({
   const hasAccount = Boolean(manifest.account);
 
   return (
-    <dialog
-      ref={dialogRef}
-      className="sub-builder-dialog"
-      aria-labelledby="subscription-dialog-title"
-      onCancel={(event) => {
-        if (busy) {
-          event.preventDefault();
-        } else {
-          onClose();
-        }
+    <AdaptiveSheet
+      open={open}
+      title={t(editing ? '编辑订阅条件' : '创建订阅条件')}
+      closeLabel={t('关闭')}
+      onClose={() => {
+        if (!busy) onClose();
       }}
-    >
-      <form className="sub-builder-form" onSubmit={(event) => void submit(event)}>
-        <header className="sub-builder-header">
-          <div>
-            <h2 id="subscription-dialog-title">{t(editing ? '编辑订阅条件' : '创建订阅条件')}</h2>
-            <p className="muted">
-              {t(editing ? '调整条件后保存，原有更新历史会保留。' : '选择站点与追更条件，可先预览实际匹配内容再保存。')}
-            </p>
-          </div>
-          <button type="button" className="chip sub-builder-close-btn" disabled={busy} onClick={onClose} aria-label={t('关闭')}>
-            ✕
+      footer={
+        <>
+          <button type="button" className="chip" disabled={busy} onClick={onClose}>
+            {t('取消')}
           </button>
-        </header>
+          <button
+            type="submit"
+            form={formId}
+            className="primary-link"
+            disabled={busy || !resolvedPayload}
+          >
+            {t(busy ? '正在提交…' : editing ? '保存修改' : '保存订阅')}
+          </button>
+        </>
+      }
+    >
+      <form id={formId} className="sub-builder-form" onSubmit={(event) => void submit(event)}>
+        <p className="muted sub-builder-lead">
+          {t(editing ? '调整条件后保存，原有更新历史会保留。' : '选择站点与追更条件，可先预览实际匹配内容再保存。')}
+        </p>
 
         <div className="sub-builder-body">
         {/* Step 1: Source picker */}
@@ -888,10 +886,8 @@ export function SubscriptionBuilderDialog({
               ) : null}
               <div className="sub-builder-selected-source-copy">
                 <strong>{selectedSourceName || t('请选择站点')}</strong>
-                <small>
-                  {selectedSourceCat}
-                  {manifest.description ? ' · ' + pluginText(manifest, String(manifest.description)) : ''}
-                </small>
+                <small>{selectedSourceCat}</small>
+                {manifest.description ? <small className="sub-builder-source-desc">{pluginText(manifest, String(manifest.description))}</small> : null}
               </div>
             </div>
             {!editing ? (
@@ -949,7 +945,7 @@ export function SubscriptionBuilderDialog({
         </section>
 
         {/* Step 2: Mode selector */}
-        {!editing && availableModes.length > 0 ? (
+        {!editing && availableModes.length > 1 ? (
           <section className="sub-builder-section">
             <div className="sub-builder-section-label">
               <span>{t('2. 选择追更方式')}</span>
@@ -985,7 +981,7 @@ export function SubscriptionBuilderDialog({
         {/* Step 3: Condition controls */}
         <section className="sub-builder-section">
           <div className="sub-builder-section-label">
-            <span>{t(editing ? '调整条件' : '3. 设定追更条件')}</span>
+            <span>{t(editing || availableModes.length <= 1 ? '调整条件' : '3. 设定追更条件')}</span>
           </div>
 
           {mode === 'feed' ? (
@@ -1260,12 +1256,12 @@ export function SubscriptionBuilderDialog({
                 </button>
               ) : null}
               {pickerNeedsLogin ? (
-                <p className="muted subscription-picker-hint">
-                  {t('登录后可从原站关注列表快速选择')} ·{' '}
-                  <a href={'/source/' + encodeURIComponent(sourceKey) + '?tab=manage'} onClick={linkClick}>
+                <div className="subscription-picker-hint">
+                  <span className="muted">{t('登录后可从原站关注列表快速选择')}</span>
+                  <a className="editorial-inline-link" href={'/source/' + encodeURIComponent(sourceKey) + '?tab=manage'} onClick={linkClick}>
                     {t('去登录配置')}
                   </a>
-                </p>
+                </div>
               ) : null}
             </section>
           ) : null}
@@ -1348,20 +1344,7 @@ export function SubscriptionBuilderDialog({
           </StatusMessage>
         ) : null}
         </div>
-
-        <footer className="action-row sub-builder-footer">
-          <button type="button" className="chip" disabled={busy} onClick={onClose}>
-            {t('取消')}
-          </button>
-          <button
-            type="submit"
-            className="primary-link"
-            disabled={busy || !resolvedPayload}
-          >
-            {t(busy ? '正在提交…' : editing ? '保存修改' : '保存订阅')}
-          </button>
-        </footer>
       </form>
-    </dialog>
+    </AdaptiveSheet>
   );
 }

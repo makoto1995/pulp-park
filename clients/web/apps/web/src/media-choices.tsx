@@ -103,29 +103,45 @@ export function MediaChoices({
     select.current(next.mirrorAuthorizations?.[mirror] ?? next.mediaAuthorization, next.format);
   }, [failed, items]);
 
+  const chooseLine = (id: string) => {
+    const line = items.findIndex((i) => i.id === id);
+    if (line < 0) return;
+    position.current = { line, mirror: 0 };
+    const next = items[line]!;
+    setSelected(next.id);
+    setNotice('');
+    lastFailure.current = undefined;
+    select.current(next.mediaAuthorization, next.format);
+  };
+
   return (
-    <div className="reader-controls" role="group" aria-label={audio ? t('播放线路') : t('媒体线路与清晰度')}>
+    <div className="media-settings-section" role="group" aria-label={audio ? t('播放线路') : t('媒体线路与清晰度')}>
       {loading ? <p role="status">{t('正在读取播放线路')}</p> : null}
-      {items.length > 0 ? (
-        <label>
-          {audio ? t('播放线路') : t('线路与清晰度 ')}
-          <select
-            value={selected}
-            onChange={(event) => {
-              const line = items.findIndex((i) => i.id === event.target.value);
-              if (line < 0) return;
-              position.current = { line, mirror: 0 };
-              const next = items[line]!;
-              setSelected(next.id);
-              setNotice('');
-              lastFailure.current = undefined;
-              select.current(next.mediaAuthorization, next.format);
-            }}
-          >
+      {items.length > 0 && items.length <= 4 ? (
+        <>
+          <span className="media-settings-label">{audio ? t('播放线路') : t('线路与清晰度')}</span>
+          <div className="comic-seg-group media-choice-seg" role="radiogroup" aria-label={audio ? t('播放线路') : t('线路与清晰度')}>
+            {items.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                role="radio"
+                aria-checked={selected === item.id}
+                className={`comic-seg-btn${selected === item.id ? ' active' : ''}`}
+                onClick={() => chooseLine(item.id)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </>
+      ) : items.length > 4 ? (
+        <label className="media-settings-row">
+          <span className="media-settings-label">{audio ? t('播放线路') : t('线路与清晰度')}</span>
+          <select value={selected} onChange={(event) => chooseLine(event.target.value)}>
             {items.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.label}
-                {item.mirrors > 1 ? ' · ' + item.mirrors + t('个播放地址') : ''}
               </option>
             ))}
           </select>
@@ -135,7 +151,7 @@ export function MediaChoices({
       {error ? (
         <div className="action-row" role="status">
           <span>{error}</span>
-          <button className="chip" onClick={() => setAttempt((n) => n + 1)}>
+          <button type="button" className="chip" onClick={() => setAttempt((n) => n + 1)}>
             {t('重新加载线路')}
           </button>
         </div>

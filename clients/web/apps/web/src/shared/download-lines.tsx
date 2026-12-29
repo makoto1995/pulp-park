@@ -71,8 +71,8 @@ function EpisodeLines({
         !lines && <span role="status">{t('正在读取播放线路')}</span>
       )}
       {(error || lines?.length === 0) && (
-        <span role="status">
-          {error || t('暂无内容')} · {t('自动选择可下载的线路')}
+        <span role="status" className="muted">
+          {error || t('暂无内容')} — {t('自动选择可下载的线路')}
         </span>
       )}
     </div>
@@ -95,31 +95,40 @@ export function DownloadLines({
   const [choices, update] = useState(new Map<string, string>());
   useBackDismissable(true, cancel);
   return (
-    <AdaptiveSheet open title={t('下载线路')} closeLabel={t('取消')} onClose={cancel}>
-      <p>{t('可按集选择线路。未指定时自动选择，已有任务保持原线路。')}</p>
-      {chapters.map((chapter) => (
-        <EpisodeLines
-          key={chapter.chapterId}
-          source={source}
-          workId={workId}
-          chapter={chapter}
-          automatic={chapters.length === 1}
-          set={(value) => update((prior) => new Map(prior).set(chapter.chapterId, value))}
-          choice={choices.get(chapter.chapterId) ?? ''}
-        />
-      ))}
-      <div className="action-row">
-        <button type="button" className="chip" onClick={cancel}>
-          {t('取消')}
-        </button>
-        <button
-          type="button"
-          className="primary-link"
-          disabled={!chapters.length}
-          onClick={() => confirm(choices)}
-        >
-          {t('下载')} · {chapters.length}
-        </button>
+    <AdaptiveSheet
+      open
+      title={t('下载线路')}
+      closeLabel={t('取消')}
+      onClose={cancel}
+      footer={
+        <>
+          <button type="button" className="chip" onClick={cancel}>
+            {t('取消')}
+          </button>
+          <button
+            type="button"
+            className="primary-link tabular-num"
+            disabled={!chapters.length}
+            onClick={() => confirm(choices)}
+          >
+            {t('下载')} ({chapters.length})
+          </button>
+        </>
+      }
+    >
+      <p className="muted" style={{ marginTop: 0 }}>{t('可按集选择线路。未指定时自动选择，已有任务保持原线路。')}</p>
+      <div className="download-line-list">
+        {chapters.map((chapter) => (
+          <EpisodeLines
+            key={chapter.chapterId}
+            source={source}
+            workId={workId}
+            chapter={chapter}
+            automatic={chapters.length === 1}
+            set={(value) => update((prior) => new Map(prior).set(chapter.chapterId, value))}
+            choice={choices.get(chapter.chapterId) ?? ''}
+          />
+        ))}
       </div>
     </AdaptiveSheet>
   );

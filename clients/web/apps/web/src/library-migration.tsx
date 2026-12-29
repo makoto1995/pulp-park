@@ -193,9 +193,10 @@ export function LibraryMigration({
             </div>
           ) : null}
           <div>
-            <strong>
-              {t('第 {value0}/{value1} 项', { value0: index + 1, value1: batch.length })} · {currentWork?.title ?? current?.workId}
+            <strong className="tabular-num">
+              {t('第 {value0}/{value1} 项', { value0: index + 1, value1: batch.length })}
             </strong>
+            <div style={{ fontWeight: 600, marginTop: 2 }}>{currentWork?.title ?? current?.workId}</div>
             <p className="muted" style={{ margin: '4px 0 0', fontSize: 12 }}>
               {current?.source}
             </p>
@@ -242,7 +243,8 @@ export function LibraryMigration({
             />
           </label>
           <button
-            className="primary-link"
+            type="button"
+            className={results.length > 0 ? 'chip' : 'primary-link'}
             disabled={busy || loading || !targets.length || !keyword.trim()}
             onClick={() => void search()}
           >
@@ -279,12 +281,12 @@ export function LibraryMigration({
               ) : null}
               <span style={{ flex: 1 }}>
                 <strong>{result.title}</strong>
-                <small className="chapter-state">
+                <small className="chapter-state tabular-num">
                   {String(sources.find((s) => s.source === result.source)?.manifest?.name ?? result.source)}
-                  {result.pages ? ` · ${result.pages}P` : ''}
+                  {result.pages ? ` (${result.pages}P)` : ''}
                 </small>
               </span>
-              <button className="primary-link" disabled={busy} onClick={() => void migrate(result)}>
+              <button type="button" className="secondary-link" disabled={busy} onClick={() => void migrate(result)}>
                 {t('选择并迁移')}
               </button>
             </li>

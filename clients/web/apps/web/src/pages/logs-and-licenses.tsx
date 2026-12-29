@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { EmptyState, confirmAction, showToast } from '@hentai-park/design-system';
 import { api } from '../api.js';
-import { navigateClick } from '../app/app-context.js';
 import { t } from '../i18n.js';
 import { PageHeader, StateView, errorMessage, useAsync } from '../page-ui.js';
 import { shareAndroidTextFile } from '../tauri-bridge.js';
@@ -33,7 +32,7 @@ export async function exportDiagnosticsReport(options?: {
   }
 }
 
-export function LogsPage({ navigate }: { navigate: (to: string) => void }) {
+export function LogsPage({ navigate: _navigate }: { navigate: (to: string) => void }) {
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -118,54 +117,40 @@ export function LogsPage({ navigate }: { navigate: (to: string) => void }) {
         <button type="button" className="chip danger-action" disabled={busy || !items.length} onClick={() => void clearLogs()}>
           {t('清空日志')}
         </button>
-        <a
-          className="chip"
-          href="/settings?section=about"
-          onClick={(e) => navigateClick(e, navigate, '/settings?section=about')}
-        >
-          {t('关于')}
-        </a>
       </PageHeader>
-      <section className="settings-panel" style={{ marginBottom: 16 }}>
-        <div
-          className="action-row"
-          style={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}
-        >
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer', margin: 0 }}>
-            <input
-              type="checkbox"
-              checked={strictRedact}
-              onChange={(e) => setStrictRedact(e.target.checked)}
-            />
-            <span>{t('严格脱敏（隐藏系统与接口详情）')}</span>
-          </label>
-          <span className="chapter-state">{t('共 {count} 条诊断记录', { count: totalCount })}</span>
-        </div>
-      </section>
+      <div className="logs-toolbar-strip">
+        <label>
+          <input
+            type="checkbox"
+            checked={strictRedact}
+            onChange={(e) => setStrictRedact(e.target.checked)}
+          />
+          <span>{t('严格脱敏（隐藏系统与接口详情）')}</span>
+        </label>
+        <span className="logs-count-meta">{t('共 {count} 条诊断记录', { count: totalCount })}</span>
+      </div>
       <StateView loading={state.loading} error={state.error ? errorMessage(state.error) : undefined} empty={!items.length}>
         {!items.length ? (
           <EmptyState title={t('暂无诊断记录')} detail={t('系统运行正常，白名单事件触发后将按时间记录在此。')} />
         ) : (
-          <section className="settings-panel">
-            <pre className="diagnostics" style={{ maxHeight: '70dvh' }} tabIndex={0}>
-              {items
-                .map((entry) => {
-                  const meta = Object.fromEntries(
-                    Object.entries(entry).filter(
-                      ([k, v]) =>
-                        !['at', 'level', 'event'].includes(k) &&
-                        v !== undefined &&
-                        v !== null &&
-                        (!strictRedact || k !== 'operation'),
-                    ),
-                  );
-                  return `[${entry.at}] [${entry.level.toUpperCase()}] ${entry.event}${
-                    Object.keys(meta).length ? ' ' + JSON.stringify(meta) : ''
-                  }`;
-                })
-                .join('\n')}
-            </pre>
-          </section>
+          <pre className="diagnostics" style={{ maxHeight: '70dvh' }} tabIndex={0}>
+            {items
+              .map((entry) => {
+                const meta = Object.fromEntries(
+                  Object.entries(entry).filter(
+                    ([k, v]) =>
+                      !['at', 'level', 'event'].includes(k) &&
+                      v !== undefined &&
+                      v !== null &&
+                      (!strictRedact || k !== 'operation'),
+                  ),
+                );
+                return `[${entry.at}] [${entry.level.toUpperCase()}] ${entry.event}${
+                  Object.keys(meta).length ? ' ' + JSON.stringify(meta) : ''
+                }`;
+              })
+              .join('\n')}
+          </pre>
         )}
       </StateView>
     </>
@@ -180,20 +165,15 @@ const OPEN_SOURCE_COMPONENTS = [
   { name: 'hls.js', license: 'Apache-2.0', note: 'HTTP Live Streaming media source engine' },
 ];
 
-export function LicensesPage({ navigate }: { navigate: (to: string) => void }) {
+export function LicensesPage({ navigate: _navigate }: { navigate: (to: string) => void }) {
   return (
     <>
-      <PageHeader title={t('开源许可与声明')} description="GNU Affero General Public License v3.0 (AGPL-3.0-only)">
-        <a
-          className="chip"
-          href="/settings?section=about"
-          onClick={(e) => navigateClick(e, navigate, '/settings?section=about')}
-        >
-          {t('返回关于')}
-        </a>
-      </PageHeader>
+      <PageHeader title={t('开源许可与声明')} description="GNU Affero General Public License v3.0 (AGPL-3.0-only)" />
       <section className="settings-panel">
-        <h2>PulpPark · AGPL-3.0-only</h2>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+          <h2 style={{ margin: 0 }}>PulpPark</h2>
+          <span className="meta-code-tag">AGPL-3.0-only</span>
+        </div>
         <p style={{ lineHeight: 1.7 }}>
           {t(
             'PulpPark 采用 GNU Affero General Public License v3.0 (AGPL-3.0-only) 许可发布。修改或通过网络提供本软件服务时，须按许可证要求公开完整对应源代码并保留原始版权及许可声明。',
@@ -215,7 +195,7 @@ export function LicensesPage({ navigate }: { navigate: (to: string) => void }) {
                 <strong>{item.name}</strong>
                 <small className="chapter-state">{item.note}</small>
               </span>
-              <span className="chip">{item.license}</span>
+              <span className="meta-code-tag">{item.license}</span>
             </li>
           ))}
         </ul>

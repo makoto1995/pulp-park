@@ -173,37 +173,43 @@ export function LiveChat({ source, workId }: { source: string; workId: string })
             hostTarget,
           )
         : null}
-      <label>
-        <input type="checkbox" checked={overlay} onChange={(event) => setOverlay(event.target.checked)} />
-        {t('显示弹幕')}
-      </label>
-      <PreferenceFields keys={['danmakuArea']} settings={prefs.settings} onChange={(patch) => void prefs.save(patch)} />
-      <h2 id="live-chat-heading">{t('直播聊天')}</h2>
-      <p role="status">
-        {status === 'connected'
-          ? t('已连接直播间聊天')
-          : status === 'connecting'
-            ? t('正在连接，等待直播间确认')
-            : status === 'closed'
-              ? t('聊天连接已关闭')
-              : t('连接后展示新的公开聊天消息。')}
-      </p>
-      <div className="action-row">
-        <button
-          className="chip"
-          onClick={() => {
-            if (active && status === 'closed') {
-              setActive(false);
-              setTimeout(() => setActive(true), 0);
-            } else setActive((value) => !value);
-          }}
-        >
-          {active && status !== 'closed' ? t('停止聊天连接') : status === 'closed' ? t('重新连接聊天') : t('连接直播聊天')}
-        </button>
-        <button className="chip" disabled={!messages.length} onClick={() => setMessages([])}>
-          {t('清空显示')}
-        </button>
-        <label>
+      <header className="live-chat-header">
+        <div>
+          <h2 id="live-chat-heading">{t('直播聊天')}</h2>
+          <p className="muted" role="status">
+            {status === 'connected'
+              ? t('已连接直播间聊天')
+              : status === 'connecting'
+                ? t('正在连接，等待直播间确认')
+                : status === 'closed'
+                  ? t('聊天连接已关闭')
+                  : t('连接后展示新的公开聊天消息。')}
+          </p>
+        </div>
+        <div className="action-row" style={{ margin: 0 }}>
+          <button
+            type="button"
+            className="chip"
+            onClick={() => {
+              if (active && status === 'closed') {
+                setActive(false);
+                setTimeout(() => setActive(true), 0);
+              } else setActive((value) => !value);
+            }}
+          >
+            {active && status !== 'closed' ? t('停止聊天连接') : status === 'closed' ? t('重新连接聊天') : t('连接直播聊天')}
+          </button>
+          <button type="button" className="chip" disabled={!messages.length} onClick={() => setMessages([])}>
+            {t('清空显示')}
+          </button>
+        </div>
+      </header>
+      <div className="live-chat-controls">
+        <label className="settings-inline-check">
+          <input type="checkbox" checked={overlay} onChange={(event) => setOverlay(event.target.checked)} />
+          {t('显示弹幕')}
+        </label>
+        <label className="settings-inline-check">
           <input
             type="checkbox"
             defaultChecked
@@ -213,6 +219,7 @@ export function LiveChat({ source, workId }: { source: string; workId: string })
           />
           {t('自动滚动')}
         </label>
+        <PreferenceFields keys={['danmakuArea']} settings={prefs.settings} onChange={(patch) => void prefs.save(patch)} />
       </div>
       {error ? <p role="alert">{error}</p> : null}
       <div ref={scroll} role="log" aria-live="polite" aria-relevant="additions" style={{ maxHeight: '22rem', overflowY: 'auto', overflowWrap: 'anywhere' }}>

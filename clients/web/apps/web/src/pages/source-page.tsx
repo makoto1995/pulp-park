@@ -193,7 +193,9 @@ export function SourcePackageReview({
             <strong>{displayName}</strong>
             <span className="source-review-version-badge">
               <span>{currentVer}</span>
-              <span aria-hidden="true">→</span>
+              <svg className="inline-ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M5 12h14m-6-6 6 6-6 6" />
+              </svg>
               <strong>{candidate.version}</strong>
             </span>
           </div>
@@ -1197,34 +1199,7 @@ export function SourcesPage({ navigate, embedded = false }: { navigate: (to: str
 
   return (
     <div className={'sources-manage-page' + (embedded ? ' is-embedded' : '')}>
-      {!embedded ? (
-        <>
-          <PageHeader title={t('站点管理')} />
-          <div className="action-row" style={{ marginBottom: 14 }}>
-            <a
-              className="chip"
-              href="/settings?section=accounts"
-              onClick={(event) => navigateClick(event, navigate, '/settings?section=accounts')}
-            >
-              {t('站点账号')}
-            </a>
-            <a
-              className="chip"
-              href="/sites"
-              onClick={(event) => navigateClick(event, navigate, '/sites')}
-            >
-              {t('站点目录')}
-            </a>
-            <a
-              className="chip"
-              href="/settings"
-              onClick={(event) => navigateClick(event, navigate, '/settings')}
-            >
-              {t('设置')}
-            </a>
-          </div>
-        </>
-      ) : null}
+      {!embedded ? <PageHeader title={t('站点管理')} /> : null}
 
       <div className="sources-manage-toolbar">
         {filters.controls}
@@ -1253,7 +1228,7 @@ export function SourcesPage({ navigate, embedded = false }: { navigate: (to: str
                 >
                   {selected.length === visibleInstalled.length ? t('取消全选') : t('全选')}
                 </button>
-                <span className="muted">
+                <span className="muted tabular-num">
                   {selected.length} / {visibleInstalled.length}
                 </span>
                 <button
@@ -1276,16 +1251,6 @@ export function SourcesPage({ navigate, embedded = false }: { navigate: (to: str
             ) : null}
           </div>
         ) : null}
-        {embedded ? (
-          <a
-            className="chip"
-            style={{ marginInlineStart: 'auto' }}
-            href="/sites"
-            onClick={(event) => navigateClick(event, navigate, '/sites')}
-          >
-            {t('站点目录')}
-          </a>
-        ) : null}
       </div>
 
       <details className="browse-tools">
@@ -1305,7 +1270,7 @@ export function SourcesPage({ navigate, embedded = false }: { navigate: (to: str
               required
               placeholder={t('官方索引中的站点标识')}
             />
-            <button className="primary-link" disabled={busy || !source.trim()}>
+            <button className="secondary-link" disabled={busy || !source.trim()}>
               {t('安装站点')}
             </button>
           </form>
@@ -1333,14 +1298,28 @@ export function SourcesPage({ navigate, embedded = false }: { navigate: (to: str
             const manifest = (item.manifest ?? {}) as Record<string, unknown>;
             const name = pluginText(manifest, String(manifest.name ?? item.source));
             const desc = summarizeSourceCapabilities(manifest, t);
+            const isChecked = chosen.includes(item.source);
+            const isAbnormalState = item.installed === false || !item.enabled;
             return (
-              <li key={item.source} className="sources-manage-row">
+              <li
+                key={item.source}
+                className={`sources-manage-row clickable-list-row${isChecked ? ' is-selected' : ''}`}
+                onClick={(event) => {
+                  const target = event.target as HTMLElement | null;
+                  if (target?.closest('a,button,input,label')) return;
+                  if (selecting && item.installed !== false) {
+                    setChosen((prev) => (prev.includes(item.source) ? prev.filter((k) => k !== item.source) : [...prev, item.source]));
+                  } else {
+                    navigate(manageHref);
+                  }
+                }}
+              >
                 <div className="source-directory-card-main">
                   {selecting && item.installed !== false ? (
                     <input
                       type="checkbox"
                       aria-label={name}
-                      checked={chosen.includes(item.source)}
+                      checked={isChecked}
                       onChange={(event) =>
                         setChosen((prev) =>
                           event.target.checked
@@ -1358,22 +1337,38 @@ export function SourcesPage({ navigate, embedded = false }: { navigate: (to: str
                     size="md"
                   />
                   <div className="source-directory-card-copy">
-                    <strong>{name}</strong>
-                    <small>
-                      {desc} · {categoryTitle(categoryOf(item))} · {item.installed === false ? t('未安装') : item.enabled ? t('已启用') : t('已停用')}
-                      {item.account?.loggedIn ? ` · ${t('已登录')}` : ''}
-                      {manifest.version ? ` · ${String(manifest.version)}` : ''}
+                    <div className="source-manage-title-line">
+                      <a
+                        className="source-manage-title-link"
+                        href={manageHref}
+                        onClick={(event) => {
+                          if (selecting && item.installed !== false) {
+                            event.preventDefault();
+                            setChosen((prev) =>
+                              prev.includes(item.source) ? prev.filter((k) => k !== item.source) : [...prev, item.source],
+                            );
+                          } else {
+                            navigateClick(event, navigate, manageHref);
+                          }
+                        }}
+                      >
+                        <strong>{name}</strong>
+                      </a>
+                      {manifest.version ? <span className="meta-code-tag">v{String(manifest.version)}</span> : null}
+                      {isAbnormalState ? (
+                        <span className="config-status-pill is-warning">
+                          {item.installed === false ? t('未安装') : t('已停用')}
+                        </span>
+                      ) : null}
+                    </div>
+                    <small className="source-manage-subline">
+                      <span>{categoryTitle(categoryOf(item))}</span>
+                      {desc ? <span>{desc}</span> : null}
+                      {item.account?.loggedIn ? <span>{t('已登录')}</span> : null}
                     </small>
                   </div>
                 </div>
                 <div className="action-row sources-manage-actions">
-                  <a
-                    className="chip"
-                    href={manageHref}
-                    onClick={(event) => navigateClick(event, navigate, manageHref)}
-                  >
-                    {t('设置')}
-                  </a>
                   {item.installed !== false && item.enabled ? (
                     <a
                       className="chip"
@@ -1804,7 +1799,7 @@ export function SourcePage({
               ) : null}
               {capabilities.metadataSearch === true ? (
                 <a
-                  className="primary-link"
+                  className={capabilities.reverseSearch === true ? 'secondary-link' : 'primary-link'}
                   href={'/search?q=&scope=metadata&source=' + encodeURIComponent(source)}
                   onClick={(event) =>
                     navigateClick(event, navigate, '/search?q=&scope=metadata&source=' + encodeURIComponent(source))
@@ -1932,17 +1927,18 @@ export function SourcePage({
                 : t('已停用');
 
             return (
-              <section id="source-management" className="source-management-tools">
-                <section className="settings-panel config-card source-config-hero" aria-label={t('站点设置')}>
+              <section id="source-management" className="source-management-tools source-manage-stack">
+                <section className="source-manage-section source-config-hero" aria-label={t('站点设置')}>
                   <div className="source-config-hero-top">
                     <div className="source-config-identity">
-                      <span className={`config-status-pill ${statusTone}`}>
-                        <span className="config-status-dot" aria-hidden="true" />
-                        <span className="config-status-text">{statusText}</span>
-                      </span>
+                      {statusTone !== 'is-success' ? (
+                        <span className={`config-status-pill ${statusTone}`}>
+                          <span className="config-status-text">{statusText}</span>
+                        </span>
+                      ) : null}
                       <span className="source-config-meta">
-                        <code>{source}</code>
-                        {siteVersion ? <span>v{siteVersion}</span> : null}
+                        <span className="meta-code-tag">{source}</span>
+                        {siteVersion ? <span className="meta-code-tag">v{siteVersion}</span> : null}
                       </span>
                     </div>
                     {details?.installed !== false ? (

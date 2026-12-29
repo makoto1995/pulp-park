@@ -1,6 +1,6 @@
 import {PreviewGrid,ThumbnailPanel} from './thumbnail-panel.js';
 import {RelatedPanel,RelatedShelf} from './related-works.js';
-import {confirmAction} from '@hentai-park/design-system';
+import {AdaptiveSheet,showToast} from '@hentai-park/design-system';
 import {MediaLightboxModal} from './shared/media-lightbox.js';
 import {t} from './i18n.js';
 import {useCallback,useContext,useEffect,useRef,useState,useId,type ReactNode} from 'react';
@@ -22,8 +22,24 @@ interface WorkDetailsProps {work:Row;source:string;workId:string;readHref?:strin
 function dateText(value:unknown){const text=String(value);if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(text))return text;const date=new Date(text);return Number.isFinite(date.getTime())?date.toLocaleString():text;}
 export function WorkSummary({work}:{work:Row}) {
  const voice:Record<string,string>={audioOnly:t('纯音频'),videoOnly:t('带视频'),mixed:t('音画混合'),chineseSpoken:t('中文配音'),chineseSubtitled:t('中文字幕'),foreignOriginal:t('外语原版')};
- const parts = [work.subtitle&&work.subtitle!==work.title&&work.subtitle!==work.summary&&work.category!=='doujin'?work.subtitle:undefined,voice[String(work.voiceMediaForm)],voice[String(work.voiceLanguageStatus)],Array.isArray(work.authors)?work.authors.map(author=>typeof author==='string'?author:String((author as Row).name??(author as Row).label??'')).filter(Boolean).join(' · '):'',work.workCode,work.language,Array.isArray(work.editions)?work.editions.join(' · '):'',work.badge,work.duration!==undefined?durationText(work.duration):'',typeof work.pages==='number'&&work.pages>0?work.pages+' '+t('页'):'',work.rating!==undefined?t('评分')+' '+work.rating:'',work.likes!==undefined?t('点赞数')+' '+work.likes:'',work.views!==undefined?t('观看次数')+' '+work.views:'',work.uploaded?dateText(work.uploaded):''].filter(value=>value!==undefined&&value!==null&&String(value).trim()!=='');
- return parts.length?<p className="work-summary">{[...new Set(parts.map(String))].join(' · ')}</p>:null;
+ const rawParts = [
+   work.subtitle&&work.subtitle!==work.title&&work.subtitle!==work.summary&&work.category!=='doujin'?work.subtitle:undefined,
+   voice[String(work.voiceMediaForm)],
+   voice[String(work.voiceLanguageStatus)],
+   ...(Array.isArray(work.authors)?work.authors.map(author=>typeof author==='string'?author:String((author as Row).name??(author as Row).label??'')):[]),
+   work.workCode,
+   work.language,
+   ...(Array.isArray(work.editions)?work.editions:[]),
+   work.badge,
+   work.duration!==undefined?durationText(work.duration):'',
+   typeof work.pages==='number'&&work.pages>0?work.pages+' '+t('页'):'',
+   work.rating!==undefined?t('评分')+' '+work.rating:'',
+   work.likes!==undefined?t('点赞数')+' '+work.likes:'',
+   work.views!==undefined?t('观看次数')+' '+work.views:'',
+   work.uploaded?dateText(work.uploaded):'',
+ ].filter(value=>value!==undefined&&value!==null&&String(value).trim()!=='');
+ const unique = [...new Set(rawParts.map(String))];
+ return unique.length?<ul className="work-summary work-summary-list">{unique.map((part,index)=><li key={index} className="work-summary-item tabular-num">{part}</li>)}</ul>:null;
 }
 function countText(value:unknown){if(typeof value==='number'&&Number.isFinite(value))return new Intl.NumberFormat().format(value);const text=String(value).trim();return /^\d+$/.test(text)?new Intl.NumberFormat().format(Number(text)):String(value);}
 export function WorkFacts({work}:{work:Row}){const facts:[string,string][]=[['releaseDate',t("发行日期")],['duration',t("时长")],['director',t("导演")],['studio',t("制作商")],['publisher',t("发行商")],['rating',t("评分")],['language',t("语言")],['pages',t('页数')],['likes',t('点赞数')],['views',t('观看次数')],['uploaded',t('上传时间')],['uploader',t('上传者')],['size',t('大小')],['comments',t('评论数')]];const rows=facts.filter(([key])=>work[key]!==undefined&&work[key]!==null&&work[key]!=='');return rows.length?<dl className="work-facts">{rows.map(([key,label])=><div key={key}><dt>{label}</dt><dd>{key==='duration'?durationText(work[key]):['releaseDate','uploaded'].includes(key)?dateText(work[key]):['views','likes','comments','pages'].includes(key)?countText(work[key]):String(work[key])}</dd></div>)}</dl>:null;}
@@ -87,7 +103,7 @@ export function WorkDetails({work,source,workId,navigate,readHref,hideAuthors=fa
  </div>:null}
  {images.loading&&caps.thumbnails?<section className="work-thumbnail-section work-thumbnail-loading" aria-busy="true"><PreviewGrid title={t("页面预览")} className="work-thumbnail-grid" loading>{Array.from({length:6},(_,index)=><div className="work-thumbnail-link work-preview-skeleton" key={index} aria-hidden="true"/>)}</PreviewGrid></section>:null}
  {images.loading?<section className="work-preview-section work-preview-loading" aria-busy="true"><PreviewGrid title={t("预览图")} className="work-preview-grid" loading>{Array.from({length:6},(_,index)=><div className="work-preview-button work-preview-skeleton" key={index} aria-hidden="true"/>)}</PreviewGrid><p role="status">{t("正在读取预览图")}</p></section>:images.error?<p role="status">{images.error}<button className="chip" onClick={images.retry}>{t("重试预览图")}</button></p>:images.data?.images.length?<section className="work-preview-section"><PreviewGrid title={t("预览图")} className="work-preview-grid">{images.data.images.map((entry,index)=><figure key={index}><button type="button" className="work-preview-button" aria-label={t("查看第")+(index+1)+t("张大图")} aria-haspopup="dialog" onClick={()=>setImage(index)}><ContentImage authorization={entry.thumbnailAuthorization} alt={t("作品预览 ")+(index+1)} retry={false}/></button></figure>)}</PreviewGrid><MediaLightboxModal open={image!==undefined} title={String(work.title??t("预览图"))} items={images.data.images.map((entry,idx)=>({id:String(idx),type:'image' as const,authorization:entry.mediaAuthorization}))} index={image??0} onIndexChange={setImage} onClose={()=>setImage(undefined)}/></section>:null}
- {caps.metadataMagnets?<section><h2>{t("磁链")}</h2>{magnets.loading?<p role="status">{t("正在读取磁链")}</p>:magnets.error?<p role="status">{magnets.error}<button className="chip" onClick={magnets.retry}>{t("重试磁链")}</button></p>:magnets.data?.items.length?<ul>{magnets.data.items.map((item,index)=><li key={index}><a href={String(item.url)} rel="noreferrer">{String(item.name||t("磁链 ")+(index+1))}</a>{item.size?' · '+String(item.size):''} <button className="chip" disabled={!navigator.clipboard} onClick={()=>void navigator.clipboard.writeText(String(item.url)).catch(()=>undefined)}>{t("复制磁链")}</button></li>)}</ul>:<p>{t("暂无磁链。")}</p>}</section>:null}
+ {caps.metadataMagnets?<section className="work-magnets-section"><h2>{t("磁链")}</h2>{magnets.loading?<p role="status">{t("正在读取磁链")}</p>:magnets.error?<p role="status">{magnets.error}<button className="chip" onClick={magnets.retry}>{t("重试磁链")}</button></p>:magnets.data?.items.length?<ul className="magnet-list">{magnets.data.items.map((item,index)=><li key={index} className="magnet-row"><div className="magnet-row-main"><a href={String(item.url)} rel="noreferrer">{String(item.name||t("磁链 ")+(index+1))}</a>{item.size?<span className="muted tabular-num">{String(item.size)}</span>:null}</div><button type="button" className="chip" disabled={!navigator.clipboard} onClick={()=>void navigator.clipboard.writeText(String(item.url)).then(()=>showToast(t('已复制'),'success')).catch(()=>undefined)}>{t("复制磁链")}</button></li>)}</ul>:<p>{t("暂无磁链。")}</p>}</section>:null}
  {caps.comments&&work.commentsAvailable!==false?<details key={base} className="detail-secondary" onToggle={e=>{if(e.currentTarget.open)setOpenedComments(base);}}>
  <summary>{t("评论")}</summary>{openedComments===base?<CommentsPanel source={source} workId={workId} context={commentContext}/>:null}</details>:null}
  {(caps.related||Array.isArray(work.related))?<RelatedPanel key={base+':'+Boolean(caps.related)} source={source} workId={workId} initial={work.related} remote={caps.related===true} navigate={navigate}/>:null}
@@ -211,20 +227,23 @@ export function CommentsPanel({source,workId,context={}}:{source:string;workId:s
    next.current={page:1};received.current.clear();setItems([]);setHasNext(false);setSorts([]);
    void load();return()=>control.current?.abort();
  },[load]);
- return <section className="section-block" aria-label={t("作品评论")}>
-   <h2>{t("评论")}</h2>
-   {sorts?.length?<label>{t("评论排序 ")}<select value={sort} onChange={e=>setSort(e.target.value)}>{sorts.map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select></label>:null}
-   <button className="chip" disabled={loading} onClick={()=>void load(true)}>{t("刷新")}</button>
-   <ul style={{listStyle:'none',padding:0}}>{items.map(item=><CommentItem key={revision+':'+String(item.id)} item={item} source={source} workId={workId} context={context}/>)}</ul>
+ return <section className="comments-panel" aria-label={t("作品评论")}>
+   <div className="comments-toolbar">
+     {sorts?.length?<label className="comments-sort-field">{t("评论排序 ")}<select value={sort} onChange={e=>setSort(e.target.value)}>{sorts.map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select></label>:null}
+     <button type="button" className="chip" disabled={loading} onClick={()=>void load(true)}>{t("刷新")}</button>
+   </div>
+   <ul className="comments-list">{items.map(item=><CommentItem key={revision+':'+String(item.id)} item={item} source={source} workId={workId} context={context}/>)}</ul>
    {loading?<p role="status">{t("正在读取评论")}</p>:null}
-   {error?<p role="alert">{error}<button className="chip" onClick={()=>void load(retryRefresh.current)}>{t("重试评论")}</button></p>:!items.length&&!loading?<p>{t("暂无可读评论。")}</p>:null}
-   {hasNext&&!error?<button className="chip" disabled={loading} onClick={()=>void load()}>{t("加载更多评论")}</button>:null}
+   {error?<p role="alert">{error}<button type="button" className="chip" onClick={()=>void load(retryRefresh.current)}>{t("重试评论")}</button></p>:!items.length&&!loading?<p className="muted">{t("暂无可读评论。")}</p>:null}
+   {hasNext&&!error?<button type="button" className="chip" disabled={loading} onClick={()=>void load()}>{t("加载更多评论")}</button>:null}
  </section>;
 }
 function CommentItem({item,source,workId,context}:{item:Row;source:string;workId:string;context:Row}){
  const initial=Array.isArray(item.replies)?item.replies as Row[]:[];
  const [replies,setReplies]=useState(initial),[hasNext,setHasNext]=useState(item.repliesAvailable===true);
  const [loaded,setLoaded]=useState(false),[error,setError]=useState(''),[loading,setLoading]=useState(false);
+ const [spoilerOpen,setSpoilerOpen]=useState(false);
+ const [repliesOpen,setRepliesOpen]=useState(false);
  const abort=useRef<AbortController|undefined>(undefined),next=useRef<{page:number;cursor?:string}>({page:1});
  const retryRefresh=useRef(false);
  useEffect(()=>()=>abort.current?.abort(),[]);
@@ -250,22 +269,69 @@ function CommentItem({item,source,workId,context}:{item:Row;source:string;workId
    finally{if(!controller.signal.aborted){abort.current=undefined;setLoading(false);}}
  };
  const author=(item.author??{}) as Row;
- return <li style={{padding:'18px 0',borderBottom:'1px solid currentColor',overflowWrap:'anywhere'}}>
-   <p><strong>{String(author.name??'')}</strong>{item.date?' · '+String(item.date):''}</p>
-   {item.spoiler?<details><summary>{t("显示剧透内容")}</summary><CommentText source={source} blocks={item.body as Row[]}/></details>:<CommentText source={source} blocks={item.body as Row[]}/>}
-   {item.repliesAvailable===true||replies.length>0?<details onToggle={event=>{
-     if(event.currentTarget.open&&!loaded&&!error)void load();
-   }}>
-     <summary>{t("查看回复")}</summary>
-     {item.repliesAvailable===true&&loaded?<button className="chip" disabled={loading} onClick={()=>void load(true)}>{t("刷新")}</button>:null}
-     <ul>{replies.map(reply=><CommentItem key={String(reply.id)} item={reply} source={source} workId={workId} context={context}/>)}</ul>
-     {loading?<p role="status">{t("正在读取回复")}</p>:null}
-     {error?<p role="alert">{error} <button className="chip" onClick={()=>void load(retryRefresh.current)}>{t("重试")}</button></p>:null}
-     {!error&&loaded&&hasNext?<button className="chip" disabled={loading} onClick={()=>void load()}>{t("加载更多")}</button>:null}
-   </details>:null}
+ return <li className="comment-item">
+   <div className="comment-item-meta">
+     <strong>{String(author.name??'')}</strong>
+     {item.date?<span className="muted tabular-num">{String(item.date)}</span>:null}
+   </div>
+   {item.spoiler?(
+     <div className="comment-spoiler">
+       <button type="button" className="chip" aria-expanded={spoilerOpen} onClick={()=>setSpoilerOpen(v=>!v)}>
+         {t(spoilerOpen?'收起':'显示剧透内容')}
+       </button>
+       {spoilerOpen?<div className="comment-body-text"><CommentText source={source} blocks={item.body as Row[]}/></div>:null}
+     </div>
+   ):<div className="comment-body-text"><CommentText source={source} blocks={item.body as Row[]}/></div>}
+   {item.repliesAvailable===true||replies.length>0?<div className="comment-replies">
+     <div className="action-row" style={{margin:'8px 0 0'}}>
+       <button type="button" className="chip" aria-expanded={repliesOpen} onClick={()=>{
+         const nextOpen=!repliesOpen;
+         setRepliesOpen(nextOpen);
+         if(nextOpen&&!loaded&&!error)void load();
+       }}>
+         {t(repliesOpen?'收起':'查看回复')}{replies.length>0?` (${replies.length})`:''}
+       </button>
+       {repliesOpen&&item.repliesAvailable===true&&loaded?<button type="button" className="chip" disabled={loading} onClick={()=>void load(true)}>{t("刷新")}</button>:null}
+     </div>
+     {repliesOpen?<>
+       <ul className="comments-list comment-replies-list">{replies.map(reply=><CommentItem key={String(reply.id)} item={reply} source={source} workId={workId} context={context}/>)}</ul>
+       {loading?<p role="status">{t("正在读取回复")}</p>:null}
+       {error?<p role="alert">{error} <button type="button" className="chip" onClick={()=>void load(retryRefresh.current)}>{t("重试")}</button></p>:null}
+       {!error&&loaded&&hasNext?<button type="button" className="chip" disabled={loading} onClick={()=>void load()}>{t("加载更多")}</button>:null}
+     </>:null}
+   </div>:null}
  </li>;
 }
-function InteractionPanel({source,workId}:{source:string;workId:string}){const path='/api/v1/works/'+[source,workId].map(enc).join('/')+'/interaction';const state=useContent<{result:unknown}>(path);const [error,setError]=useState(''),[busy,setBusy]=useState(false);const states=Array.isArray(state.data?.result)?state.data.result:[];const act=async(type:string,value:unknown)=>{if(!await confirmAction(t("将向原站提交")+(type==='favorite'?t("收藏变更"):t("评分变更"))+t("，继续？")))return;setBusy(true);try{await request(path,{method:'POST',body:JSON.stringify({confirmed:true,request:{type,value}})});state.retry();setError('');}catch(error){setError(errorText(error));}finally{setBusy(false);}};return <section><h2>{t("原站互动")}</h2><p>{t("此操作提交到原站，与应用书架独立。")}</p>{state.loading?<p role="status">{t("正在读取原站状态")}</p>:state.error?<p role="status">{state.error}<button className="chip" onClick={state.retry}>{t("重试原站状态")}</button></p>:states.map((raw,index)=>{const item=raw as Row;return item.type==='favorite'?<button className="chip" key={index} disabled={busy} onClick={()=>void act('favorite',!item.value)}>{item.value?t("取消原站收藏"):t("在原站收藏")}</button>:item.type==='like'?<button className="chip" key={index} disabled={busy} onClick={()=>void act('like',!item.value)}>{item.value?t("取消点赞"):t("点赞")}</button>:item.type==='rating'?<label key={index}>{t("原站评分 ")}<select disabled={busy} value={item.value===null?'':String(item.value??'')} onChange={e=>{if(e.target.value)void act('rating',Number(e.target.value));}}><option value="">{t("尚未评分")}</option>{[.5,1,1.5,2,2.5,3,3.5,4,4.5,5].map(n=><option key={n} value={n}>{n}</option>)}</select></label>:<PublicFacts key={index} value={item}/>;})}{error?<p role="alert">{error}</p>:null}</section>;}
+function InteractionPanel({source,workId}:{source:string;workId:string}){
+  const path='/api/v1/works/'+[source,workId].map(enc).join('/')+'/interaction';
+  const state=useContent<{result:unknown}>(path);
+  const [error,setError]=useState(''),[busy,setBusy]=useState(false);
+  const [pending,setPending]=useState<{type:string;value:unknown;label:string}|null>(null);
+  const states=Array.isArray(state.data?.result)?state.data.result:[];
+  const commit=async()=>{
+    if(!pending||busy)return;
+    setBusy(true);
+    try{
+      await request(path,{method:'POST',body:JSON.stringify({confirmed:true,request:{type:pending.type,value:pending.value}})});
+      setPending(null);
+      state.retry();
+      setError('');
+    }catch(err){setError(errorText(err));}
+    finally{setBusy(false);}
+  };
+  return <section className="interaction-panel">
+    <p className="muted" style={{margin:'0 0 10px'}}>{t("此操作提交到原站，与应用书架独立。")}</p>
+    {state.loading?<p role="status">{t("正在读取原站状态")}</p>:state.error?<p role="status" className="action-row"><span>{state.error}</span><button type="button" className="chip" onClick={state.retry}>{t("重试原站状态")}</button></p>:<div className="action-row" style={{margin:0}}>{states.map((raw,index)=>{const item=raw as Row;return item.type==='favorite'?<button type="button" className="chip" key={index} disabled={busy} onClick={()=>setPending({type:'favorite',value:!item.value,label:t("将向原站提交")+t("收藏变更")+t("，继续？")})}>{item.value?t("取消原站收藏"):t("在原站收藏")}</button>:item.type==='like'?<button type="button" className="chip" key={index} disabled={busy} onClick={()=>setPending({type:'like',value:!item.value,label:t("将向原站提交")+t("收藏变更")+t("，继续？")})}>{item.value?t("取消点赞"):t("点赞")}</button>:item.type==='rating'?<label key={index} className="interaction-rating-field">{t("原站评分 ")}<select disabled={busy} value={item.value===null?'':String(item.value??'')} onChange={e=>{if(e.target.value)setPending({type:'rating',value:Number(e.target.value),label:t("将向原站提交")+t("评分变更")+t("，继续？")});}}><option value="">{t("尚未评分")}</option>{[.5,1,1.5,2,2.5,3,3.5,4,4.5,5].map(n=><option key={n} value={n}>{n}</option>)}</select></label>:<PublicFacts key={index} value={item}/>;})}</div>}
+    {pending?<div className="sheet-inline-confirm" role="alertdialog" aria-label={t("原站互动")}>
+      <p>{pending.label}</p>
+      <div className="action-row" style={{margin:0}}>
+        <button type="button" className="secondary-link" disabled={busy} onClick={()=>void commit()}>{t("继续")}</button>
+        <button type="button" className="chip" disabled={busy} onClick={()=>setPending(null)}>{t("取消")}</button>
+      </div>
+    </div>:null}
+    {error?<p role="alert">{error}</p>:null}
+  </section>;
+}
 export interface ChapterNavItem {
   chapterId: string;
   title: string;
@@ -346,7 +412,7 @@ export function useChapterNavigation(source: string, workId: string, chapterId: 
 
 export function ReaderNavigation({source,workId,chapterId,children}:{source:string;workId:string;chapterId:string;children?:ReactNode}){
  const navigate=useContext(AppNavigate);
- const directory=useRef<HTMLDialogElement>(null),directoryTrigger=useRef<HTMLButtonElement>(null),directoryTitle=useId();
+ const [directoryOpen,setDirectoryOpen]=useState(false);
  const nav=useChapterNavigation(source,workId,chapterId);
- return <nav aria-label={t("阅读目录与章节")} className="reader-controls" style={{color:'inherit'}}>{nav.previousHref?<a className="chip navigation-link" href={nav.previousHref} onClick={(e)=>navigateClick(e,navigate,nav.previousHref!,true)}>{t("上一章")}</a>:<button className="chip" disabled>{t("上一章")}</button>}<button ref={directoryTrigger} type="button" className="chip" onClick={()=>directory.current?.showModal()}>{t("章节目录")}</button><dialog ref={directory} className="reader-directory-dialog" aria-labelledby={directoryTitle} onClose={()=>directoryTrigger.current?.focus()}><header><h2 id={directoryTitle}>{t("章节目录")}</h2><button className="chip" type="button" onClick={()=>directory.current?.close()}>{t("关闭")}</button></header>{nav.error&&!nav.rows.length?<p role="status">{nav.error}<button className="chip" onClick={nav.retry}>{t("重试目录")}</button></p>:<ol>{nav.rows.map(c=>{const targetHref=nav.chapterHref(c.chapterId);return <li key={c.chapterId}><a href={targetHref} aria-current={c.chapterId===chapterId?'page':undefined} onClick={(e)=>{directory.current?.close();navigateClick(e,navigate,targetHref,true);}}>{c.title}</a></li>;})}</ol>}{nav.nextCursor?<button className="chip" disabled={nav.busy} onClick={()=>void nav.loadMore()}>{t("继续读取目录")}</button>:null}{nav.error&&nav.rows.length?<p role="status">{nav.error}</p>:null}</dialog>{nav.nextHref?<a className="chip navigation-link" href={nav.nextHref} onClick={(e)=>navigateClick(e,navigate,nav.nextHref!,true)}>{t("下一章")}</a>:<button className="chip" disabled>{t("下一章")}</button>}{children}</nav>;
+ return <nav aria-label={t("阅读目录与章节")} className="reader-controls" style={{color:'inherit'}}>{nav.previousHref?<a className="chip navigation-link" href={nav.previousHref} onClick={(e)=>navigateClick(e,navigate,nav.previousHref!,true)}>{t("上一章")}</a>:<button type="button" className="chip" disabled>{t("上一章")}</button>}<button type="button" className="chip" onClick={()=>setDirectoryOpen(true)}>{t("章节目录")}</button><AdaptiveSheet open={directoryOpen} title={t("章节目录")} closeLabel={t("关闭")} onClose={()=>setDirectoryOpen(false)}><div className="reader-directory-sheet">{nav.error&&!nav.rows.length?<p role="status" className="action-row"><span>{nav.error}</span><button type="button" className="chip" onClick={nav.retry}>{t("重试目录")}</button></p>:<ol className="reader-directory-list">{nav.rows.map(c=>{const targetHref=nav.chapterHref(c.chapterId);return <li key={c.chapterId}><a className={`reader-directory-row${c.chapterId===chapterId?' is-current':''}`} href={targetHref} aria-current={c.chapterId===chapterId?'page':undefined} onClick={(e)=>{setDirectoryOpen(false);navigateClick(e,navigate,targetHref,true);}}>{c.title}</a></li>;})}</ol>}{nav.nextCursor?<div className="action-row"><button type="button" className="chip" disabled={nav.busy} onClick={()=>void nav.loadMore()}>{t("继续读取目录")}</button></div>:null}{nav.error&&nav.rows.length?<p role="status">{nav.error}</p>:null}</div></AdaptiveSheet>{nav.nextHref?<a className="chip navigation-link" href={nav.nextHref} onClick={(e)=>navigateClick(e,navigate,nav.nextHref!,true)}>{t("下一章")}</a>:<button type="button" className="chip" disabled>{t("下一章")}</button>}{children}</nav>;
 }

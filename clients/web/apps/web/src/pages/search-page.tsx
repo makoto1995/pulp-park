@@ -440,7 +440,7 @@ export function ReverseSearch({ navigate }: { navigate: (to: string) => void }) 
                 ) : null}
                 <div className="action-row">
                   {javHref ? (
-                    <a className="primary-link" href={javHref} onClick={(event) => navigateClick(event, navigate, javHref)}>
+                    <a className="secondary-link" href={javHref} onClick={(event) => navigateClick(event, navigate, javHref)}>
                       {t('在 JAV 站点搜番号：')}
                       {item.keyword}
                     </a>

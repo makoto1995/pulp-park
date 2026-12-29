@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import { StatusMessage, applySeedTheme, confirmAction, hexToSeedColor, seedColorToHex, showToast } from '@hentai-park/design-system';
+import { SegmentedTabs, StatusMessage, applySeedTheme, confirmAction, hexToSeedColor, seedColorToHex, showToast } from '@hentai-park/design-system';
 import { api } from './api.js';
 import { AppUpdatePanel } from './app-update-controls.js';
 import { BlockPreferences } from './block-preferences.js';
@@ -66,6 +66,7 @@ export function SettingsPage({ navigate }: { navigate: (url: string, replace?: b
   const [pinDraft, setPinDraft] = useState('');
   const [currentPin, setCurrentPin] = useState('');
   const [hasPin, setHasPin] = useState(false);
+  const [readingTab, setReadingTab] = useState<'comic' | 'novel' | 'media'>('comic');
   const [busy, setBusy] = useState(false);
   const [external, setExternal] = useState(false);
   const [include, setInclude] = useState([
@@ -328,7 +329,7 @@ export function SettingsPage({ navigate }: { navigate: (url: string, replace?: b
     if (key === 'theme') setThemeMode(resolveThemePreference(value));
     if (key === 'seedColor') applySeedTheme(value as number | string | undefined, resolveThemePreference(settings.theme));
     setBusy(true);
-    setSaveMessage(t('正在保存…'));
+    setSaveMessage('');
     try {
       const result = await api.updateSettings({ [key]: value }, currentVersion.current);
       currentVersion.current = result.version;
@@ -336,7 +337,6 @@ export function SettingsPage({ navigate }: { navigate: (url: string, replace?: b
       setSettings((prior) => ({ ...prior, [key]: value }));
       if (key === 'theme') setThemeMode(resolveThemePreference(result.settings.theme));
       setExternal(false);
-      setSaveMessage(t('设置已保存'));
     } catch (error) {
       if (key === 'theme') setThemeMode(previousTheme);
       setSaveMessage(errorMessage(error));
@@ -345,24 +345,11 @@ export function SettingsPage({ navigate }: { navigate: (url: string, replace?: b
     }
   };
 
-  const summary: Record<string, string> = {
-    accounts: 'Pixiv · E-Hentai · X · Telegram',
-    appearance:
-      t(settings.theme === 'system' ? '跟随系统' : settings.theme === 'light' ? '浅色' : '深色') +
-      ' · ' +
-      (languageNames[String(settings.language ?? '')] ?? t('跟随系统')),
-    reading: t('朗读速度') + ' · ' + String(settings.novelSpeechRate ?? 1) + '×',
-    shortVideo: t('预加载') + ' ' + String(settings.shortVideoPreloadCount ?? 3) + ' · ' + t('保留已看') + ' ' + String(settings.shortVideoRetainedCount ?? 2),
-    shelf: t('下载') + ' · ' + t('管理分类'),
-    search: t('启用内容和多语言搜索翻译'),
-    network: t('管理站点与验证状态'),
-    privacy: [settings.coverBlur ? t('模糊封面') : '', settings.appLockEnabled ? t('应用锁') : ''].filter(Boolean).join(' · '),
-    storage: t('缓存与本地数据'),
-    subscriptions: t(settings.subscriptionsEnabled === false ? '已关闭' : '自动检查'),
-    filter: t('屏蔽词'),
-    sites: t('插件安装与开关'),
-    backup: '.parkbak · JSON',
-    about: 'PulpPark · AGPL-3.0',
+  // Show only live, dynamic values in the index; avoid hardcoded site lists or redundant sublabels.
+  const summary: Partial<Record<Section, string>> = {
+    appearance: t(settings.theme === 'system' ? '跟随系统' : settings.theme === 'light' ? '浅色' : '深色'),
+    privacy: [settings.coverBlur ? t('模糊封面') : '', settings.appLockEnabled ? t('应用锁') : ''].filter(Boolean).join(' / '),
+    subscriptions: settings.subscriptionsEnabled === false ? t('已关闭') : '',
   };
 
   const groups: Array<{ title: string; items: Array<{ key: string; title: string; href: string }> }> = [
@@ -405,14 +392,10 @@ export function SettingsPage({ navigate }: { navigate: (url: string, replace?: b
       <span>{t(label)}</span>
       <input
         type="checkbox"
-        role={key === 'ageConfirmed' ? undefined : 'switch'}
+        role="switch"
         checked={checked}
         disabled={busy || external}
-        onChange={(event) =>
-          key === 'ageConfirmed'
-            ? setSettings((prior) => ({ ...prior, [key]: event.target.checked }))
-            : void immediateSetting(key, event.target.checked)
-        }
+        onChange={(event) => void immediateSetting(key, event.target.checked)}
       />
     </label>
   );
@@ -545,7 +528,11 @@ export function SettingsPage({ navigate }: { navigate: (url: string, replace?: b
           <PreferenceFields
             keys={['gridColumns', 'albumColumns', 'albumCollapsed']}
             settings={settings}
-            onChange={(patch) => setSettings({ ...settings, ...patch })}
+            disabled={busy || external}
+            onChange={(patch) => {
+              const [key, value] = Object.entries(patch)[0]!;
+              void immediateSetting(key, value);
+            }}
           />
           <details className="advanced-options">
             <summary>{t('首页内容与顺序')}</summary>
@@ -554,10 +541,12 @@ export function SettingsPage({ navigate }: { navigate: (url: string, replace?: b
                 const [key, value] = Object.entries(patch)[0]!;
                 void immediateSetting(key, value);
               }} />
-              <SourceOrderPreferences settings={settings} onChange={(patch) => setSettings({ ...settings, ...patch })} />
+              <SourceOrderPreferences settings={settings} onChange={(patch) => {
+                const [key, value] = Object.entries(patch)[0]!;
+                void immediateSetting(key, value);
+              }} />
             </div>
           </details>
-          {saveButton}
         </section>
       );
       break;
@@ -565,27 +554,36 @@ export function SettingsPage({ navigate }: { navigate: (url: string, replace?: b
     case 'reading':
       content = (
         <section className="settings-panel reading-settings">
-          <details className="preference-settings-group">
-            <summary>{t('漫画阅读')}</summary>
+          <SegmentedTabs
+            ariaLabel={t('阅读')}
+            value={readingTab}
+            onChange={(value) => setReadingTab(value as 'comic' | 'novel' | 'media')}
+            items={[
+              { value: 'comic', label: t('漫画阅读') },
+              { value: 'novel', label: t('小说阅读') },
+              { value: 'media', label: t('音视频播放') },
+            ]}
+          />
+          {readingTab === 'comic' ? (
             <div className="preference-group-fields">
               <PreferenceFields keys={comicKeys} settings={settings} onChange={(patch) => setSettings({ ...settings, ...patch })} />
-              <button
-                type="button"
-                className="chip"
-                onClick={() => setSettings(current => ({
-                  ...current,
-                  readerDim: 0,
-                  readerWarm: 0,
-                  readerGrayscale: false,
-                  readerInvert: false,
-                }))}
-              >
-                {t('重置滤镜')}
-              </button>
+              <div className="action-row">
+                <button
+                  type="button"
+                  className="chip"
+                  onClick={() => setSettings(current => ({
+                    ...current,
+                    readerDim: 0,
+                    readerWarm: 0,
+                    readerGrayscale: false,
+                    readerInvert: false,
+                  }))}
+                >
+                  {t('重置滤镜')}
+                </button>
+              </div>
             </div>
-          </details>
-          <details className="preference-settings-group">
-            <summary>{t('小说阅读')}</summary>
+          ) : readingTab === 'novel' ? (
             <div className="preference-group-fields">
               <PreferenceFields keys={novelKeys} settings={settings} onChange={(patch) => setSettings({ ...settings, ...patch })} />
               <label>
@@ -600,17 +598,15 @@ export function SettingsPage({ navigate }: { navigate: (url: string, replace?: b
                 />
               </label>
             </div>
-          </details>
-          <details className="preference-settings-group">
-            <summary>{t('音视频播放')}</summary>
+          ) : (
             <div className="preference-group-fields">
               <PreferenceFields
-                keys={['shortVideoPreloadCount', 'shortVideoRetainedCount', 'voiceBackgroundPlayback', 'playbackRate', 'danmakuArea']}
+                keys={['playbackRate', 'voiceBackgroundPlayback', 'danmakuArea']}
                 settings={settings}
                 onChange={(patch) => setSettings({ ...settings, ...patch })}
               />
             </div>
-          </details>
+          )}
           {saveButton}
         </section>
       );
@@ -620,7 +616,7 @@ export function SettingsPage({ navigate }: { navigate: (url: string, replace?: b
       content = (
         <section className="settings-panel">
           <PreferenceFields
-            keys={['shortVideoPreloadCount', 'shortVideoRetainedCount', 'playbackRate', 'danmakuArea', 'voiceBackgroundPlayback']}
+            keys={['shortVideoPreloadCount', 'shortVideoRetainedCount']}
             settings={settings}
             onChange={(patch) => setSettings({ ...settings, ...patch })}
           />
@@ -631,44 +627,49 @@ export function SettingsPage({ navigate }: { navigate: (url: string, replace?: b
 
     case 'shelf':
       content = (
-        <section className="settings-panel">
-          <div className="action-row">
-            <a className="chip" href="/library" onClick={link}>
-              {t('收藏')}
-            </a>
-            <a className="chip" href="/library#library-management" onClick={link}>
-              {t('管理分类')}
-            </a>
-            <a className="chip" href="/downloads" onClick={link}>
-              {t('查看后台下载与进度')}
-            </a>
+        <section className="settings-panel settings-grouped-panel">
+          <div className="settings-subblock">
+            <RuntimeSettings settings={settings} onChange={setSettings} section="downloads" />
+            <PreferenceFields
+              keys={['pdfPagesPerFile', 'autoDownloadNew', 'deleteAfterRead']}
+              settings={settings}
+              onChange={(patch) => setSettings({ ...settings, ...patch })}
+            />
           </div>
-          <RuntimeSettings settings={settings} onChange={setSettings} section="downloads" />
-          <PreferenceFields
-            keys={[
-              'pdfPagesPerFile',
-              'askCategoryOnFavorite',
-              'librarySort',
-              'librarySortAsc',
-              'libraryDisplay',
-              'historyDisplay',
-              'downloadDisplay',
-              'libraryFilterKind',
-              'libraryFilterDownloaded',
-              'libraryFilterUnread',
-              'badgeUnread',
-              'badgeDownloaded',
-              'badgeSource',
-              'libraryUpdateHours',
-              'updateOnlyMultiChapter',
-              'updateSkipUnread',
-              'updateSkipNotStarted',
-              'autoDownloadNew',
-              'deleteAfterRead',
-            ]}
-            settings={settings}
-            onChange={(patch) => setSettings({ ...settings, ...patch })}
-          />
+          <div className="settings-subblock">
+            <h2>{t('书架')}</h2>
+            <PreferenceFields
+              keys={[
+                'askCategoryOnFavorite',
+                'librarySort',
+                'librarySortAsc',
+                'libraryDisplay',
+                'historyDisplay',
+                'downloadDisplay',
+                'libraryFilterKind',
+                'libraryFilterDownloaded',
+                'libraryFilterUnread',
+                'badgeUnread',
+                'badgeDownloaded',
+                'badgeSource',
+              ]}
+              settings={settings}
+              onChange={(patch) => setSettings({ ...settings, ...patch })}
+            />
+          </div>
+          <div className="settings-subblock">
+            <h2>{t('更新内容')}</h2>
+            <PreferenceFields
+              keys={[
+                'libraryUpdateHours',
+                'updateOnlyMultiChapter',
+                'updateSkipUnread',
+                'updateSkipNotStarted',
+              ]}
+              settings={settings}
+              onChange={(patch) => setSettings({ ...settings, ...patch })}
+            />
+          </div>
           {saveButton}
         </section>
       );
@@ -679,7 +680,7 @@ export function SettingsPage({ navigate }: { navigate: (url: string, replace?: b
         <>
           <section className="settings-panel">
             {field('onlineSearchSuggestions', '在线搜索联想', settings.onlineSearchSuggestions === true)}
-            <p>{t('开启后，输入中的关键词、链接或编号会发送给本实例，并可能发送给站点。无痕模式下暂停。')}</p>
+            {field('contentTranslationEnabled', '启用内容和多语言搜索翻译', settings.contentTranslationEnabled === true)}
             <PreferenceFields
               keys={['autoTranslateContent', 'autoTranslateSearch', 'tagDownloadReminders']}
               settings={settings}
@@ -692,8 +693,6 @@ export function SettingsPage({ navigate }: { navigate: (url: string, replace?: b
             <CollectionPreferences kind="languages" settings={settings} onChange={(patch) => setSettings({ ...settings, ...patch })} />
             <CollectionPreferences kind="sources" settings={settings} onChange={(patch) => setSettings({ ...settings, ...patch })} />
             {saveButton}
-            {field('contentTranslationEnabled', '启用内容和多语言搜索翻译', settings.contentTranslationEnabled === true)}
-            <p>{t('手动或自动翻译时，文字会发送至 Google 翻译。若遇限流或连接故障，文字会发送至微软翻译。原文始终保留。')}</p>
           </section>
           <LanguageTools />
         </>
@@ -710,84 +709,89 @@ export function SettingsPage({ navigate }: { navigate: (url: string, replace?: b
           />
           <div className="action-row">
             {saveButton}
-            <a className="secondary-link" href="/settings?section=sites" onClick={link}>
-              {t('管理站点与验证状态')}
-            </a>
           </div>
-          <details className="advanced-options">
-            <summary>{t('详细信息')}</summary>
-            <p>{t('访问边界由各站点声明和宿主校验；代理、数据路径和下载根目录由部署配置管理，重启生效。')}</p>
-          </details>
         </section>
       );
       break;
 
     case 'privacy':
       content = (
-        <section className="settings-panel">
-          {field('coverBlur', '模糊封面', settings.coverBlur === true)}
-          {field('appLockEnabled', '启用应用锁', settings.appLockEnabled === true)}
-          {settings.appLockEnabled === true && (
-            <PreferenceFields
-              keys={['appLockAfter']}
-              settings={settings}
-              onChange={(patch) => setSettings({ ...settings, ...patch })}
-            />
-          )}
-          <div className="form-row" style={{ marginBlock: 12 }}>
-            {hasPin && (
-              <label>
-                {t('输入应用锁 PIN')}
-                <input type="password" autoComplete="current-password" value={currentPin}
-                  onChange={(event) => setCurrentPin(event.target.value)} />
-              </label>
-            )}
-            <label style={{ flex: 1 }}>
-              {hasPin ? t('更新应用锁 PIN') : t('设置应用锁 PIN（推荐）')}
-              <input
-                type="password"
-                autoComplete="new-password"
-                minLength={4}
-                maxLength={64}
-                value={pinDraft}
-                onChange={(e) => setPinDraft(e.target.value)}
-                placeholder={hasPin ? t('已配置独立 PIN；输入新 PIN 可替换') : t('至少 4 位字符')}
+        <section className="settings-panel settings-grouped-panel">
+          <div className="settings-subblock">
+            {field('coverBlur', '模糊封面', settings.coverBlur === true)}
+            {field('appLockEnabled', '启用应用锁', settings.appLockEnabled === true)}
+            {settings.appLockEnabled === true ? (
+              <PreferenceFields
+                keys={['appLockAfter']}
+                settings={settings}
+                disabled={busy || external}
+                onChange={(patch) => {
+                  const [key, value] = Object.entries(patch)[0]!;
+                  void immediateSetting(key, value);
+                }}
               />
-            </label>
-            <button
-              type="button"
-              className="chip"
-              disabled={busy || pinDraft.trim().length < 4 || (hasPin && !currentPin)}
-              onClick={() => void saveAppLockPin()}
-            >
-              {t('保存 PIN')}
-            </button>
-            {settings.appLockEnabled === true && (hasPin || state.data?.[0].hasInstanceCredential) ? (
+            ) : null}
+            {field('ageConfirmed', '已确认18+', settings.ageConfirmed === true)}
+          </div>
+
+          <div className="settings-subblock">
+            <div className="privacy-pin-grid">
+              {hasPin ? (
+                <label className="settings-stacked-field">
+                  {t('输入应用锁 PIN')}
+                  <input
+                    type="password"
+                    autoComplete="current-password"
+                    value={currentPin}
+                    onChange={(event) => setCurrentPin(event.target.value)}
+                  />
+                </label>
+              ) : null}
+              <label className="settings-stacked-field">
+                {hasPin ? t('更新应用锁 PIN') : t('设置应用锁 PIN（推荐）')}
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={4}
+                  maxLength={64}
+                  value={pinDraft}
+                  onChange={(e) => setPinDraft(e.target.value)}
+                  placeholder={hasPin ? t('已配置独立 PIN；输入新 PIN 可替换') : t('至少 4 位字符')}
+                />
+              </label>
+            </div>
+            <div className="action-row">
               <button
                 type="button"
-                className="chip"
-                disabled={busy}
-                onClick={() =>
-                  void api.session.lock().then((session) => {
-                    if (session.locked) window.dispatchEvent(new Event('hp:app-locked'));
-                  }).catch((error) => setSaveMessage(errorMessage(error)))
-                }
+                className="primary-link"
+                disabled={busy || pinDraft.trim().length < 4 || (hasPin && !currentPin)}
+                onClick={() => void saveAppLockPin()}
               >
-                {t('立即锁定')}
+                {t('保存 PIN')}
               </button>
-            ) : null}
-          </div>
-          <p>{t('应用锁触发时以毛玻璃遮罩锁定画面，不会卸载阅读或播放进度。')}</p>
-          {field('ageConfirmed', '已确认18+', settings.ageConfirmed === true)}
-          <div className="action-row">
-            {saveButton}
-            <button
-              className="secondary-link"
-              disabled={busy}
-              onClick={() => void api.session.logout().catch((error) => setSaveMessage(errorMessage(error)))}
-            >
-              {t('退出会话')}
-            </button>
+              {settings.appLockEnabled === true && (hasPin || state.data?.[0].hasInstanceCredential) ? (
+                <button
+                  type="button"
+                  className="chip"
+                  disabled={busy}
+                  onClick={() =>
+                    void api.session.lock().then((session) => {
+                      if (session.locked) window.dispatchEvent(new Event('hp:app-locked'));
+                    }).catch((error) => setSaveMessage(errorMessage(error)))
+                  }
+                >
+                  {t('立即锁定')}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="secondary-link"
+                disabled={busy}
+                onClick={() => void api.session.logout().catch((error) => setSaveMessage(errorMessage(error)))}
+              >
+                {t('退出会话')}
+              </button>
+            </div>
           </div>
         </section>
       );
@@ -801,9 +805,6 @@ export function SettingsPage({ navigate }: { navigate: (url: string, replace?: b
           {field('notificationsEnabled', '订阅更新通知', settings.notificationsEnabled === true)}
           <div className="action-row">
             {saveButton}
-            <a className="chip" href="/subscriptions" onClick={link}>
-              {t('订阅')}
-            </a>
           </div>
         </section>
       );
@@ -813,24 +814,13 @@ export function SettingsPage({ navigate }: { navigate: (url: string, replace?: b
       content = (
         <section className="settings-panel">
           {field('hidePreviews', '隐藏仅预览内容', settings.hidePreviews === true)}
-          <label>
-            {t('屏蔽词（每行一个）')}
-            <textarea
-              rows={4}
-              value={Array.isArray(settings.blockedWords) ? settings.blockedWords.join('\n') : ''}
-              onChange={(event) =>
-                setSettings({
-                  ...settings,
-                  blockedWords: event.target.value
-                    .split('\n')
-                    .map((word) => word.trim())
-                    .filter(Boolean),
-                })
-              }
-            />
-          </label>
-          <RuntimeSettings settings={settings} onChange={setSettings} section="filter" />
           <BlockPreferences settings={settings} onChange={(patch) => setSettings({ ...settings, ...patch })} />
+          <details className="advanced-options">
+            <summary>{t('屏蔽作者（每行一个）')}</summary>
+            <div className="settings-disclosure-body">
+              <RuntimeSettings settings={settings} onChange={setSettings} section="filter" />
+            </div>
+          </details>
           {saveButton}
         </section>
       );
@@ -846,7 +836,6 @@ export function SettingsPage({ navigate }: { navigate: (url: string, replace?: b
             settings={settings}
             onChange={(patch) => setSettings({ ...settings, ...patch })}
           />
-          <p>{t('缓存和下载文件由当前实例统一管理；清理和离线内容入口分别位于下载页。')}</p>
           {saveButton}
         </section>
       );
@@ -854,128 +843,139 @@ export function SettingsPage({ navigate }: { navigate: (url: string, replace?: b
 
     case 'backup':
       content = (
-        <section className="settings-panel" id="backup" tabIndex={-1}>
-          <MaintenanceStatus />
-          <PreferenceFields
-            keys={['autoBackupHours', 'autoBackupKeep']}
-            settings={settings}
-            onChange={(patch) => setSettings({ ...settings, ...patch })}
-          />
-          {saveButton}
-          <div className="backup-groups">
-            {backupGroups.map((group) => (
-              <details className="backup-group" key={group.title}>
-                <summary>
-                  <span>{t(group.title)}</span>
-                  <span className="backup-count">
-                    {group.keys.filter((key) => include.includes(key)).length} / {group.keys.length}
-                  </span>
-                </summary>
-                <fieldset className="backup-options">
-                  <legend className="sr-only">{t(group.title)}</legend>
-                  {group.keys.map((key) => (
-                    <label key={key}>
-                      <input
-                        type="checkbox"
-                        disabled={busy}
-                        checked={include.includes(key)}
-                        onChange={(event) =>
-                          setInclude((values) =>
-                            event.target.checked ? [...new Set([...values, key])] : values.filter((value) => value !== key),
-                          )
-                        }
-                      />
-                      {backupLabels[key]}
-                    </label>
-                  ))}
-                </fieldset>
-              </details>
-            ))}
-          </div>
-          <p className="muted">{t('包含凭据时必须加密。请单独保管密码，遗失后无法恢复。')}</p>
-          <label className="settings-inline-check"><input type="checkbox" checked={encrypt} disabled={sensitive || busy}
-            onChange={event => setProtectExport(event.target.checked)} />{t('加密备份')}</label>
-          {encrypt && <div className="backup-field-grid">
-            <label className="settings-stacked-field">{t('备份密码')}<input type="password" autoComplete="new-password" disabled={busy}
-              value={backupPassword} onChange={event => setBackupPassword(event.target.value)} /></label>
-            <label className="settings-stacked-field">{t('再次输入备份密码')}<input type="password" autoComplete="new-password" disabled={busy}
-              value={repeatPassword} onChange={event => setRepeatPassword(event.target.value)} /></label>
-          </div>}
-          <div className="action-row">
-            <button className="primary-link" disabled={busy} onClick={() => void exportBackup('parkbak')}>
-              {t('导出 .parkbak 备份')}
-            </button>
-            <button className="secondary-link" disabled={busy} onClick={() => void exportBackup('json')}>
-              {t('导出 JSON 备份')}
-            </button>
-          </div>
-          <div className="backup-import-row">
-            <label className="settings-stacked-field">{t('导入密码（自动备份和旧备份留空）')}
-              <input type="password" autoComplete="off" value={restorePassword} disabled={busy || !!preview}
-                onChange={event => setRestorePassword(event.target.value)} />
-            </label>
-            <FilePicker
-              label={t('导入备份')}
-              accept=".hpenc,.parkbak,.json,application/json,application/gzip"
-              disabled={busy}
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                if (file) void importBackup(file);
-                event.target.value = '';
-              }}
+        <section className="settings-panel settings-grouped-panel" id="backup" tabIndex={-1}>
+          <div className="settings-subblock">
+            <MaintenanceStatus />
+            <PreferenceFields
+              keys={['autoBackupHours', 'autoBackupKeep']}
+              settings={settings}
+              onChange={(patch) => setSettings({ ...settings, ...patch })}
             />
+            <div className="action-row">
+              <button type="button" className="secondary-link" disabled={busy || external} onClick={() => void save()}>
+                {t('保存设置')}
+              </button>
+            </div>
           </div>
-          {preview ? (
-            <section aria-label={t('备份合并预览')}>
-              <h3>{t('合并预览')}</h3>
-              <p>{t('确认时按服务端当时状态重新检查并合并；冲突保留较新记录，恢复的站点保持禁用。')}</p>
-              <div className="table-scroll" tabIndex={0} role="region" aria-label={t('备份合并预览')}>
-                <table className="backup-preview-table">
-                  <thead>
-                    <tr>
-                      <th>{t('分区')}</th>
-                      <th>{t('输入')}</th>
-                      <th>{t('新增')}</th>
-                      <th>{t('替换')}</th>
-                      <th>{t('保留')}</th>
-                      <th>{t('冲突')}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {Object.entries(preview.partitions).map(([name, row]) => (
-                      <tr key={name}>
-                        <th scope="row">{backupLabels[name] ?? name}</th>
-                        <td>{row.incoming}</td>
-                        <td>{row.added}</td>
-                        <td>{row.replaced}</td>
-                        <td>{row.retained}</td>
-                        <td>{row.conflicts}</td>
-                      </tr>
+
+          <div className="settings-subblock">
+            <div className="backup-groups">
+              {backupGroups.map((group) => (
+                <details className="backup-group" key={group.title}>
+                  <summary>
+                    <span>{t(group.title)}</span>
+                    <span className="backup-count tabular-num">
+                      {group.keys.filter((key) => include.includes(key)).length} / {group.keys.length}
+                    </span>
+                  </summary>
+                  <fieldset className="backup-options">
+                    <legend className="sr-only">{t(group.title)}</legend>
+                    {group.keys.map((key) => (
+                      <label key={key}>
+                        <input
+                          type="checkbox"
+                          disabled={busy}
+                          checked={include.includes(key)}
+                          onChange={(event) =>
+                            setInclude((values) =>
+                              event.target.checked ? [...new Set([...values, key])] : values.filter((value) => value !== key),
+                            )
+                          }
+                        />
+                        {backupLabels[key]}
+                      </label>
                     ))}
-                  </tbody>
-                </table>
-              </div>
-              <div className="action-row">
-                <button className="primary-link" disabled={busy} onClick={() => void confirmImport()}>
-                  {t('确认合并备份')}
-                </button>
-                <button
-                  className="chip"
-                  disabled={busy}
-                  onClick={() => {
-                    setRestorePassword('');
-                    setPendingBackup(undefined);
-                    setPendingParkbakFile(undefined);
-                    setPreview(undefined);
-                    setBackupMessage(t('已取消导入，当前数据未改变。'));
-                  }}
-                >
-                  {t('取消导入')}
-                </button>
-              </div>
-            </section>
-          ) : null}
-          {backupMessage ? <p role="status">{backupMessage}</p> : null}
+                  </fieldset>
+                </details>
+              ))}
+            </div>
+            <label className="settings-inline-check"><input type="checkbox" checked={encrypt} disabled={sensitive || busy}
+              onChange={event => setProtectExport(event.target.checked)} />{t('加密备份')}</label>
+            {encrypt && <div className="backup-field-grid">
+              <label className="settings-stacked-field">{t('备份密码')}<input type="password" autoComplete="new-password" disabled={busy}
+                value={backupPassword} onChange={event => setBackupPassword(event.target.value)} /></label>
+              <label className="settings-stacked-field">{t('再次输入备份密码')}<input type="password" autoComplete="new-password" disabled={busy}
+                value={repeatPassword} onChange={event => setRepeatPassword(event.target.value)} /></label>
+            </div>}
+            <div className="action-row">
+              <button type="button" className={preview ? 'chip' : 'primary-link'} disabled={busy} onClick={() => void exportBackup('parkbak')}>
+                {t('导出 .parkbak 备份')}
+              </button>
+              <button type="button" className="secondary-link" disabled={busy} onClick={() => void exportBackup('json')}>
+                {t('导出 JSON 备份')}
+              </button>
+            </div>
+          </div>
+
+          <div className="settings-subblock">
+            <div className="backup-import-row">
+              <label className="settings-stacked-field">{t('导入密码（自动备份和旧备份留空）')}
+                <input type="password" autoComplete="off" value={restorePassword} disabled={busy || !!preview}
+                  onChange={event => setRestorePassword(event.target.value)} />
+              </label>
+              <FilePicker
+                label={t('导入备份')}
+                accept=".hpenc,.parkbak,.json,application/json,application/gzip"
+                disabled={busy}
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  if (file) void importBackup(file);
+                  event.target.value = '';
+                }}
+              />
+            </div>
+            {preview ? (
+              <section aria-label={t('备份合并预览')}>
+                <h3>{t('合并预览')}</h3>
+                <div className="table-scroll" tabIndex={0} role="region" aria-label={t('备份合并预览')}>
+                  <table className="backup-preview-table">
+                    <thead>
+                      <tr>
+                        <th>{t('分区')}</th>
+                        <th className="is-num">{t('输入')}</th>
+                        <th className="is-num">{t('新增')}</th>
+                        <th className="is-num">{t('替换')}</th>
+                        <th className="is-num">{t('保留')}</th>
+                        <th className="is-num">{t('冲突')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {Object.entries(preview.partitions).map(([name, row]) => (
+                        <tr key={name}>
+                          <th scope="row">{backupLabels[name] ?? name}</th>
+                          <td className="is-num">{row.incoming}</td>
+                          <td className="is-num">{row.added}</td>
+                          <td className="is-num">{row.replaced}</td>
+                          <td className="is-num">{row.retained}</td>
+                          <td className="is-num">{row.conflicts}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="action-row">
+                  <button type="button" className="primary-link" disabled={busy} onClick={() => void confirmImport()}>
+                    {t('确认合并备份')}
+                  </button>
+                  <button
+                    type="button"
+                    className="chip"
+                    disabled={busy}
+                    onClick={() => {
+                      setRestorePassword('');
+                      setPendingBackup(undefined);
+                      setPendingParkbakFile(undefined);
+                      setPreview(undefined);
+                      setBackupMessage(t('已取消导入，当前数据未改变。'));
+                    }}
+                  >
+                    {t('取消导入')}
+                  </button>
+                </div>
+              </section>
+            ) : null}
+            {backupMessage ? <p role="status">{backupMessage}</p> : null}
+          </div>
         </section>
       );
       break;
@@ -984,8 +984,7 @@ export function SettingsPage({ navigate }: { navigate: (url: string, replace?: b
       content = (
         <section className="settings-panel">
           <h2>PulpPark</h2>
-          <p>{t('PulpPark · 浏览、阅读与管理来自不同站点的内容。')}</p>
-          <p style={{ fontSize: 13, opacity: 0.78, marginTop: -4 }}>
+          <p className="muted" style={{ fontSize: 13, marginTop: -4 }}>
             Inspired by{' '}
             <a href="https://github.com/twobirdsfly/Hentai-Park" target="_blank" rel="noreferrer">
               twobirdsfly/Hentai-Park
@@ -1047,7 +1046,7 @@ export function SettingsPage({ navigate }: { navigate: (url: string, replace?: b
               </div>
             ) : null}
             <aside className="settings-index" aria-label={t('设置分组')}>
-              {section ? <h2>{t('设置')}</h2> : <PageHeader title={t('我的')} />}
+              {section ? <h2>{t('设置')}</h2> : <PageHeader title={t('设置')} />}
               <label className="settings-toggle settings-incognito">
                 <span>
                   <strong>{t('无痕模式')}</strong>
@@ -1076,7 +1075,7 @@ export function SettingsPage({ navigate }: { navigate: (url: string, replace?: b
                         <SettingsSectionIcon name={item.key} />
                         <span className="settings-index-copy">
                           <strong>{t(item.title)}</strong>
-                          {summary[item.key] ? <small>{summary[item.key]}</small> : null}
+                          {summary[item.key as Section] ? <small>{summary[item.key as Section]}</small> : null}
                         </span>
                         <svg className="settings-index-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
                           <path d="m9 5 7 7-7 7" />

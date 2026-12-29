@@ -1150,7 +1150,6 @@ function GlobalStatus({ syncError, navigate }: { syncError: string; navigate: (t
           href="/settings?section=privacy"
           onClick={(event) => navigateClick(event, navigate, '/settings?section=privacy')}
         >
-          <span className="status-dot status-dot-warning" aria-hidden="true" />
           <span>{t('无痕模式')}</span>
         </a>
       ) : null}
@@ -1160,14 +1159,14 @@ function GlobalStatus({ syncError, navigate }: { syncError: string; navigate: (t
           href="/subscriptions?view=updates"
           onClick={(event) => navigateClick(event, navigate, '/subscriptions?view=updates')}
         >
-          <span className="status-dot status-dot-accent" aria-hidden="true" />
-          <span>{t('更新')} {unread}</span>
+          <span>{t('更新')}</span>
+          <strong>{unread}</strong>
         </a>
       ) : null}
       {pending > 0 ? (
         <a className="chip top-status-pill" href="/downloads" onClick={(event) => navigateClick(event, navigate, '/downloads')}>
-          <span className="status-dot status-dot-success" aria-hidden="true" />
-          <span>{t('下载')} {pending}</span>
+          <span>{t('下载')}</span>
+          <strong>{pending}</strong>
         </a>
       ) : null}
       {navigator.onLine && syncError ? (

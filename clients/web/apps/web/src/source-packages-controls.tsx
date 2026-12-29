@@ -154,8 +154,7 @@ export function SourcePackageControls({ onInstalled }: { onInstalled?: () => voi
     });
 
   return (
-    <section className="settings-panel" aria-labelledby="source-package-heading">
-      <h2 id="source-package-heading">{t('安装与更新插件')}</h2>
+    <section className="source-pkg-controls" aria-label={t('安装与更新插件')}>
 
       <div className="source-repository">
         <form
@@ -231,11 +230,15 @@ export function SourcePackageControls({ onInstalled }: { onInstalled?: () => voi
           </div>
         ) : null}
         {entries.length ? (
-          <ul>
+          <ul className="source-pkg-list">
             {entries.map((entry) => (
-              <li key={entry.key}>
-                <strong>{entry.name}</strong> · {entry.version}{' '}
+              <li key={entry.key} className="source-pkg-row">
+                <span className="source-pkg-info">
+                  <strong>{entry.name}</strong>
+                  <span className="meta-code-tag">v{entry.version}</span>
+                </span>
                 <button
+                  type="button"
                   className="chip"
                   disabled={busy}
                   onClick={() =>
@@ -340,7 +343,9 @@ export function SourcePackageControls({ onInstalled }: { onInstalled?: () => voi
                 <strong>{pluginText(preview.manifest, String(preview.manifest.name ?? preview.source))}</strong>
                 <span className="source-review-version-badge">
                   <span>{preview.currentVersion ?? t('尚未安装')}</span>
-                  <span aria-hidden="true">→</span>
+                  <svg className="inline-ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M5 12h14m-6-6 6 6-6 6" />
+                  </svg>
                   <strong>{preview.version}</strong>
                 </span>
               </div>

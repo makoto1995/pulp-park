@@ -351,34 +351,27 @@
   .app-shell .top-status-pill {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     min-height: 30px;
     padding: 4px 10px;
-    border-radius: 999px;
+    border-radius: 8px;
     font-size: 12px;
     font-weight: 500;
+    font-variant-numeric: tabular-nums;
     background: var(--color-fill-2);
     color: var(--color-text-2);
-    border: 0;
+    border: 1px solid var(--color-border-1);
   }
 
-  .status-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    flex-shrink: 0;
+  .app-shell .top-status-pill strong {
+    font-weight: 600;
+    color: var(--color-text-1);
   }
 
-  .status-dot-accent {
-    background: var(--control-accent);
-  }
-
-  .status-dot-success {
-    background: var(--success);
-  }
-
-  .status-dot-warning {
-    background: var(--warning);
+  .app-shell .top-incognito-pill {
+    background: var(--warning-soft);
+    border-color: var(--warning-border);
+    color: color-mix(in srgb, var(--warning) 82%, var(--color-text-1));
   }
 
   /* Tauri Frameless Window Controls */
@@ -1250,13 +1243,12 @@
     padding: 8px 12px;
     border-radius: 8px;
     background: var(--color-fill-1);
-    border: 0;
-    border-inline-start: 2.5px solid var(--color-border-3);
+    border: 1px solid var(--color-border-1);
   }
 
   .source-feed-status-warning {
     background: var(--warning-soft);
-    border-inline-start-color: var(--warning);
+    border-color: var(--warning-border);
   }
 
   .source-feed-status-copy {
@@ -1539,7 +1531,7 @@
     gap: 10px;
   }
 
-  .detail-section-eyebrow {
+  .detail-section-heading {
     margin: 0;
     font-size: 16px;
     font-weight: 650;
@@ -2195,13 +2187,12 @@
     padding: 40px 16px;
   }
 
-  /* Clean Linear / Notion Callout Status Banner (no drop-shadow, subtle tinted fill + accent rail) */
+  /* Clean Callout Status Banner (unified 1px border, no colored left rail) */
   html .app-shell .status {
-    border-radius: 8px;
+    border-radius: 10px;
     padding: 10px 14px;
     background: var(--color-fill-1);
-    border: 0;
-    border-inline-start: 3px solid var(--control-accent);
+    border: 1px solid var(--color-border-1);
     color: var(--color-text-1);
     box-shadow: none;
   }
@@ -2220,17 +2211,17 @@
 
   html .app-shell .status-success {
     background: color-mix(in srgb, var(--success) 7%, var(--color-bg-1));
-    border-inline-start-color: var(--success);
+    border-color: var(--success-border);
   }
 
   html .app-shell .status-warning {
     background: color-mix(in srgb, var(--warning) 8%, var(--color-bg-1));
-    border-inline-start-color: var(--warning);
+    border-color: var(--warning-border);
   }
 
   html .app-shell .status-danger {
     background: color-mix(in srgb, var(--danger) 8%, var(--color-bg-1));
-    border-inline-start-color: var(--danger);
+    border-color: var(--danger-border);
   }
 
   /* Reduced transparency fallback */
@@ -2967,18 +2958,19 @@
     color: var(--color-text-3);
   }
 
+  /* Badges are for exceptions: default enabled/logged-in states stay quiet text; warning/danger states stand out */
   .config-status-pill {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    min-height: 26px;
-    padding: 3px 10px;
-    border-radius: 999px;
+    min-height: 24px;
+    padding: 2px 8px;
+    border-radius: 6px;
     font-size: 12px;
-    font-weight: 600;
-    line-height: 1.3;
-    border: 1px solid var(--color-border-1);
-    background: var(--color-fill-1);
+    font-weight: 500;
+    line-height: 1.35;
+    border: 1px solid transparent;
+    background: transparent;
     color: var(--color-text-2);
     max-width: 100%;
   }
@@ -2989,22 +2981,17 @@
     white-space: nowrap;
   }
 
-  .config-status-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    flex-shrink: 0;
-    background: var(--color-text-3);
-  }
-
   .config-status-pill.is-success {
-    background: var(--success-soft);
-    border-color: var(--success-border);
-    color: color-mix(in srgb, var(--success) 82%, var(--color-text-1));
+    background: transparent;
+    border-color: transparent;
+    padding-inline: 0;
+    color: var(--color-text-2);
   }
 
-  .config-status-pill.is-success .config-status-dot {
-    background: var(--success);
+  .config-status-pill.is-neutral {
+    background: var(--color-fill-2);
+    border-color: var(--color-border-1);
+    color: var(--color-text-2);
   }
 
   .config-status-pill.is-warning {
@@ -3013,18 +3000,10 @@
     color: color-mix(in srgb, var(--warning) 82%, var(--color-text-1));
   }
 
-  .config-status-pill.is-warning .config-status-dot {
-    background: var(--warning);
-  }
-
   .config-status-pill.is-danger {
     background: var(--danger-soft);
     border-color: var(--danger-border);
     color: var(--danger);
-  }
-
-  .config-status-pill.is-danger .config-status-dot {
-    background: var(--danger);
   }
 
   /* Site Hero Status & Quick Tools — single intentional tinted anchor strip at top of source config */

@@ -479,10 +479,14 @@ export function WorkPage({
                   </div>
                 </WorkHeading>
                 {Array.isArray(work.actors) && work.actors.length ? (
-                  <p>
-                    {t('出演：')}
-                    {work.actors.join(' · ')}
-                  </p>
+                  <div className="work-actors-row">
+                    <small className="muted">{t('出演：')}</small>
+                    <div className="work-summary-list">
+                      {work.actors.map((actor, idx) => (
+                        <span key={idx} className="work-summary-item">{actor}</span>
+                      ))}
+                    </div>
+                  </div>
                 ) : null}
 
                 <div className="action-row">
@@ -560,18 +564,18 @@ export function WorkPage({
                       ) : null}
                     </>
                   ) : (
-                    <span>{t('资料条目 · 仅供查询原站信息')}</span>
+                    <span className="muted">{t('资料条目 · 仅供查询原站信息')}</span>
                   )}
                 </div>
 
                 {resumeChapter ? (
-                  <p className="chapter-state">
-                    {lastRead?.chapterTitle ?? resumeChapter.chapterId}
-                    {lastRead?.page != null
-                      ? t(' · 第') + (lastRead.page + 1) + t('页')
-                      : lastRead?.position
-                        ? ' · ' + Math.floor(lastRead.position) + t('秒')
-                        : ''}
+                  <p className="chapter-state tabular-num">
+                    <span>{lastRead?.chapterTitle ?? resumeChapter.chapterId}</span>
+                    {lastRead?.page != null ? (
+                      <code className="meta-code-tag">{`${lastRead.page + 1}P`}</code>
+                    ) : lastRead?.position ? (
+                      <code className="meta-code-tag">{Math.floor(lastRead.position)}{t('秒')}</code>
+                    ) : null}
                   </p>
                 ) : null}
                 {message ? <p role="status">{message}</p> : null}
@@ -589,7 +593,7 @@ export function WorkPage({
             <section className="detail-body">
               {work.summary?.trim() ? (
                 <div className="detail-summary-block">
-                  <h2 className="detail-section-eyebrow">{t('简介')}</h2>
+                  <h2 className="detail-section-heading">{t('简介')}</h2>
                   <p className="lead">{work.summary}</p>
                   <TranslateText text={work.summary} />
                 </div>

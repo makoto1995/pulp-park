@@ -1,6 +1,6 @@
 import { uuid } from './uuid.js';
 import { useEffect, useId, useState } from 'react';
-import { confirmAction, showToast } from '@hentai-park/design-system';
+import { confirmAction } from '@hentai-park/design-system';
 import { request } from './api.js';
 import { pluginText, t } from './i18n.js';
 import { SourceLoginControls } from './source-login-controls.js';
@@ -105,7 +105,6 @@ export function SourceManagement({
       setVersion(result.version);
       setDirty(false);
       setNotice(t('站点设置已保存。'));
-      showToast(t('站点设置已保存。'), 'success');
     } catch (error) {
       setNotice(failure(error) + t(' 当前草稿已保留，可重新读取后再保存。'));
     } finally {
@@ -139,20 +138,19 @@ export function SourceManagement({
       ) : null}
 
       {enabled && accountSpec && onOpenAccount ? (
-        <section className="settings-panel source-account-summary-row" aria-label={t('站点账号状态')}>
+        <section className="source-manage-section source-account-summary-row" aria-label={t('站点账号状态')}>
           <div className="source-account-summary-copy">
             <h2>{t('账号状态')}</h2>
             <span className={`config-status-pill ${accountTone}`} role="status">
-              <span className="config-status-dot" aria-hidden="true" />
               <span className="config-status-text">
                 {accountStatusLabel}
-                {accountName ? ` · ${accountName}` : ''}
+                {accountName ? ` (${accountName})` : ''}
               </span>
             </span>
           </div>
           <button
             type="button"
-            className={isLoggedIn ? 'secondary-link' : 'primary-link'}
+            className="secondary-link"
             onClick={onOpenAccount}
           >
             {isLoggedIn ? t('管理账号') : t('站点登录')}
@@ -161,10 +159,7 @@ export function SourceManagement({
       ) : null}
 
       {declarations.length ? (
-        <section className="settings-panel config-card source-settings-card" aria-label={t('站点设置')}>
-          <header className="config-card-header">
-            <h2>{t('站点设置')}</h2>
-          </header>
+        <section className="source-manage-section source-settings-card" aria-label={t('站点设置')}>
           <form
             className="config-form"
             onSubmit={(event) => {
