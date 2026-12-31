@@ -98,7 +98,7 @@ Park.register({
   },
   key: 'hanime1',
   name: 'Hanime1',
-  version: '0.0.15', minAppVersion: '0.13.6',
+  version: '0.0.17', minAppVersion: '0.13.6',
   type: 'video',
   category: 'anime',
   color: '#E5355F',

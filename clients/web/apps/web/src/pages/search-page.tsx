@@ -572,27 +572,108 @@ function failedSources(error: unknown, source?: string): SearchStatus[] {
   return source ? [{ source, status: 'error', code: diagnosticCode(failure?.code, 'UNKNOWN'), details: failure?.details }] : [];
 }
 
-type SearchVisit = SearchBatch & { groups?: Map<string, SearchBatch> };
+type SearchVisit = SearchBatch & {
+  groups?: Map<string, SearchBatch>;
+  remainingSources?: string[];
+  totalSources?: number;
+  doneSources?: number;
+};
 const searchVisits = new Map<string, SearchVisit>();
-window.addEventListener('hp:session-rotated', () => searchVisits.clear());
-window.addEventListener('hp:unauthorized', () => searchVisits.clear());
-
-function visitKey(filters: string) {
-  const token = history.state?.hpSearchVisit;
-  return token ? JSON.stringify([token, location.href, filters]) : undefined;
+const recentVisitsByQuery = new Map<string, SearchVisit>();
+let lastPopstateAt = 0;
+if (typeof window !== 'undefined') {
+  window.addEventListener('popstate', () => {
+    lastPopstateAt = Date.now();
+  });
+  window.addEventListener('hp:session-rotated', () => {
+    searchVisits.clear();
+    recentVisitsByQuery.clear();
+  });
+  window.addEventListener('hp:unauthorized', () => {
+    searchVisits.clear();
+    recentVisitsByQuery.clear();
+  });
 }
 
-function ensureVisitKey(filters: string) {
+function normalizedHref(href = location.href) {
+  return href.split('#')[0]!;
+}
+
+function visitKey(filters: string, href = location.href) {
+  const token = history.state?.hpSearchVisit;
+  return token ? JSON.stringify([token, normalizedHref(href), filters]) : undefined;
+}
+
+function ensureVisitKey(filters: string, href = location.href) {
   if (!history.state?.hpSearchVisit) {
     const token = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
     history.replaceState({ ...history.state, hpSearchVisit: token }, '');
   }
-  return visitKey(filters)!;
+  return visitKey(filters, href)!;
 }
 
-function saveVisit(key: string, visit: SearchVisit) {
+function saveVisit(key: string, visit: SearchVisit, queryKey?: string) {
+  searchVisits.delete(key);
   searchVisits.set(key, visit);
   if (searchVisits.size > 32) searchVisits.delete(searchVisits.keys().next().value!);
+  if (queryKey) {
+    recentVisitsByQuery.delete(queryKey);
+    recentVisitsByQuery.set(queryKey, visit);
+    if (recentVisitsByQuery.size > 24) recentVisitsByQuery.delete(recentVisitsByQuery.keys().next().value!);
+  }
+}
+
+function buildQueryCacheKey(parts: {
+  selection: string;
+  query: string;
+  keywords: string;
+  scope: string;
+  source: string;
+  cursor: string;
+  limit: number;
+  view: string;
+  filters: string;
+  from: string;
+  to: string;
+}) {
+  return JSON.stringify([
+    parts.selection,
+    parts.query,
+    parts.keywords,
+    parts.scope,
+    parts.source,
+    parts.cursor,
+    parts.limit,
+    parts.view,
+    parts.filters,
+    parts.from,
+    parts.to,
+  ]);
+}
+
+function normalizeSourceLanguage(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const code = raw.trim().toLowerCase();
+  if (!code || code === 'multi' || code === 'all') return undefined;
+  if (code === 'zh' || code === 'zh-cn' || code === 'zh-hans') return 'zh-Hans';
+  if (code === 'zh-tw' || code === 'zh-hk' || code === 'zh-hant') return 'zh-Hant';
+  if (['en', 'ja', 'ko', 'es', 'ru', 'ar'].includes(code)) return code;
+  return undefined;
+}
+
+function detectQueryLanguage(text: string): string | undefined {
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.length < 2 || trimmed.length > 120) return undefined;
+  if (/^https?:\/\//i.test(trimmed)) return undefined;
+  if (/^[\d\s\-_./:#@]+$/.test(trimmed)) return undefined;
+  if (/^(?:[A-Za-z]{1,6}[-_\s]?\d{2,8}|RJ\d{5,8}|FC2[-_\s]?PPV[-_\s]?(\d+))$/i.test(trimmed)) return undefined;
+  if (/[\u3040-\u30ff]/.test(trimmed)) return 'ja';
+  if (/[\uac00-\ud7af]/.test(trimmed)) return 'ko';
+  if (/[\u0400-\u04ff]/.test(trimmed)) return 'ru';
+  if (/[\u0600-\u06ff]/.test(trimmed)) return 'ar';
+  if (/[\u4e00-\u9fff]/.test(trimmed)) return 'zh-Hans';
+  if (/[A-Za-z]{2,}/.test(trimmed)) return 'en';
+  return undefined;
 }
 
 export function SearchPage({
@@ -631,8 +712,24 @@ export function SearchPage({
   const to = applied.get('to') ?? '';
   const manifest = sourceCatalog.data?.find(item => item.source === initialSource)?.manifest;
   const sourceLabel = (id: string) => sourceNames[id] ?? id;
-  const previous = searchVisits.get(visitKey(initialFilters) ?? '');
-  const groupBatches = useRef(new Map<string, SearchBatch>());
+  const queryKey = buildQueryCacheKey({
+    selection,
+    query: initialQuery,
+    keywords: initialKeywords,
+    scope: initialScope,
+    source: initialSource,
+    cursor: initialCursor,
+    limit: initialLimit,
+    view: initialView,
+    filters: initialFilters,
+    from,
+    to,
+  });
+  const directVisit = searchVisits.get(visitKey(initialFilters) ?? '');
+  const previous =
+    directVisit ??
+    (Date.now() - lastPopstateAt < 1500 ? recentVisitsByQuery.get(queryKey) : undefined);
+  const groupBatches = useRef(new Map<string, SearchBatch>(previous?.groups ?? undefined));
   const grouped = !initialSource && !initialCursor && initialView === 'grouped';
   const awaitingCatalog = grouped && ((sourceCatalog.loading && !sourceCatalog.data) || (!prefs.ready && !prefs.error));
   const excluded = Array.isArray(prefs.settings.aggregateExcluded) ? prefs.settings.aggregateExcluded : [];
@@ -640,6 +737,12 @@ export function SearchPage({
   const [nextCursor, setNextCursor] = useState<string | null | undefined>(previous?.nextCursor);
   const [view, setView] = useState(initialView);
   const [loadedResults, setResults] = useState<ApiWork[]>(previous?.items ?? []);
+  const [remainingSources, setRemainingSources] = useState<string[]>(previous?.remainingSources ?? []);
+  const [pausedTotals, setPausedTotals] = useState<{ done: number; total: number } | undefined>(
+    previous?.remainingSources?.length && previous.totalSources
+      ? { done: previous.doneSources ?? Math.max(0, previous.totalSources - previous.remainingSources.length), total: previous.totalSources }
+      : undefined,
+  );
   const visible = from || to ? loadedResults.filter(work => withinWorkDates(work, from, to)) : loadedResults;
   const rank = (work: ApiWork) => {
     const terms = ((previous?.groups ?? groupBatches.current).get(work.source)?.keywords ?? [initialQuery]).filter(Boolean);
@@ -660,6 +763,159 @@ export function SearchPage({
   const [cancelled, setCancelled] = useState(false);
   const generation = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
+  const activeSearchKeyRef = useRef<string>('');
+
+  const runMultiSourceFanout = (params: {
+    searchKey: string;
+    sourcesToQuery: string[];
+    allSourcesCount: number;
+    seedItems: ApiWork[];
+    seedSources: SearchStatus[];
+    seedGroups: Map<string, SearchBatch>;
+    seedDone: number;
+    parsedSelection: { sources?: string[]; mediaKind?: string; category?: string };
+    filters?: WorkTag['filters'];
+    keywords?: string[];
+  }) => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const current = ++generation.current;
+    activeSearchKeyRef.current = params.searchKey;
+
+    const catalogItems = sourceCatalog.data ?? [];
+    const sourceLangMap = new Map<string, string>();
+    for (const item of catalogItems) {
+      if (!params.sourcesToQuery.includes(item.source)) continue;
+      const lang = normalizeSourceLanguage((item.manifest as { language?: unknown } | undefined)?.language);
+      if (lang) sourceLangMap.set(item.source, lang);
+    }
+
+    const accumulatedItems = [...params.seedItems];
+    const accumulatedSources = [...params.seedSources];
+    const workingGroups = new Map<string, SearchBatch>(params.seedGroups);
+    groupBatches.current = workingGroups;
+
+    const pendingSet = new Set(params.sourcesToQuery);
+    let idx = 0;
+    let done = params.seedDone;
+
+    setLoading(true);
+    setCancelled(false);
+    setError(undefined);
+    setPausedTotals(undefined);
+    setStreamingProgress({ done, total: params.allSourcesCount });
+
+    const persistSnapshot = (finished: boolean) => {
+      const remaining = finished ? [] : params.sourcesToQuery.filter((s) => pendingSet.has(s));
+      saveVisit(
+        params.searchKey,
+        {
+          items: [...accumulatedItems],
+          sources: [...accumulatedSources],
+          groups: new Map(workingGroups),
+          remainingSources: remaining,
+          totalSources: params.allSourcesCount,
+          doneSources: done,
+        },
+        queryKey,
+      );
+      return remaining;
+    };
+
+    void (async () => {
+      const translatedByLang = new Map<string, string>();
+      const detected =
+        !params.keywords &&
+        shared.incognito !== true &&
+        prefs.settings.autoTranslateSearch !== false &&
+        prefs.settings.contentTranslationEnabled === true
+          ? detectQueryLanguage(initialQuery)
+          : undefined;
+      if (detected) {
+        const targetLocales = [...new Set(sourceLangMap.values())]
+          .filter((lang) => lang !== detected && !(detected === 'zh-Hans' && lang === 'zh-Hant'))
+          .slice(0, 8);
+        const pendingLocales: string[] = [];
+        const trimmedQuery = initialQuery.trim();
+        for (const locale of targetLocales) {
+          const apiLocale = locale === 'zh-Hans' ? 'zh-CN' : locale === 'zh-Hant' ? 'zh-TW' : locale;
+          const known = knownTranslations[trimmedQuery]?.[apiLocale] ?? knownTranslations[trimmedQuery]?.[locale];
+          if (known) translatedByLang.set(locale, known);
+          else pendingLocales.push(locale);
+        }
+        if (pendingLocales.length) {
+          try {
+            const res = await request<{ translations?: Record<string, string> }>('/api/v1/search/translate', {
+              method: 'POST',
+              body: JSON.stringify({ text: trimmedQuery, locales: pendingLocales, confirmed: true, automatic: true }),
+              signal: controller.signal,
+            });
+            for (const [locale, value] of Object.entries(res.translations ?? {})) {
+              const apiLocale = locale === 'zh-Hans' ? 'zh-CN' : locale === 'zh-Hant' ? 'zh-TW' : locale;
+              const clean = normalizeSearchTranslation(value, apiLocale) ?? String(value ?? '').trim();
+              if (clean && clean.toLowerCase() !== trimmedQuery.toLowerCase()) {
+                translatedByLang.set(locale, clean);
+              }
+            }
+          } catch {
+            /* 翻译不可用或取消时静默回退原词，不阻塞搜索 */
+          }
+        }
+      }
+      const runWorker = async () => {
+        while (idx < params.sourcesToQuery.length && !controller.signal.aborted) {
+          const src = params.sourcesToQuery[idx++]!;
+          try {
+            const srcLang = sourceLangMap.get(src);
+            const translated = srcLang ? translatedByLang.get(srcLang) : undefined;
+            const effectiveKeywords = params.keywords ?? (translated ? [initialQuery.trim(), translated] : undefined);
+            const batch = await queryGroup(
+              src,
+              {
+                query: initialQuery,
+                keywords: effectiveKeywords,
+                filters: params.filters,
+                scope: initialScope,
+                ...params.parsedSelection,
+                requestGeneration: current,
+              },
+              controller.signal,
+            );
+            if (controller.signal.aborted || current !== generation.current) return;
+            accumulatedItems.push(...batch.items);
+            accumulatedSources.push(...batch.sources);
+            workingGroups.set(src, batch);
+            pendingSet.delete(src);
+          } catch (err) {
+            if (controller.signal.aborted || current !== generation.current) return;
+            accumulatedSources.push(...failedSources(err, src));
+            pendingSet.delete(src);
+          } finally {
+            if (!controller.signal.aborted && current === generation.current) {
+              done++;
+              const remaining = persistSnapshot(false);
+              setStreamingProgress({ done, total: params.allSourcesCount });
+              setRemainingSources(remaining);
+              setResults([...accumulatedItems]);
+              setSourceResults([...accumulatedSources]);
+            }
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(4, params.sourcesToQuery.length) }, () => runWorker()));
+    })().finally(() => {
+      if (!controller.signal.aborted && current === generation.current) {
+        persistSnapshot(true);
+        setRemainingSources([]);
+        setPausedTotals(undefined);
+        setLoading(false);
+        setStreamingProgress(undefined);
+      } else if (accumulatedItems.length > 0 || accumulatedSources.length > 0) {
+        persistSnapshot(false);
+      }
+    });
+  };
 
   useEffect(() => {
     setView(initialView);
@@ -673,8 +929,24 @@ export function SearchPage({
     setStreamingProgress(undefined);
     setResults(previous?.items ?? []);
     setSourceResults(previous?.sources ?? []);
-    groupBatches.current = previous?.groups ?? new Map();
+    const cachedRemaining = previous?.remainingSources ?? [];
+    setRemainingSources(cachedRemaining);
+    setPausedTotals(
+      cachedRemaining.length && previous?.totalSources
+        ? {
+            done: previous.doneSources ?? Math.max(0, previous.totalSources - cachedRemaining.length),
+            total: previous.totalSources,
+          }
+        : undefined,
+    );
+    groupBatches.current = previous?.groups ? new Map(previous.groups) : new Map();
     if (previous) {
+      // Ensure this history entry is bound to the restored visit so subsequent backs keep hitting it.
+      const boundKey = ensureVisitKey(initialFilters);
+      activeSearchKeyRef.current = boundKey;
+      if (!directVisit) {
+        saveVisit(boundKey, previous, queryKey);
+      }
       setLoading(false);
       return () => abortRef.current?.abort();
     }
@@ -713,40 +985,14 @@ export function SearchPage({
       return;
     }
 
+    const searchKey = ensureVisitKey(initialFilters);
+    activeSearchKeyRef.current = searchKey;
+
     if (awaitingCatalog) {
       setLoading(true);
       return;
     }
-    const searchKey = ensureVisitKey(initialFilters);
-    const controller = new AbortController();
-    abortRef.current = controller;
-    const current = ++generation.current;
     const parsedSelection = JSON.parse(selection) as { sources?: string[]; mediaKind?: string; category?: string };
-
-function normalizeSourceLanguage(raw: unknown): string | undefined {
-  if (typeof raw !== 'string') return undefined;
-  const code = raw.trim().toLowerCase();
-  if (!code || code === 'multi' || code === 'all') return undefined;
-  if (code === 'zh' || code === 'zh-cn' || code === 'zh-hans') return 'zh-Hans';
-  if (code === 'zh-tw' || code === 'zh-hk' || code === 'zh-hant') return 'zh-Hant';
-  if (['en', 'ja', 'ko', 'es', 'ru', 'ar'].includes(code)) return code;
-  return undefined;
-}
-
-function detectQueryLanguage(text: string): string | undefined {
-  const trimmed = text.trim();
-  if (!trimmed || trimmed.length < 2 || trimmed.length > 120) return undefined;
-  if (/^https?:\/\//i.test(trimmed)) return undefined;
-  if (/^[\d\s\-_./:#@]+$/.test(trimmed)) return undefined;
-  if (/^(?:[A-Za-z]{1,6}[-_\s]?\d{2,8}|RJ\d{5,8}|FC2[-_\s]?PPV[-_\s]?\d+)$/i.test(trimmed)) return undefined;
-  if (/[\u3040-\u30ff]/.test(trimmed)) return 'ja';
-  if (/[\uac00-\ud7af]/.test(trimmed)) return 'ko';
-  if (/[\u0400-\u04ff]/.test(trimmed)) return 'ru';
-  if (/[\u0600-\u06ff]/.test(trimmed)) return 'ar';
-  if (/[\u4e00-\u9fff]/.test(trimmed)) return 'zh-Hans';
-  if (/[A-Za-z]{2,}/.test(trimmed)) return 'en';
-  return undefined;
-}
 
     /* Concurrent per-source streaming fan-out when aggregating across multiple sites in grouped mode! */
     const eligibleMultiSourceItems =
@@ -769,105 +1015,24 @@ function detectQueryLanguage(text: string): string | undefined {
     const eligibleMultiSources = eligibleMultiSourceItems.map((item) => item.source);
 
     if (eligibleMultiSources.length) {
-      setLoading(true);
-      setStreamingProgress({ done: 0, total: eligibleMultiSources.length });
-      const accumulatedItems: ApiWork[] = [];
-      const accumulatedSources: SearchStatus[] = [];
-      let idx = 0;
-      let done = 0;
-      const sourceLangMap = new Map<string, string>();
-      for (const item of eligibleMultiSourceItems) {
-        const lang = normalizeSourceLanguage((item.manifest as { language?: unknown } | undefined)?.language);
-        if (lang) sourceLangMap.set(item.source, lang);
-      }
-      void (async () => {
-        const translatedByLang = new Map<string, string>();
-        const detected = !keywords && shared.incognito !== true &&
-          prefs.settings.autoTranslateSearch !== false &&
-          prefs.settings.contentTranslationEnabled === true
-          ? detectQueryLanguage(initialQuery)
-          : undefined;
-        if (detected) {
-          const targetLocales = [...new Set(sourceLangMap.values())].filter(
-            (lang) => lang !== detected && !(detected === 'zh-Hans' && lang === 'zh-Hant'),
-          ).slice(0, 8);
-          const pendingLocales: string[] = [];
-          const trimmedQuery = initialQuery.trim();
-          for (const locale of targetLocales) {
-            const apiLocale = locale === 'zh-Hans' ? 'zh-CN' : locale === 'zh-Hant' ? 'zh-TW' : locale;
-            const known = knownTranslations[trimmedQuery]?.[apiLocale] ?? knownTranslations[trimmedQuery]?.[locale];
-            if (known) {
-              translatedByLang.set(locale, known);
-            } else {
-              pendingLocales.push(locale);
-            }
-          }
-          if (pendingLocales.length) {
-            try {
-              const res = await request<{ translations?: Record<string, string> }>('/api/v1/search/translate', {
-                method: 'POST',
-                body: JSON.stringify({ text: trimmedQuery, locales: pendingLocales, confirmed: true, automatic: true }),
-                signal: controller.signal,
-              });
-              for (const [locale, value] of Object.entries(res.translations ?? {})) {
-                const apiLocale = locale === 'zh-Hans' ? 'zh-CN' : locale === 'zh-Hant' ? 'zh-TW' : locale;
-                const clean = normalizeSearchTranslation(value, apiLocale) ?? String(value ?? '').trim();
-                if (clean && clean.toLowerCase() !== trimmedQuery.toLowerCase()) {
-                  translatedByLang.set(locale, clean);
-                }
-              }
-            } catch {
-              /* 翻译不可用或取消时静默回退原词，不阻塞搜索 */
-            }
-          }
-        }
-        const runWorker = async () => {
-          while (idx < eligibleMultiSources.length && !controller.signal.aborted) {
-            const src = eligibleMultiSources[idx++]!;
-            try {
-              const srcLang = sourceLangMap.get(src);
-              const translated = srcLang ? translatedByLang.get(srcLang) : undefined;
-              const effectiveKeywords = keywords ?? (translated ? [initialQuery.trim(), translated] : undefined);
-              const batch = await queryGroup(
-                src,
-                {
-                  query: initialQuery,
-                  keywords: effectiveKeywords,
-                  filters,
-                  scope: initialScope,
-                  ...parsedSelection,
-                  requestGeneration: current,
-                },
-                controller.signal,
-              );
-              if (controller.signal.aborted || current !== generation.current) return;
-              accumulatedItems.push(...batch.items);
-              accumulatedSources.push(...batch.sources);
-              groupBatches.current.set(src, batch);
-            } catch (err) {
-              if (controller.signal.aborted || current !== generation.current) return;
-              accumulatedSources.push(...failedSources(err, src));
-            } finally {
-              done++;
-              if (!controller.signal.aborted && current === generation.current) {
-                setStreamingProgress({ done, total: eligibleMultiSources.length });
-                setResults([...accumulatedItems]);
-                setSourceResults([...accumulatedSources]);
-              }
-            }
-          }
-        };
-        await Promise.all(Array.from({ length: Math.min(4, eligibleMultiSources.length) }, () => runWorker()));
-      })().finally(() => {
-        if (!controller.signal.aborted && current === generation.current) {
-          saveVisit(searchKey, { items: accumulatedItems, sources: accumulatedSources, groups: groupBatches.current });
-          setLoading(false);
-          setStreamingProgress(undefined);
-        }
+      runMultiSourceFanout({
+        searchKey,
+        sourcesToQuery: eligibleMultiSources,
+        allSourcesCount: eligibleMultiSources.length,
+        seedItems: [],
+        seedSources: [],
+        seedGroups: new Map(),
+        seedDone: 0,
+        parsedSelection,
+        filters,
+        keywords,
       });
       return () => abortRef.current?.abort();
     }
 
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const current = ++generation.current;
     setLoading(true);
     void api
       .search(
@@ -890,7 +1055,7 @@ function detectQueryLanguage(text: string): string | undefined {
           const sources = Array.isArray(value.sources)
             ? (value.sources as SearchStatus[])
             : [];
-          saveVisit(searchKey, { items, sources, nextCursor: value.page?.nextCursor });
+          saveVisit(searchKey, { items, sources, nextCursor: value.page?.nextCursor }, queryKey);
           setResults(items);
           setNextCursor(value.page?.nextCursor);
           setSourceResults(sources);
@@ -900,7 +1065,7 @@ function detectQueryLanguage(text: string): string | undefined {
         if (controller.signal.aborted || current !== generation.current) return;
         const sources = failedSources(reason, initialSource || undefined);
         if (sources.some(verificationIdOf)) {
-          saveVisit(searchKey, { items: [], sources });
+          saveVisit(searchKey, { items: [], sources }, queryKey);
           setSourceResults(sources);
         } else setError(reason);
       })
@@ -937,7 +1102,42 @@ function detectQueryLanguage(text: string): string | undefined {
 
   const repeatSearch = () => {
     searchVisits.delete(visitKey(initialFilters) ?? '');
+    recentVisitsByQuery.delete(queryKey);
+    setRemainingSources([]);
+    setPausedTotals(undefined);
     setExecution(value => value + 1);
+  };
+
+  const resumeRemainingSources = () => {
+    if (loading || !remainingSources.length) return;
+    let filters: WorkTag['filters'];
+    try {
+      if (initialFilters) filters = JSON.parse(initialFilters);
+    } catch {
+      return;
+    }
+    let keywords: string[] | undefined;
+    try {
+      if (initialKeywords) keywords = JSON.parse(initialKeywords);
+    } catch {
+      return;
+    }
+    const parsedSelection = JSON.parse(selection) as { sources?: string[]; mediaKind?: string; category?: string };
+    const totalCount = pausedTotals?.total ?? remainingSources.length + (pausedTotals?.done ?? 0);
+    const seedDone = Math.max(0, totalCount - remainingSources.length);
+    const searchKey = activeSearchKeyRef.current || ensureVisitKey(initialFilters);
+    runMultiSourceFanout({
+      searchKey,
+      sourcesToQuery: [...remainingSources],
+      allSourcesCount: totalCount,
+      seedItems: loadedResults,
+      seedSources: sourceResults,
+      seedGroups: groupBatches.current,
+      seedDone,
+      parsedSelection,
+      filters,
+      keywords,
+    });
   };
 
   const retrySource = async (source: string, inPlace = false) => {
@@ -1006,7 +1206,7 @@ function detectQueryLanguage(text: string): string | undefined {
     const sources = [...sourceResults.filter(status => status.source !== source), ...batch.sources];
     // 专用重读返回的下一页仍绑定原混合查询，包含恢复站点的后续页及积压结果。
     const cursor = initialSource ? batch.nextCursor : mixed && retryCursor ? batch.nextCursor ?? previous?.nextCursor : previous?.nextCursor;
-    saveVisit(key, { items, sources, groups, nextCursor: cursor });
+    saveVisit(key, { items, sources, groups, nextCursor: cursor, remainingSources }, queryKey);
     if (groups) groupBatches.current = groups;
     setNextCursor(cursor);
     setResults(items);
@@ -1030,8 +1230,12 @@ function detectQueryLanguage(text: string): string | undefined {
 
   const clear = () => {
     abortRef.current?.abort();
+    searchVisits.delete(visitKey(initialFilters) ?? '');
+    recentVisitsByQuery.delete(queryKey);
     setResults([]);
     setSourceResults([]);
+    setRemainingSources([]);
+    setPausedTotals(undefined);
     setNextCursor(undefined);
     setError(undefined);
     setLoading(false);
@@ -1075,8 +1279,45 @@ function detectQueryLanguage(text: string): string | undefined {
   };
 
   const setViewInUrl = (next: 'grid' | 'list' | 'grouped') => {
+    if (next === view) return;
+    const nextHref = submitUrl(initialQuery, initialScope, initialSource, initialCursor, initialLimit, next);
+    // Preserve already loaded search results across view switches (grouped <-> grid <-> list)
+    // so toggling presentation never discards results or re-queries every source.
+    if (loadedResults.length > 0 || sourceResults.length > 0) {
+      const canReuse = next !== 'grouped' || Boolean(initialSource) || groupBatches.current.size > 0;
+      if (canReuse) {
+        const nextFullHref = new URL(nextHref, window.location.origin).href;
+        const nextVisitKey = ensureVisitKey(initialFilters, nextFullHref);
+        const nextQueryKey = buildQueryCacheKey({
+          selection,
+          query: initialQuery,
+          keywords: initialKeywords,
+          scope: initialScope,
+          source: initialSource,
+          cursor: initialCursor,
+          limit: initialLimit,
+          view: next,
+          filters: initialFilters,
+          from,
+          to,
+        });
+        saveVisit(
+          nextVisitKey,
+          {
+            items: loadedResults,
+            sources: sourceResults,
+            groups: groupBatches.current.size ? new Map(groupBatches.current) : undefined,
+            nextCursor,
+            remainingSources,
+            totalSources: pausedTotals?.total ?? streamingProgress?.total,
+            doneSources: pausedTotals?.done ?? streamingProgress?.done,
+          },
+          nextQueryKey,
+        );
+      }
+    }
     setView(next);
-    navigate(submitUrl(initialQuery, initialScope, initialSource, initialCursor, initialLimit, next), true);
+    navigate(nextHref, true);
   };
 
   const scopeHref = (scope: string) => submitUrl(initialQuery, scope);
@@ -1200,6 +1441,19 @@ function detectQueryLanguage(text: string): string | undefined {
             ? t(categoryLabels[JSON.parse(selection).category] ?? JSON.parse(selection).category)
             : t('全部已启用站点'))}
         {streamingProgress ? ` · ${streamingProgress.done} / ${streamingProgress.total}` : ''}
+        {!loading && remainingSources.length > 0 && pausedTotals ? (
+          <>
+            {` · ${pausedTotals.done} / ${pausedTotals.total} `}
+            <button
+              type="button"
+              className="chip"
+              style={{ marginInlineStart: 6 }}
+              onClick={resumeRemainingSources}
+            >
+              {t('继续搜索剩余 {count} 站', { count: remainingSources.length })}
+            </button>
+          </>
+        ) : null}
       </p>
 
       <details

@@ -101,6 +101,11 @@ pub enum SourceFailure {
 type Result<T> = std::result::Result<T, SourceFailure>;
 
 #[uniffi::export]
+pub fn valid_model_endpoint(endpoint: String) -> bool {
+    park_net::valid_model_endpoint(&endpoint)
+}
+
+#[uniffi::export]
 pub fn valid_site_doh(endpoint: String) -> bool {
     park_net::valid_doh(&endpoint)
 }
@@ -632,7 +637,7 @@ fn open_source_service(
         persistent_cache: Default::default(),
         catalog: Arc::new(catalog),
         routes,
-        translations: Default::default(),
+        translations: std::sync::Mutex::new(translation::TranslationState::new(root)),
         covers: Default::default(),
     }))
 }

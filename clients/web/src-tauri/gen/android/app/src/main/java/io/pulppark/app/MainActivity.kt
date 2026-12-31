@@ -35,9 +35,16 @@ class MainActivity : TauriActivity() {
   private var primaryWebView: WebView? = null
   private var lastBackPressMs: Long = 0L
   private var browserWorker: AndroidBrowserWorker? = null
+  private var safImporter: AndroidSafImporter? = null
   @Volatile
   private var volumeKeyPagingEnabled: Boolean = false
   private var lastVolumeKeyDispatchMs: Long = 0L
+
+  private val openDocumentTreeLauncher = registerForActivityResult(
+    ActivityResultContracts.OpenDocumentTree()
+  ) { treeUri ->
+    safImporter?.onTreePicked(treeUri)
+  }
 
   private val siteAuthLauncher = registerForActivityResult(
     ActivityResultContracts.StartActivityForResult()
@@ -65,6 +72,12 @@ class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+
+    safImporter = AndroidSafImporter(
+      context = applicationContext,
+      runOnUi = { block -> runOnUiThread(block) },
+      getWebView = { primaryWebView },
+    )
 
     browserWorker = AndroidBrowserWorker(applicationContext).also { worker ->
       AndroidBrowserHost.register(worker.browser)
@@ -552,6 +565,30 @@ class MainActivity : TauriActivity() {
       } catch (_: Throwable) {
         false
       }
+    }
+
+    @JavascriptInterface
+    fun pickImportDirectory(format: String): Boolean {
+      val importer = safImporter ?: return false
+      importer.preparePick(format)
+      runOnUiThread {
+        try {
+          openDocumentTreeLauncher.launch(null)
+        } catch (_: Throwable) {
+          Toast.makeText(this@MainActivity, "无法打开系统文件夹选择器", Toast.LENGTH_SHORT).show()
+        }
+      }
+      return true
+    }
+
+    @JavascriptInterface
+    fun importPickedDirectory(payloadJson: String): Boolean {
+      return safImporter?.startImport(payloadJson) == true
+    }
+
+    @JavascriptInterface
+    fun cancelPickedDirectoryImport(): Boolean {
+      return safImporter?.cancelImport() == true
     }
   }
 }

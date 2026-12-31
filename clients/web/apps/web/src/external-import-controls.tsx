@@ -10,6 +10,13 @@ import {
 } from './api.js';
 import { CategoryCatalog, navigateClick } from './app/app-context.js';
 import { t } from './i18n.js';
+import {
+  cancelAndroidPickedDirectoryImport,
+  hasAndroidDirectoryPicker,
+  importAndroidPickedDirectory,
+  isAndroidTauri,
+  pickAndroidImportDirectory,
+} from './tauri-bridge.js';
 
 const msg = (reason: unknown) => (reason instanceof Error ? reason.message : t('操作未完成，请重试。'));
 const invalidate = () => window.dispatchEvent(new Event('hp:invalidate'));
@@ -85,11 +92,12 @@ export function NovelImportPanel({
   };
 
   const handleFilesSelected = (picked: FileList | null) => {
-    const list = Array.from(picked ?? []).filter((f) => /\.(txt|epub)$/i.test(f.name));
+    const raw = Array.from(picked ?? []);
+    const list = raw.filter((f) => /\.(txt|epub)$/i.test(f.name));
     setFiles(list);
     setResults([]);
     setPreview(undefined);
-    setError('');
+    setError(raw.length > 0 && list.length === 0 ? t('请选择 .txt 或 .epub 文件。') : '');
     if (list.length === 1) {
       setTitleOverride(list[0]!.name.replace(/\.(txt|epub)$/i, ''));
       void runPreview(list[0]!, autoSplit, chapterRegex);
@@ -140,7 +148,7 @@ export function NovelImportPanel({
         <input
           ref={fileInputRef}
           type="file"
-          accept=".txt,.epub,text/plain,application/epub+zip"
+          accept={isAndroidTauri() ? '*/*' : '.txt,.epub,text/plain,application/epub+zip'}
           multiple
           hidden
           disabled={busy}
@@ -466,11 +474,15 @@ function groupBrowserPickedFiles(picked: FileList): BrowserFolderWork[] {
 export function ExternalDirectoryImportPanel({ onDone }: { onDone?: () => void }) {
   const { items: categories } = useContext(CategoryCatalog);
   const folderInputRef = useRef<HTMLInputElement>(null);
+  const android = isAndroidTauri();
+  const useAndroidSaf = android && hasAndroidDirectoryPicker();
   const [dirPath, setDirPath] = useState('');
   const [format, setFormat] = useState<'auto' | 'ehviewer' | 'tachiyomi'>('auto');
   const [scanning, setScanning] = useState(false);
   const [scanResult, setScanResult] = useState<ScanDirectoryResult>();
   const [selectedPaths, setSelectedPaths] = useState<string[]>([]);
+  const [safSessionId, setSafSessionId] = useState('');
+  const [safRootName, setSafRootName] = useState('');
 
   const [labelMode, setLabelMode] = useState<'auto' | 'fixed' | 'none'>('auto');
   const [fixedLabel, setFixedLabel] = useState('');
@@ -483,6 +495,8 @@ export function ExternalDirectoryImportPanel({ onDone }: { onDone?: () => void }
   const [importProgress, setImportProgress] = useState('');
   const [importResult, setImportResult] = useState<DirectoryImportResult>();
   const [error, setError] = useState('');
+  const onDoneRef = useRef(onDone);
+  onDoneRef.current = onDone;
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -498,6 +512,101 @@ export function ExternalDirectoryImportPanel({ onDone }: { onDone?: () => void }
     return () => ctrl.abort();
   }, []);
 
+  useEffect(() => {
+    if (!android) return;
+    const onScan = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{
+          cancelled?: boolean;
+          error?: string;
+          sessionId?: string;
+          rootPath?: string;
+          rootName?: string;
+          detectedDbLabels?: number;
+          items?: ScanDirectoryResult['items'];
+        }>
+      ).detail;
+      setScanning(false);
+      if (!detail || detail.cancelled) return;
+      if (detail.error) {
+        setError(detail.error);
+        return;
+      }
+      const items = Array.isArray(detail.items) ? detail.items : [];
+      setSafSessionId(detail.sessionId ?? '');
+      setSafRootName(detail.rootName ?? detail.rootPath ?? '');
+      setScanResult({
+        rootPath: detail.rootPath ?? detail.rootName ?? '',
+        detectedDbLabels: Number(detail.detectedDbLabels ?? 0),
+        items,
+      });
+      setSelectedPaths(items.filter((i) => !i.alreadyImported).map((i) => i.path));
+      setFolderWorks([]);
+      setImportResult(undefined);
+      setError('');
+    };
+    const onProgress = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{
+          current?: number;
+          total?: number;
+          title?: string;
+        }>
+      ).detail;
+      if (detail?.current && detail?.total) {
+        setImportProgress(`${detail.current} / ${detail.total} · ${detail.title ?? ''}`);
+      }
+    };
+    const onImportDone = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{
+          error?: string;
+          cancelled?: boolean;
+          result?: DirectoryImportResult;
+        }>
+      ).detail;
+      setImporting(false);
+      setImportProgress('');
+      if (!detail) return;
+      if (detail.error) {
+        setError(detail.error);
+        return;
+      }
+      if (detail.result) {
+        setImportResult(detail.result);
+        invalidate();
+        if (!detail.cancelled) {
+          showToast(t('目录导入完成'), 'success');
+        }
+        onDoneRef.current?.();
+      }
+    };
+    window.addEventListener('hp:android-dir-scan', onScan);
+    window.addEventListener('hp:android-dir-import-progress', onProgress);
+    window.addEventListener('hp:android-dir-import-done', onImportDone);
+    return () => {
+      window.removeEventListener('hp:android-dir-scan', onScan);
+      window.removeEventListener('hp:android-dir-import-progress', onProgress);
+      window.removeEventListener('hp:android-dir-import-done', onImportDone);
+    };
+  }, [android]);
+
+  const runAndroidPickFolder = () => {
+    if (scanning || importing) return;
+    setError('');
+    setImportResult(undefined);
+    setScanResult(undefined);
+    setSelectedPaths([]);
+    setFolderWorks([]);
+    setSafSessionId('');
+    setSafRootName('');
+    setScanning(true);
+    if (!pickAndroidImportDirectory(format)) {
+      setScanning(false);
+      setError(t('无法打开系统文件夹选择器。'));
+    }
+  };
+
   const runScan = async () => {
     const trimmed = dirPath.trim();
     if (!trimmed || scanning) return;
@@ -505,6 +614,8 @@ export function ExternalDirectoryImportPanel({ onDone }: { onDone?: () => void }
     setError('');
     setImportResult(undefined);
     setScanResult(undefined);
+    setSafSessionId('');
+    setSafRootName('');
     try {
       const resp = await api.scanExternalDirectory(trimmed, format);
       setScanResult(resp.scan);
@@ -521,6 +632,22 @@ export function ExternalDirectoryImportPanel({ onDone }: { onDone?: () => void }
     setImporting(true);
     setError('');
     setImportResult(undefined);
+    if (safSessionId) {
+      const started = importAndroidPickedDirectory({
+        sessionId: safSessionId,
+        selectedPaths,
+        format,
+        labelMode,
+        downloadLabel: labelMode === 'fixed' ? fixedLabel.trim() || undefined : undefined,
+        favorite,
+        categoryIds: favorite ? selectedCategories : [],
+      });
+      if (!started) {
+        setImporting(false);
+        setError(t('文件夹授权已失效，请重新选择文件夹。'));
+      }
+      return;
+    }
     try {
       const resp = await api.importExternalDirectory({
         path: scanResult.rootPath,
@@ -623,15 +750,63 @@ export function ExternalDirectoryImportPanel({ onDone }: { onDone?: () => void }
               <option value="tachiyomi">Tachiyomi / Mihon</option>
             </select>
           </label>
-          <label className="ext-field-line">
-            <span>{t('本地目录路径')}</span>
-            <div className="ext-import-row" style={{ flex: 1 }}>
+          {useAndroidSaf ? (
+            <div className="ext-import-row">
+              <button
+                type="button"
+                className={scanResult && selectedPaths.length > 0 ? 'chip' : 'primary-link'}
+                disabled={scanning || importing}
+                onClick={runAndroidPickFolder}
+              >
+                {scanning ? t('正在扫描…') : t('选择本地文件夹')}
+              </button>
+              <span className="muted">
+                {safRootName
+                  ? safRootName
+                  : t('支持 EhViewer (.ehviewer 与数据库分类) 及 Tachiyomi / Mihon 多章目录与 CBZ')}
+              </span>
+            </div>
+          ) : (
+            <label className="ext-field-line">
+              <span>{t('本地目录路径')}</span>
+              <div className="ext-import-row" style={{ flex: 1 }}>
+                <input
+                  type="text"
+                  className="ext-text-input"
+                  value={dirPath}
+                  disabled={scanning || importing}
+                  placeholder="D:\Downloads\EhViewer  /  /storage/emulated/0/Mihon/downloads"
+                  onChange={(e) => setDirPath(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void runScan();
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  className={(scanResult && selectedPaths.length > 0) || folderWorks.length > 0 ? 'chip' : 'primary-link'}
+                  disabled={!dirPath.trim() || scanning || importing}
+                  onClick={() => void runScan()}
+                >
+                  {scanning ? t('正在扫描…') : t('扫描目录')}
+                </button>
+              </div>
+            </label>
+          )}
+        </div>
+
+        {useAndroidSaf ? (
+          <details className="ext-inline-details">
+            <summary>{t('手动输入目录路径')}</summary>
+            <div className="ext-import-row" style={{ marginTop: 8 }}>
               <input
                 type="text"
                 className="ext-text-input"
                 value={dirPath}
                 disabled={scanning || importing}
-                placeholder="D:\Downloads\EhViewer  /  /storage/emulated/0/Mihon/downloads"
+                placeholder="/storage/emulated/0/Mihon/downloads"
                 onChange={(e) => setDirPath(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
@@ -642,48 +817,52 @@ export function ExternalDirectoryImportPanel({ onDone }: { onDone?: () => void }
               />
               <button
                 type="button"
-                className={(scanResult && selectedPaths.length > 0) || folderWorks.length > 0 ? 'chip' : 'primary-link'}
+                className="chip"
                 disabled={!dirPath.trim() || scanning || importing}
                 onClick={() => void runScan()}
               >
                 {scanning ? t('正在扫描…') : t('扫描目录')}
               </button>
             </div>
-          </label>
-        </div>
-
-        <div className="ext-import-row">
-          <input
-            ref={folderInputRef}
-            type="file"
-            multiple
-            // @ts-expect-error webkitdirectory is standard in Chromium/WebView2/Safari
-            webkitdirectory=""
-            hidden
-            disabled={importing}
-            onChange={(event) => {
-              if (event.target.files?.length) {
-                const grouped = groupBrowserPickedFiles(event.target.files);
-                setFolderWorks(grouped);
-                setScanResult(undefined);
-                setImportResult(undefined);
-                setError(grouped.length ? '' : t('所选文件夹中未发现可导入的图片章节。'));
-              }
-              event.target.value = '';
-            }}
-          />
-          <button
-            type="button"
-            className="chip"
-            disabled={importing || scanning}
-            onClick={() => folderInputRef.current?.click()}
-          >
-            {t('或直接选择文件夹导入')}
-          </button>
-          <span className="muted">
-            {t('支持 EhViewer (.ehviewer 与数据库分类) 及 Tachiyomi / Mihon 多章目录与 CBZ')}
-          </span>
-        </div>
+          </details>
+        ) : !android ? (
+          <div className="ext-import-row">
+            <input
+              ref={folderInputRef}
+              type="file"
+              multiple
+              // @ts-expect-error webkitdirectory is standard in Chromium/WebView2/Safari
+              webkitdirectory=""
+              hidden
+              disabled={importing}
+              onChange={(event) => {
+                if (event.target.files?.length) {
+                  const grouped = groupBrowserPickedFiles(event.target.files);
+                  setFolderWorks(grouped);
+                  setScanResult(undefined);
+                  setImportResult(undefined);
+                  setError(grouped.length ? '' : t('所选文件夹中未发现可导入的图片章节。'));
+                }
+                event.target.value = '';
+              }}
+            />
+            <button
+              type="button"
+              className="chip"
+              disabled={importing || scanning}
+              onClick={() => folderInputRef.current?.click()}
+            >
+              {t('或直接选择文件夹导入')}
+            </button>
+            <span className="muted">
+              {t('支持 EhViewer (.ehviewer 与数据库分类) 及 Tachiyomi / Mihon 多章目录与 CBZ')}
+            </span>
+          </div>
+        ) : (
+          <p className="muted" style={{ margin: 0 }}>
+            {t('当前 Android 外壳不支持原生文件夹选择器，请更新应用安装包后使用文件夹导入。')}
+          </p>
+        )}
       </div>
 
       {scanResult ? (
@@ -731,7 +910,9 @@ export function ExternalDirectoryImportPanel({ onDone }: { onDone?: () => void }
                         <strong>{item.title}</strong>
                         <small className="muted">
                           {item.detectedFormat === 'ehviewer' ? 'EhViewer' : 'Tachiyomi'} ·{' '}
-                          {item.chapterCount} {t('章节')} · {item.pageCount} {t('页')} · {formatSize(item.bytes)}
+                          {item.chapterCount} {t('章节')}
+                          {item.pageCount > 0 ? ` · ${item.pageCount} ${t('页')}` : ''}
+                          {item.bytes > 0 ? ` · ${formatSize(item.bytes)}` : ''}
                           {item.suggestedLabel ? ` · ${t('下载分类')}：${item.suggestedLabel}` : ''}
                           {item.alreadyImported ? ` · ${t('已导入')}` : ''}
                         </small>
@@ -877,6 +1058,17 @@ export function ExternalDirectoryImportPanel({ onDone }: { onDone?: () => void }
             {importing
               ? t('正在导入…')
               : t('开始导入所选 ({count})', { count: selectedPaths.length })}
+          </button>
+        ) : null}
+        {importing && safSessionId ? (
+          <button
+            type="button"
+            className="chip"
+            onClick={() => {
+              cancelAndroidPickedDirectoryImport();
+            }}
+          >
+            {t('取消')}
           </button>
         ) : null}
         {folderWorks.length > 0 ? (

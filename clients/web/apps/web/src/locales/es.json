@@ -2515,5 +2515,13 @@
   "批量下载": "Descarga por lotes",
   "类型": "Tipo",
   "最低应用版本": "Versión mínima",
-  "最近检查：": "Última comprobación:"
+  "最近检查：": "Última comprobación:",
+  "继续搜索剩余 {count} 站": "Continuar con las {count} fuentes restantes",
+  "请选择 .txt 或 .epub 文件。": "Selecciona un archivo .txt o .epub.",
+  "无法打开系统文件夹选择器。": "No se pudo abrir el selector de carpetas del sistema.",
+  "文件夹授权已失效，请重新选择文件夹。": "El acceso a la carpeta expiró. Vuelve a seleccionarla.",
+  "选择本地文件夹": "Elegir carpeta local",
+  "手动输入目录路径": "Introducir ruta de carpeta manualmente",
+  "当前 Android 外壳不支持原生文件夹选择器，请更新应用安装包后使用文件夹导入。": "Esta versión de Android no admite el selector nativo de carpetas. Actualiza el APK para importar carpetas.",
+  "请选择 .cbz 或 .zip 格式的漫画文件。": "Selecciona un archivo de cómic .cbz o .zip."
 }

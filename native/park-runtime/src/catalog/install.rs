@@ -32,6 +32,59 @@ pub struct PluginPreview {
     pub existing: Option<Value>,
     code: String,
 }
+
+impl PluginPreview {
+    pub fn script_len(&self) -> usize {
+        self.code.len()
+    }
+
+    // Local imports use an empty URL in the personal source registry. Built-in
+    // restores also have an empty URL, but retain their trusted origin.
+    pub fn resets_private_state(&self, origin: &str) -> bool {
+        origin == "url"
+            && self.url.is_empty()
+            && self.repository_url.is_none()
+            && self.existing.is_some()
+    }
+
+    pub fn validate_origin(&self, origin: &str) -> Result<(), Error> {
+        let Some(old) = self.existing.as_ref() else {
+            return match origin {
+                "url" | "builtin" => Ok(()),
+                _ => Err(Error::Config),
+            };
+        };
+        let official = park_storage::plugins::is_official(old);
+        if origin == "builtin" && official {
+            // The explicit restore operation may return to an older bundled version.
+            return Ok(());
+        }
+        let current = release(old["version"].as_str().ok_or(Error::Config)?)?;
+        let next = release(self.manifest["version"].as_str().ok_or(Error::Config)?)?;
+        match origin {
+            "official" if official && next > current => Ok(()),
+            "url" if old["origin"] == "url" && next >= current => {
+                if self.resets_private_state(origin) {
+                    return Ok(());
+                }
+                let same_owner = match self.repository_url.as_deref() {
+                    Some(repo) => !repo.is_empty() && old["repositoryUrl"] == repo,
+                    None => {
+                        old["repositoryUrl"].is_null()
+                            && !self.url.is_empty()
+                            && old["url"] == self.url
+                    }
+                };
+                if same_owner {
+                    return Ok(());
+                }
+                Err(Error::Config)
+            }
+            _ => Err(Error::Config),
+        }
+    }
+}
+
 fn domains(manifest: &Value) -> Vec<String> {
     park_storage::cookies::declared_domains(manifest)
 }

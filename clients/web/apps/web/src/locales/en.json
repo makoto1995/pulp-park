@@ -2515,5 +2515,13 @@
   "批量下载": "Batch download",
   "类型": "Type",
   "最低应用版本": "Min app version",
-  "最近检查：": "Latest check:"
+  "最近检查：": "Latest check:",
+  "继续搜索剩余 {count} 站": "Continue remaining {count} sources",
+  "请选择 .txt 或 .epub 文件。": "Please select a .txt or .epub file.",
+  "无法打开系统文件夹选择器。": "Unable to open the system folder picker.",
+  "文件夹授权已失效，请重新选择文件夹。": "Folder access expired. Please select the folder again.",
+  "选择本地文件夹": "Choose local folder",
+  "手动输入目录路径": "Enter directory path manually",
+  "当前 Android 外壳不支持原生文件夹选择器，请更新应用安装包后使用文件夹导入。": "This Android build does not support the native folder picker yet. Update the APK to import folders.",
+  "请选择 .cbz 或 .zip 格式的漫画文件。": "Please select a .cbz or .zip comic file."
 }

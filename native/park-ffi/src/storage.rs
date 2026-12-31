@@ -58,6 +58,7 @@ impl Request {
 #[derive(uniffi::Object)]
 pub struct ProgressStore {
     ledger: Ledger,
+    pub(crate) block_undos: std::sync::Mutex<Vec<std::sync::Weak<crate::LibraryBlockUndo>>>,
     pub(crate) chats:
         std::sync::Mutex<std::collections::HashMap<String, std::sync::Weak<crate::TavernChat>>>,
     pub(crate) images: Arc<park_media::ImagePool>,
@@ -66,6 +67,14 @@ pub struct ProgressStore {
 }
 
 impl ProgressStore {
+    pub(crate) fn saved_settings(&self) -> Result<serde_json::Value> {
+        match std::fs::read(self.root.join("settings.json")) {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| StorageError::IoFailure),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(serde_json::json!({})),
+            Err(_) => Err(StorageError::IoFailure),
+        }
+    }
+
     pub(crate) fn lock(&self) -> Result<MutexGuard<'_, Connection>> {
         Ok(self.ledger.lock()?)
     }
@@ -220,6 +229,7 @@ impl ProgressStore {
             .clamp(2, 12);
         Ok(Arc::new(Self {
             ledger: Ledger::new(db)?,
+            block_undos: Default::default(),
             chats: Default::default(),
             images: park_media::ImagePool::new(16, image_concurrency as usize),
             image_cache_limit: settings["cacheLimitMb"]
@@ -248,15 +258,36 @@ impl ProgressStore {
             .ledger
             .turn_page(turn, &|| request.cancelled.is_cancelled())?)
     }
+    pub fn save_reading_progress(
+        &self,
+        turn: PageTurn,
+        finished: bool,
+        request: Arc<Request>,
+    ) -> Result<ChapterProgress> {
+        let (progress, _) = self
+            .ledger
+            .save_reading_progress(turn, finished, &|| request.cancelled.is_cancelled())?;
+        Ok(progress)
+    }
     pub fn turn_reader_page(
         &self,
         turn: PageTurn,
         delete_after_read: bool,
         request: Arc<Request>,
     ) -> Result<ChapterProgress> {
+        let finished = turn.page_index == turn.page_count.saturating_sub(1);
+        self.commit_reader_page(turn, finished, delete_after_read, request)
+    }
+    pub fn commit_reader_page(
+        &self,
+        turn: PageTurn,
+        finished: bool,
+        delete_after_read: bool,
+        request: Arc<Request>,
+    ) -> Result<ChapterProgress> {
         let (progress, became_read) = self
             .ledger
-            .turn_page_with_read_event(turn, &|| request.cancelled.is_cancelled())?;
+            .save_reading_progress(turn, finished, &|| request.cancelled.is_cancelled())?;
         if delete_after_read && became_read {
             let key = &progress.key;
             self.delete_finished_downloads(

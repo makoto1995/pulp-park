@@ -700,6 +700,7 @@ async fn save_history_inner(
     let dur_opt = body.get("duration").and_then(Value::as_f64);
     let text_offset = body.get("textOffset").and_then(Value::as_i64);
     let text_length = body.get("textLength").and_then(Value::as_i64);
+    let comic_finished = body.get("comicFinished").and_then(Value::as_bool);
 
     tokio::task::spawn_blocking(move || -> Result<(), ApiError> {
         if let Some(w) = st.get_cached_work(&source, &work_id) {
@@ -733,17 +734,21 @@ async fn save_history_inner(
             } else {
                 text_length.unwrap_or(0)
             };
-            let _ = st.store.turn_page(
-                PageTurn {
-                    key,
-                    history_chapter_id: Some(chapter_id.clone()),
-                    chapter_title: Some(chapter_id),
-                    page_index: p_idx,
-                    page_count: p_cnt,
-                    updated_ms: now,
-                },
-                Request::new(),
-            )?;
+            let turn = PageTurn {
+                key,
+                history_chapter_id: Some(chapter_id.clone()),
+                chapter_title: Some(chapter_id),
+                page_index: p_idx,
+                page_count: p_cnt,
+                updated_ms: now,
+            };
+            if let Some(finished) = comic_finished {
+                let _ = st
+                    .store
+                    .save_reading_progress(turn, finished, Request::new())?;
+            } else {
+                let _ = st.store.turn_page(turn, Request::new())?;
+            }
         }
         Ok(())
     })

@@ -1,25 +1,23 @@
 ## 中文
 
 ### 新增与改进
-- 全面重构桌面与移动端界面视觉与交互结构：统一 1px 细线分隔与留白层级，消除嵌套边框墙、冗余说明文字、装饰圆点与多主按钮冲突，全站数字进度与计数统一等宽对齐。
-- 重构离线与在线小说阅读器、视频/音声播放器控制面板与全屏短视频模式：小说工具栏改为分段控件与自动保存语速、目录升级统一抽屉，音视频线路与倍速改为直观分段切换，桌面短视频自动收起侧栏避免遮挡。
-- 重构设置页全部 14 个二级菜单、站点管理、单站配置与登录管理：外观与隐私开关即时生效，站点管理支持整行点击，单站配置扁平化为单列结构，登录弹窗改用内联确认避免二次弹窗。
-- 统一全站二级/三级弹窗与折叠面板：长标题详情、订阅创建器、文件分享、Cookie 清理与分类编辑全部升级为一致的自适应抽屉（AdaptiveSheet）；消除卡片菜单触发子弹窗时的多层嵌套，以及屏蔽预设、评论剧透/回复、反搜历史、标签词包与搜索范围中的多层折叠嵌套。
-- 完善相关作品封面整卡点击、搜索范围多站点滚动选择及中文媒体类型展示、播放列表与自动维护记录的站内无刷新跳转，并统一游戏资源与普通下载列表样式。
+- Android 端接入原生系统文件夹选择器（SAF `ACTION_OPEN_DOCUMENT_TREE`）：支持直接选择 EhViewer、Tachiyomi / Mihon 及本地漫画文件夹，零拷贝扫描元数据预览并逐部流式导入，同时支持进度显示与中途取消。
+- 吸纳上游共享核心加固与性能优化：支持备份预览与书库屏蔽撤销、SQLite 持久化译文与自定义内网/远程模型连接、预编译语句复用加速书库与阅读进度同步、漫画导出文件名长度限制与分卷防覆盖，以及离屏封面延迟申请媒体授权。
+- 更新 14 个官方站点插件（`missav` 主备域名与播放会话绑定、`ehentai`、`feedmrds`、`hanime1`、`gamcore`、`gelbooru`、`metadata-javdb`、`myfans`、`cosplaytele`、`nudecosplay`、`pixibb`、`sinparty`、`tubesafari`、`xiuren`）与运行时分批加载支持。
 
 ### 修复
-- 修复长标题下抽屉顶部关闭按钮被挤压竖排折行、作品卡片菜单内嵌套打开分类或原站互动确认弹窗、以及搜索媒体类型默认显示英文原词的问题。
-- 修复账号管理抽屉 React Hook 顺序异常、移动端离线小说顶底章节栏重复遮挡目录点击、以及备份与窄屏设置页横向溢出的问题。
+- 修复搜索结果页在流式多站查询中途或完成后点进详情再返回时重新发起搜索、丢失浏览位置的问题；返回后即刻原位恢复已加载结果，支持按需继续搜索剩余站点，且切换「站点分组 / 网格 / 列表」视图不再重复请求。
+- 修复 Android 端本地导入无法选择文件夹、以及部分机型上选择 `.cbz` / `.epub` / `.txt` 文件时系统文件选择器将目标文件灰掉不可选的问题。
+- 修复安装本地站点脚本后无法恢复备份、已删除章节重新下载后无法再次删除、无后缀 HLS 清单字节范围响应异常、以及订阅逐页查重与阅读进度分离保存边界问题。
 
 ## English
 
 ### Added & Improved
-- Overhauled desktop and mobile UI structure across all views: unified 1px hairline divisions, removed nested card borders, redundant helper copy, decorative status dots, and competing primary buttons, and enforced tabular numerals for counts and timers.
-- Redesigned offline and online novel readers, media player controls, and desktop short-video mode with segmented controls, instant speech-rate saving, unified chapter drawers, and distraction-free full-viewport playback.
-- Refactored all 14 settings sub-pages, source management, per-source settings, and login sheets: instant-save appearance and privacy toggles, full-row clickable site management, flattened per-source sections, and inline confirmations inside account sheets.
-- Unified remaining secondary/tertiary dialogs and disclosures on `AdaptiveSheet` (long titles, subscription builder, file export, cookie cleanup, category editing), eliminated nested modals when opening sub-sheets from work cards, and flattened nested `<details>` across block presets, comment spoilers/replies, reverse-search history, tag packs, and search scope.
-- Made related-work covers directly clickable, added a scrollable multi-source grid with localized media kinds in search scope, switched playlists/maintenance/game-download links to SPA navigation, and aligned game downloads with the frameless download list.
+- Added a native Android Storage Access Framework (`ACTION_OPEN_DOCUMENT_TREE`) directory picker and streaming importer for EhViewer, Tachiyomi / Mihon, and local comic folders with metadata-only scanning, per-work staged import, progress reporting, and cancellation.
+- Synced upstream shared core improvements: backup preview and library block undo, SQLite translation persistence with trusted local/LAN model support, cached SQLite statements for library and progress updates, comic export filename length limits and volume overwrite protection, and deferred media authorization for off-screen covers.
+- Updated 14 official source plugins (`missav` dual-domain & session-bound playback, `ehentai`, `feedmrds`, `hanime1`, `gamcore`, `gelbooru`, `metadata-javdb`, `myfans`, `cosplaytele`, `nudecosplay`, `pixibb`, `sinparty`, `tubesafari`, `xiuren`) and runtime first-batch feed streaming support.
 
 ### Fixes
-- Fixed drawer close buttons wrapping vertically next to long titles, nested modals triggered from work-card menus, and the untranslated default media kind in search filters.
-- Fixed a React hook ordering bug in the source account sheet, duplicate mobile chapter bars intercepting directory taps in the offline novel reader, and horizontal overflow on narrow mobile settings views.
+- Fixed returning from a work detail page to search results re-triggering the search and losing scroll position; partial and completed multi-source results are now cached incrementally and restored in place with an on-demand button to resume remaining sources, and switching between Grouped / Grid / List views reuses loaded results without refetching.
+- Fixed Android local directory import falling back to an unsupported file-only picker, and relaxed Android `<input type="file">` MIME filtering so `.cbz`, `.epub`, and `.txt` files remain selectable across devices.
+- Fixed backup restoration after installing local source scripts, re-deleting re-downloaded chapters, byte-range responses on extensionless HLS playlists, and separated comic resume position from finished state.

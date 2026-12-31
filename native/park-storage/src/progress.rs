@@ -143,11 +143,11 @@ pub const CHAPTERS: &str =
 
 fn lookup(db: &Connection, layout: &Layout, key: &ChapterKey) -> Result<Option<ChapterProgress>> {
     Ok(db
+        .prepare_cached(&format!(
+            "{} WHERE source=?1 AND work_id=?2 AND chapter_id=?3",
+            layout.chapters
+        ))?
         .query_row(
-            &format!(
-                "{} WHERE source=?1 AND work_id=?2 AND chapter_id=?3",
-                layout.chapters
-            ),
             params![key.source, key.work_id, key.chapter_id],
             row_progress,
         )
@@ -155,9 +155,9 @@ fn lookup(db: &Connection, layout: &Layout, key: &ChapterKey) -> Result<Option<C
 }
 
 fn ensure_work(db: &Connection, layout: &Layout, key: &ChapterKey) -> Result<()> {
-    let exists: bool = db.query_row(layout.work_exists, params![key.source, key.work_id], |r| {
-        r.get(0)
-    })?;
+    let exists: bool = db
+        .prepare_cached(layout.work_exists)?
+        .query_row(params![key.source, key.work_id], |r| r.get(0))?;
     if exists {
         return Ok(());
     }
@@ -281,7 +281,24 @@ impl Ledger {
         turn: PageTurn,
         cancelled: &impl Fn() -> bool,
     ) -> Result<(ChapterProgress, bool)> {
-        if turn.page_index < 0 || turn.page_index >= turn.page_count || turn.updated_ms < 0 {
+        let finished = turn.page_index == turn.page_count.saturating_sub(1);
+        self.save_reading_progress(turn, finished, cancelled)
+    }
+
+    // A reader may finish a spread while its resume point is the first page,
+    // or reach the last page before its image is ready.
+    pub fn save_reading_progress(
+        &self,
+        turn: PageTurn,
+        finished: bool,
+        cancelled: &impl Fn() -> bool,
+    ) -> Result<(ChapterProgress, bool)> {
+        // A completed two-page spread resumes at the penultimate page.
+        if turn.page_index < 0
+            || turn.page_index >= turn.page_count
+            || turn.updated_ms < 0
+            || (finished && turn.page_index < turn.page_count - 2)
+        {
             return Err(Error::InvalidProgress);
         }
         let mut db = self.lock()?;
@@ -295,6 +312,7 @@ impl Ledger {
                 return if old.page_updated_ms == Some(turn.updated_ms)
                     && old.page_index == turn.page_index
                     && old.page_count == turn.page_count
+                    && (!finished || already_read)
                 {
                     Ok((old, false))
                 } else {
@@ -303,23 +321,18 @@ impl Ledger {
             }
         }
         ensure_work(&tx, self.layout, key)?;
-        let finished = turn.page_index == turn.page_count - 1;
-        tx.execute(
-            self.layout.set_page,
-            params![
-                key.source,
-                key.work_id,
-                key.chapter_id,
-                turn.chapter_title,
-                turn.page_index,
-                turn.page_count,
-                turn.updated_ms,
-                finished
-            ],
-        )?;
-        tx.execute(
-            self.layout.page_history,
-            params![
+        tx.prepare_cached(self.layout.set_page)?.execute(params![
+            key.source,
+            key.work_id,
+            key.chapter_id,
+            turn.chapter_title,
+            turn.page_index,
+            turn.page_count,
+            turn.updated_ms,
+            finished
+        ])?;
+        tx.prepare_cached(self.layout.page_history)?
+            .execute(params![
                 key.source,
                 key.work_id,
                 turn.updated_ms,
@@ -327,8 +340,7 @@ impl Ledger {
                 turn.chapter_title,
                 turn.page_index,
                 turn.page_count
-            ],
-        )?;
+            ])?;
         Ok((
             commit_progress(tx, self.layout, key, cancelled)?,
             finished && !already_read,
@@ -379,9 +391,8 @@ impl Ledger {
         }
         ensure_work(&tx, self.layout, origin.unwrap_or(key))?;
         let finished = duration > 0 && position.seconds >= duration;
-        tx.execute(
-            self.layout.set_position,
-            params![
+        tx.prepare_cached(self.layout.set_position)?
+            .execute(params![
                 key.source,
                 key.work_id,
                 key.chapter_id,
@@ -390,19 +401,16 @@ impl Ledger {
                 duration,
                 position.updated_ms,
                 finished
-            ],
-        )?;
-        tx.execute(
-            self.layout.position_history,
-            params![
+            ])?;
+        tx.prepare_cached(self.layout.position_history)?
+            .execute(params![
                 key.source,
                 key.work_id,
                 position.updated_ms,
                 key.chapter_id,
                 position.chapter_title,
                 position.seconds
-            ],
-        )?;
+            ])?;
         commit_progress(tx, self.layout, key, cancelled)
     }
 }
@@ -425,15 +433,11 @@ pub(crate) fn record_chapter(
 ) -> Result<ChapterProgress> {
     let chapter = lookup(tx, layout, key)?.ok_or(Error::CorruptDatabase)?;
     let payload = serde_json::to_string(&chapter).map_err(|_| Error::InvalidProgress)?;
-    tx.execute(
-        "INSERT INTO park_progress_events(payload) VALUES(?)",
-        [payload],
-    )?;
+    tx.prepare_cached("INSERT INTO park_progress_events(payload) VALUES(?)")?
+        .execute([payload])?;
     let revision = tx.last_insert_rowid();
-    tx.execute(
-        "DELETE FROM park_progress_events WHERE revision<=?",
-        [revision - 256],
-    )?;
+    tx.prepare_cached("DELETE FROM park_progress_events WHERE revision<=?")?
+        .execute([revision - 256])?;
     Ok(chapter)
 }
 
@@ -441,18 +445,18 @@ const LIBRARY:Layout=Layout {
 download_work:true,
 chapters: CHAPTERS,
 work_exists: "SELECT EXISTS(SELECT 1 FROM works WHERE source=? AND id=?)",
-set_page: "INSERT INTO chapters(source,work_id,chapter_id,title,last_page,page_count,progress_updated_at,read,date_read)
-            VALUES(?1,?2,?3,COALESCE(?4,''),?5,?6,?7,?8,CASE WHEN ?8 THEN ?7 END)
+set_page: "INSERT INTO chapters(source,work_id,chapter_id,title,last_page,page_count,progress_updated_at,read,date_read,reading_started)
+            VALUES(?1,?2,?3,COALESCE(?4,''),?5,?6,?7,?8,CASE WHEN ?8 THEN ?7 END,1)
             ON CONFLICT(source,work_id,chapter_id) DO UPDATE SET last_page=excluded.last_page,
-            page_count=excluded.page_count,progress_updated_at=excluded.progress_updated_at,
+            page_count=excluded.page_count,progress_updated_at=excluded.progress_updated_at,reading_started=1,
             read=chapters.read OR excluded.read,date_read=COALESCE(chapters.date_read,excluded.date_read)",
 page_history: "INSERT INTO history(source,work_id,time,chapter_id,chapter_title,page,page_count)
             VALUES(?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(source,work_id) DO UPDATE SET
             time=excluded.time,chapter_id=excluded.chapter_id,chapter_title=excluded.chapter_title,
             page=excluded.page,page_count=excluded.page_count WHERE excluded.time>=history.time",
-set_position: "INSERT INTO chapters(source,work_id,chapter_id,title,position,duration,position_updated_at,read,date_read) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,CASE WHEN ?8 THEN ?7 END)
+set_position: "INSERT INTO chapters(source,work_id,chapter_id,title,position,duration,position_updated_at,read,date_read,reading_started) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,CASE WHEN ?8 THEN ?7 END,1)
             ON CONFLICT(source,work_id,chapter_id) DO UPDATE SET position=excluded.position,duration=CASE WHEN excluded.duration>0 THEN excluded.duration ELSE chapters.duration END,
-            position_updated_at=excluded.position_updated_at,read=chapters.read OR excluded.read,date_read=COALESCE(chapters.date_read,excluded.date_read)",
+            position_updated_at=excluded.position_updated_at,reading_started=1,read=chapters.read OR excluded.read,date_read=COALESCE(chapters.date_read,excluded.date_read)",
 // 详情可能先创建只有访问时间的行；首次播放器检查点可补齐它，但不倒退访问排序或覆盖较新的实际进度。
 position_history: "INSERT INTO history(source,work_id,time,chapter_id,chapter_title,position) VALUES(?1,?2,?3,?4,?5,?6)
             ON CONFLICT(source,work_id) DO UPDATE SET time=MAX(history.time,excluded.time),chapter_id=excluded.chapter_id,chapter_title=excluded.chapter_title,position=excluded.position,page=0,page_count=0

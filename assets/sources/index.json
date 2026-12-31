@@ -140,7 +140,7 @@
     {
       "key": "feedmrds",
       "name": "每日大赛",
-      "version": "0.0.17",
+      "version": "0.0.20",
       "type": "article",
       "category": "feed",
       "file": "feedmrds.js",
@@ -160,7 +160,7 @@
     {
       "key": "pixibb",
       "name": "PixiBB",
-      "version": "0.0.13",
+      "version": "0.0.14",
       "type": "comic",
       "category": "gallery",
       "file": "pixibb.js",
@@ -170,7 +170,7 @@
     {
       "key": "xiuren",
       "name": "秀人网",
-      "version": "0.0.10",
+      "version": "0.0.12",
       "type": "comic",
       "category": "gallery",
       "file": "xiuren.js",
@@ -190,7 +190,7 @@
     {
       "key": "cosplaytele",
       "name": "CosplayTele",
-      "version": "0.0.7",
+      "version": "0.0.9",
       "type": "comic",
       "category": "gallery",
       "file": "cosplaytele.js",
@@ -200,7 +200,7 @@
     {
       "key": "nudecosplay",
       "name": "NudeCosplay",
-      "version": "0.0.7",
+      "version": "0.0.9",
       "type": "comic",
       "category": "gallery",
       "file": "nudecosplay.js",
@@ -230,7 +230,7 @@
     {
       "key": "gelbooru",
       "name": "Gelbooru",
-      "version": "0.0.14",
+      "version": "0.0.15",
       "type": "comic",
       "category": "illustration",
       "file": "gelbooru.js",
@@ -250,7 +250,7 @@
     {
       "key": "ehentai",
       "name": "E-Hentai",
-      "version": "0.0.28",
+      "version": "0.0.30",
       "type": "comic",
       "category": "doujin",
       "file": "ehentai.js",
@@ -300,7 +300,7 @@
     {
       "key": "hanime1",
       "name": "Hanime1",
-      "version": "0.0.15",
+      "version": "0.0.17",
       "type": "video",
       "category": "anime",
       "file": "hanime1.js",
@@ -350,7 +350,7 @@
     {
       "key": "missav",
       "name": "MissAV",
-      "version": "0.0.17",
+      "version": "0.0.20",
       "type": "video",
       "category": "jav",
       "file": "missav.js",
@@ -470,7 +470,7 @@
     {
       "key": "tubesafari",
       "name": "TubeSafari",
-      "version": "0.0.11",
+      "version": "0.0.13",
       "type": "video",
       "category": "adult",
       "file": "tubesafari.js",
@@ -750,7 +750,7 @@
     {
       "key": "sinparty",
       "name": "SinParty",
-      "version": "0.0.8",
+      "version": "0.0.9",
       "type": "video",
       "category": "live",
       "file": "sinparty.js",
@@ -790,7 +790,7 @@
     {
       "key": "myfans",
       "name": "myfans.jp",
-      "version": "0.0.14",
+      "version": "0.0.16",
       "type": "comic",
       "category": "other",
       "file": "myfans.js",
@@ -1018,7 +1018,7 @@
     {
       "key": "gamcore",
       "name": "Gamcore",
-      "version": "0.0.6",
+      "version": "0.0.7",
       "type": "game",
       "category": "onlineGame",
       "file": "gamcore.js",
@@ -1176,7 +1176,7 @@
     {
       "key": "metadata-javdb",
       "name": "JavDB",
-      "version": "0.0.6",
+      "version": "0.0.7",
       "minAppVersion": "0.11.0",
       "type": "video",
       "category": "jav",

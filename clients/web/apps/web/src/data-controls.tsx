@@ -1925,6 +1925,7 @@ export function ImportComic() {
     setError('');
     setNotice(t('正在检查漫画文件…'));
     try {
+      if (!/\.(cbz|zip)$/i.test(file.name)) throw Error(t('请选择 .cbz 或 .zip 格式的漫画文件。'));
       if (file.size > 256 * 1024 * 1024) throw Error(t('CBZ文件不能超过256MiB。'));
       await api.importCbzFile(file);
       changed();
@@ -1942,7 +1943,7 @@ export function ImportComic() {
       <h2>{t('导入CBZ漫画')}</h2>
       <FilePicker
         label={t('选择CBZ文件')}
-        accept=".cbz,application/zip,application/vnd.comicbook+zip"
+        accept={isAndroidTauri() ? '*/*' : '.cbz,application/zip,application/vnd.comicbook+zip'}
         disabled={busy}
         onChange={(event) => {
           const file = event.target.files?.[0];

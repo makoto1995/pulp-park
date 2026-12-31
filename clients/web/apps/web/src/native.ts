@@ -365,7 +365,7 @@ export function useScrollRestoration(routeKey: string, incognito: boolean | unde
         }
         return;
       }
-      if (target === 0 || document.documentElement.scrollHeight >= target + window.innerHeight) {
+      if (target === 0 || document.documentElement.scrollHeight + 8 >= target + window.innerHeight) {
         finish();
         window.scrollTo({ top: target, behavior: 'auto' });
       }

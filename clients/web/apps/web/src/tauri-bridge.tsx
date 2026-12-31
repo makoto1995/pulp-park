@@ -26,6 +26,9 @@ type AndroidNativeBridge = {
   shareTextToPackage?: (text: string, subject: string, packageName: string) => boolean;
   openExternalLink?: (url: string, referer: string) => boolean;
   openExternalUrl?: (url: string) => boolean;
+  pickImportDirectory?: (format: string) => boolean;
+  importPickedDirectory?: (payloadJson: string) => boolean;
+  cancelPickedDirectoryImport?: () => boolean;
 };
 
 export const TAURITAVERN_ANDROID_PACKAGE = 'com.tauritavern.client';
@@ -172,6 +175,60 @@ export async function openExternalUrl(url: string, referer?: string): Promise<bo
     return true;
   }
   return false;
+}
+
+/** Detects whether the Android native SAF folder picker bridge is available. */
+export function hasAndroidDirectoryPicker(): boolean {
+  const bridge = getAndroidBridge();
+  return Boolean(bridge?.pickImportDirectory && bridge?.importPickedDirectory);
+}
+
+/** Launches Android's native ACTION_OPEN_DOCUMENT_TREE folder picker for local manga/EhViewer imports. */
+export function pickAndroidImportDirectory(format: 'auto' | 'ehviewer' | 'tachiyomi' = 'auto'): boolean {
+  const bridge = getAndroidBridge();
+  if (!bridge?.pickImportDirectory) return false;
+  try {
+    return bridge.pickImportDirectory(format) === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Starts streaming SAF directory import on Android via local loopback Rust API. */
+export function importAndroidPickedDirectory(payload: {
+  sessionId: string;
+  selectedPaths: string[];
+  format: 'auto' | 'ehviewer' | 'tachiyomi';
+  labelMode: 'auto' | 'fixed' | 'none';
+  downloadLabel?: string;
+  favorite?: boolean;
+  categoryIds?: string[];
+}): boolean {
+  const bridge = getAndroidBridge();
+  if (!bridge?.importPickedDirectory) return false;
+  try {
+    return (
+      bridge.importPickedDirectory(
+        JSON.stringify({
+          ...payload,
+          apiBaseUrl: window.location.origin,
+        }),
+      ) === true
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Cancels an active Android SAF directory import job. */
+export function cancelAndroidPickedDirectoryImport(): boolean {
+  const bridge = getAndroidBridge();
+  if (!bridge?.cancelPickedDirectoryImport) return false;
+  try {
+    return bridge.cancelPickedDirectoryImport() === true;
+  } catch {
+    return false;
+  }
 }
 
 /** Detects whether the frontend is running inside a Tauri v2 desktop/mobile webview. */
