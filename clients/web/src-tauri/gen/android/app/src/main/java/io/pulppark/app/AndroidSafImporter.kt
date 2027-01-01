@@ -2,6 +2,7 @@ package io.pulppark.app
 
 import android.content.Context
 import android.content.Intent
+import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.webkit.WebView
@@ -59,6 +60,7 @@ class AndroidSafImporter(
     val rootName: String,
     val format: String,
     val dbFiles: List<SafEntry>,
+    val detectedDbLabels: Int,
     val works: Map<String, SafWorkRecord>,
   )
 
@@ -126,7 +128,7 @@ class AndroidSafImporter(
           .put("sessionId", session.sessionId)
           .put("rootPath", session.rootName)
           .put("rootName", session.rootName)
-          .put("detectedDbLabels", session.dbFiles.size)
+          .put("detectedDbLabels", session.detectedDbLabels)
           .put("items", itemsJson)
         dispatchEvent("hp:android-dir-scan", payload)
       } catch (t: Throwable) {
@@ -217,7 +219,8 @@ class AndroidSafImporter(
             break
           }
           val work = session.works[key] ?: continue
-          val stageRoot = File(jobDir, "w_$index")
+          val stageContainer = File(jobDir, "item_$index")
+          val stageRoot = File(stageContainer, "download")
           try {
             dispatchEvent(
               "hp:android-dir-import-progress",
@@ -257,14 +260,20 @@ class AndroidSafImporter(
             )
 
             val effectiveFormat = if (requestedFormat == "auto") work.detectedFormat else requestedFormat
+            val resolvedLabel = when (labelMode) {
+              "none" -> ""
+              "fixed" -> downloadLabel
+              else -> work.suggestedLabel?.trim().orEmpty().ifBlank { downloadLabel }
+            }
             val reqBody = JSONObject()
               .put("path", stageRoot.absolutePath)
               .put("format", effectiveFormat)
+              .put("titleOverride", work.title)
               .put("labelMode", labelMode)
               .put("favorite", favorite)
               .put("categoryIds", categoryIds)
-            if (downloadLabel.isNotEmpty()) {
-              reqBody.put("downloadLabel", downloadLabel)
+            if (resolvedLabel.isNotEmpty()) {
+              reqBody.put("downloadLabel", resolvedLabel)
             }
 
             val (statusCode, respText) = postLoopbackJson(
@@ -313,7 +322,7 @@ class AndroidSafImporter(
             failed++
             errorsOut.put("${work.title}: ${t.message ?: "导入失败"}")
           } finally {
-            runCatching { stageRoot.deleteRecursively() }
+            runCatching { stageContainer.deleteRecursively() }
           }
         }
 
@@ -361,17 +370,25 @@ class AndroidSafImporter(
       rootDocId.substringAfterLast(':').substringAfterLast('/').ifBlank { "Selected Folder" }
     }
     val rootChildren = listChildren(treeUri, rootDocId)
-    val dbFiles = rootChildren.filter { !it.isDir && isSqliteFilename(it.name) }
+    val dbFiles = mutableListOf<SafEntry>()
+    dbFiles.addAll(rootChildren.filter { !it.isDir && isSqliteFilename(it.name) })
+    rootChildren
+      .firstOrNull { it.isDir && it.name.equals("databases", ignoreCase = true) }
+      ?.let { dbDir ->
+        dbFiles.addAll(listChildren(treeUri, dbDir.docId).filter { !it.isDir && isSqliteFilename(it.name) })
+      }
+    val dbLabels = readEhViewerDbLabels(treeUri, dbFiles)
     val works = LinkedHashMap<String, SafWorkRecord>()
 
     val allowEh = format == "auto" || format == "ehviewer"
     val allowTachi = format == "auto" || format == "tachiyomi"
+    val rootLabel = meaningfulDirLabel(rootName)
 
     // Case 0: root itself is a single EhViewer gallery
     if (allowEh) {
-      inspectEhViewerDir(treeUri, rootDocId, rootName, listOf(rootName), null, rootChildren)?.let { w ->
+      inspectEhViewerDir(treeUri, rootDocId, rootName, listOf(rootName), null, rootChildren, dbLabels)?.let { w ->
         works[w.key] = w
-        return SafSession(UUID.randomUUID().toString(), treeUri, rootName, format, dbFiles, works)
+        return SafSession(UUID.randomUUID().toString(), treeUri, rootName, format, dbFiles, dbLabels.size, works)
       }
     }
 
@@ -382,7 +399,7 @@ class AndroidSafImporter(
     if (allowTachi && (rootHasDetails || rootHasDirectImages || rootHasDirectArchives)) {
       inspectTachiyomiDir(treeUri, rootDocId, rootName, listOf(rootName), null, rootChildren)?.let { w ->
         works[w.key] = w
-        return SafSession(UUID.randomUUID().toString(), treeUri, rootName, format, dbFiles, works)
+        return SafSession(UUID.randomUUID().toString(), treeUri, rootName, format, dbFiles, dbLabels.size, works)
       }
     }
 
@@ -392,7 +409,7 @@ class AndroidSafImporter(
 
       // 1A: <root>/<gid>-<title>
       if (allowEh) {
-        val eh = inspectEhViewerDir(treeUri, d1.docId, d1.name, listOf(d1.name), null, d1Children)
+        val eh = inspectEhViewerDir(treeUri, d1.docId, d1.name, listOf(d1.name), rootLabel, d1Children, dbLabels)
         if (eh != null) {
           works[eh.key] = eh
           continue
@@ -400,13 +417,14 @@ class AndroidSafImporter(
       }
 
       val level2Dirs = d1Children.filter { it.isDir && !isIgnoredDirName(it.name) }
+      val d1Label = meaningfulDirLabel(d1.name) ?: rootLabel
 
       // 1B: <root>/<Label>/<gid>-<title>
       if (allowEh && level2Dirs.isNotEmpty()) {
         val ehChildren = mutableListOf<SafWorkRecord>()
         for (d2 in level2Dirs) {
           val d2Children = listChildren(treeUri, d2.docId)
-          inspectEhViewerDir(treeUri, d2.docId, d2.name, listOf(d1.name, d2.name), d1.name, d2Children)?.let {
+          inspectEhViewerDir(treeUri, d2.docId, d2.name, listOf(d1.name, d2.name), d1Label, d2Children, dbLabels)?.let {
             ehChildren.add(it)
           }
         }
@@ -439,19 +457,59 @@ class AndroidSafImporter(
 
       if (d1IsSourceFolder) {
         for ((d2, d2Children) in d2ChildrenMap) {
-          inspectTachiyomiDir(treeUri, d2.docId, d2.name, listOf(d1.name, d2.name), d1.name, d2Children)?.let {
+          inspectTachiyomiDir(treeUri, d2.docId, d2.name, listOf(d1.name, d2.name), d1Label, d2Children)?.let {
             works[it.key] = it
           }
         }
       } else {
         // 1D: <root>/<Manga>/<Chapter>/imgs or <root>/<Manga>/imgs
-        inspectTachiyomiDir(treeUri, d1.docId, d1.name, listOf(d1.name), null, d1Children)?.let {
+        inspectTachiyomiDir(treeUri, d1.docId, d1.name, listOf(d1.name), rootLabel, d1Children)?.let {
           works[it.key] = it
         }
       }
     }
 
-    return SafSession(UUID.randomUUID().toString(), treeUri, rootName, format, dbFiles, works)
+    return SafSession(UUID.randomUUID().toString(), treeUri, rootName, format, dbFiles, dbLabels.size, works)
+  }
+
+  private fun readEhViewerDbLabels(treeUri: Uri, dbFiles: List<SafEntry>): Map<String, String> {
+    if (dbFiles.isEmpty()) return emptyMap()
+    val tmpDir = File(context.cacheDir, "saf-import/db-scan-${UUID.randomUUID()}")
+    val map = LinkedHashMap<String, String>()
+    try {
+      tmpDir.mkdirs()
+      val queries = listOf(
+        "SELECT CAST(GID AS TEXT), LABEL FROM DOWNLOADS WHERE LABEL IS NOT NULL AND TRIM(LABEL) != ''",
+        "SELECT CAST(gid AS TEXT), label FROM downloads WHERE label IS NOT NULL AND TRIM(label) != ''",
+        "SELECT CAST(GID AS TEXT), LABEL FROM DOWNLOAD_INFO WHERE LABEL IS NOT NULL AND TRIM(LABEL) != ''",
+      )
+      for (entry in dbFiles) {
+        if (entry.size !in 1L..(64L * 1024L * 1024L)) continue
+        val tempDb = File(tmpDir, sanitizeSegment(entry.name, "ehviewer.db"))
+        if (!copySafFile(treeUri, entry.docId, tempDb)) continue
+        runCatching {
+          SQLiteDatabase.openDatabase(tempDb.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            for (sql in queries) {
+              runCatching {
+                db.rawQuery(sql, null).use { cursor ->
+                  while (cursor.moveToNext()) {
+                    val gid = cursor.getString(0)?.trim().orEmpty()
+                    val label = cursor.getString(1)?.trim().orEmpty().take(64)
+                    if (gid.isNotEmpty() && label.isNotEmpty()) {
+                      map[gid] = label
+                    }
+                  }
+                }
+              }
+              if (map.isNotEmpty()) return map
+            }
+          }
+        }
+      }
+    } finally {
+      runCatching { tmpDir.deleteRecursively() }
+    }
+    return map
   }
 
   private fun inspectEhViewerDir(
@@ -461,6 +519,7 @@ class AndroidSafImporter(
     stagingRelParts: List<String>,
     parentLabel: String?,
     children: List<SafEntry>,
+    dbLabels: Map<String, String>,
   ): SafWorkRecord? {
     val ehEntry = children.firstOrNull { !it.isDir && it.name.equals(".ehviewer", ignoreCase = true) }
     val ehMatch = Regex("^(\\d{1,12})-(.+)$").matchEntire(folderName)
@@ -473,15 +532,36 @@ class AndroidSafImporter(
     var gid: String? = ehMatch?.groupValues?.getOrNull(1)
 
     if (ehEntry != null && ehEntry.size <= 512L * 1024L) {
-      readSmallUtf8(treeUri, ehEntry.docId)?.let { raw ->
-        val lines = raw.lines().map { it.trim() }
-        if (lines.size >= 6) {
-          val g = lines.getOrNull(2).orEmpty()
-          if (g.isNotEmpty() && g.all { it.isDigit() }) gid = g
-          val tEn = lines.getOrNull(5).orEmpty()
-          val tJp = lines.getOrNull(6).orEmpty()
-          if (tJp.isNotEmpty()) title = tJp
-          else if (tEn.isNotEmpty()) title = tEn
+      readSmallCleanUtf8(treeUri, ehEntry.docId)?.let { raw ->
+        val trimmed = raw.trim()
+        if (trimmed.startsWith("{")) {
+          runCatching {
+            val obj = JSONObject(trimmed)
+            val g = obj.optString("gid").trim().takeIf { it.isNotEmpty() && it.all { c -> c.isDigit() } }
+            if (g != null) gid = g
+            val tJp = obj.optString("titleJpn").ifBlank { obj.optString("title_jpn") }.trim()
+            val tEn = obj.optString("title").trim()
+            if (isUsableEhTitle(tJp)) title = tJp
+            else if (isUsableEhTitle(tEn)) title = tEn
+          }
+        } else {
+          val lines = raw.lines().map { it.trim() }
+          if (lines.size >= 4 && lines[0].equals("VERSION2", ignoreCase = true)) {
+            val g = lines.getOrNull(2).orEmpty()
+            if (g.isNotEmpty() && g.all { it.isDigit() }) gid = g
+            val line5 = lines.getOrNull(5).orEmpty()
+            val line6 = lines.getOrNull(6).orEmpty()
+            val line8 = lines.getOrNull(8).orEmpty()
+            val isSpiderInfo = isSignedInteger(line5) ||
+              isSignedInteger(line6) ||
+              isEhPTokenLine(line5) ||
+              isEhPTokenLine(line6) ||
+              isEhPTokenLine(line8)
+            if (!isSpiderInfo) {
+              if (isUsableEhTitle(line6)) title = line6
+              else if (isUsableEhTitle(line5)) title = line5
+            }
+          }
         }
       }
     }
@@ -489,6 +569,9 @@ class AndroidSafImporter(
     val totalBytes = images.sumOf { it.size.coerceAtLeast(0L) }
     val hasCover = children.any { !it.isDir && isCoverFilename(it.name) }
     val key = stagingRelParts.joinToString("/")
+    val suggested = gid?.let { dbLabels[it] }
+      ?: parentLabel?.trim()?.takeIf { it.isNotEmpty() }
+      ?: "EhViewer"
     return SafWorkRecord(
       key = key,
       workDocId = dirDocId,
@@ -497,7 +580,7 @@ class AndroidSafImporter(
       detectedFormat = "ehviewer",
       title = title,
       sourceName = "EhViewer",
-      suggestedLabel = parentLabel?.trim()?.takeIf { it.isNotEmpty() },
+      suggestedLabel = suggested,
       gid = gid,
       chapterCount = 1,
       pageCount = images.size,
@@ -569,6 +652,7 @@ class AndroidSafImporter(
 
     val hasCover = children.any { !it.isDir && isCoverFilename(it.name) }
     val key = stagingRelParts.joinToString("/")
+    val suggested = sourceLabel?.trim()?.takeIf { it.isNotEmpty() } ?: "Tachiyomi"
     return SafWorkRecord(
       key = key,
       workDocId = dirDocId,
@@ -577,7 +661,7 @@ class AndroidSafImporter(
       detectedFormat = "tachiyomi",
       title = title,
       sourceName = sourceLabel?.trim()?.takeIf { it.isNotEmpty() } ?: "Tachiyomi / Mihon",
-      suggestedLabel = sourceLabel?.trim()?.takeIf { it.isNotEmpty() },
+      suggestedLabel = suggested,
       gid = null,
       chapterCount = chapterCount,
       pageCount = pageCount,
@@ -643,6 +727,25 @@ class AndroidSafImporter(
         val bytes = input.readBytes()
         if (bytes.size > 512 * 1024) return@runCatching null
         String(bytes, Charsets.UTF_8)
+      }
+    }.getOrNull()
+  }
+
+  private fun readSmallCleanUtf8(treeUri: Uri, docId: String): String? {
+    val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+    return runCatching {
+      context.contentResolver.openInputStream(docUri)?.use { input ->
+        val bytes = input.readBytes()
+        if (bytes.isEmpty() || bytes.size > 512 * 1024) return@runCatching null
+        for (b in bytes) {
+          val u = b.toInt() and 0xFF
+          if (u == 0 || (u < 0x20 && u != 0x09 && u != 0x0A && u != 0x0D) || u == 0x7F) {
+            return@runCatching null
+          }
+        }
+        val text = String(bytes, Charsets.UTF_8)
+        if (text.contains('\uFFFD')) return@runCatching null
+        text
       }
     }.getOrNull()
   }
@@ -761,13 +864,73 @@ class AndroidSafImporter(
       return lower.endsWith(".db") || lower.endsWith(".sqlite") || lower.endsWith(".sqlite3")
     }
 
+    private fun meaningfulDirLabel(raw: String?): String? {
+      val cleaned = raw?.trim()?.take(64).orEmpty()
+      if (cleaned.isEmpty()) return null
+      val lower = cleaned.lowercase()
+      if (lower.all { it.isDigit() }) return null
+      val genericNames = setOf(
+        "download", "downloads", "local", "files", "file",
+        "document", "documents", "storage", "emulated", "primary",
+        "dcim", "pictures", "picture", "images", "image",
+        "comics", "comic", "manga", "books", "book",
+        "media", "sdcard", "external", "selected folder",
+      )
+      return if (lower in genericNames) null else cleaned
+    }
+
+    private fun isSignedInteger(raw: String): Boolean {
+      val s = raw.trim()
+      if (s.isEmpty()) return false
+      val digits = if (s.startsWith("-")) s.substring(1) else s
+      return digits.isNotEmpty() && digits.length <= 12 && digits.all { it.isDigit() }
+    }
+
+    private fun isEhPTokenLine(raw: String): Boolean {
+      val parts = raw.trim().split(Regex("\\s+"))
+      if (parts.size != 2) return false
+      val idx = parts[0]
+      val tok = parts[1]
+      return idx.isNotEmpty() && idx.all { it.isDigit() } &&
+        tok.length >= 6 && tok.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+    }
+
+    private fun isUsableEhTitle(raw: String): Boolean {
+      val s = raw.trim()
+      return s.isNotEmpty() &&
+        !s.contains('\uFFFD') &&
+        !isSignedInteger(s) &&
+        !isEhPTokenLine(s) &&
+        !s.startsWith("http://") &&
+        !s.startsWith("https://")
+    }
+
     private fun sanitizeSegment(raw: String, fallback: String): String {
       val cleaned = raw
         .trim()
         .replace(Regex("[/\\\\:*?\"<>|\\p{Cntrl}]"), "_")
         .trim('.')
-        .take(120)
-      return if (cleaned.isEmpty() || cleaned == "." || cleaned == "..") fallback else cleaned
+      if (cleaned.isEmpty() || cleaned == "." || cleaned == "..") return fallback
+      // Keep directory/file segment strictly under 200 UTF-8 bytes (Android ext4/f2fs limit is 255 bytes).
+      val sb = StringBuilder()
+      var bytes = 0
+      var i = 0
+      while (i < cleaned.length) {
+        val cp = cleaned.codePointAt(i)
+        val charLen = Character.charCount(cp)
+        val utf8Len = when {
+          cp <= 0x7F -> 1
+          cp <= 0x7FF -> 2
+          cp <= 0xFFFF -> 3
+          else -> 4
+        }
+        if (bytes + utf8Len > 200) break
+        sb.appendCodePoint(cp)
+        bytes += utf8Len
+        i += charLen
+      }
+      val out = sb.toString().trim().trim('.')
+      return if (out.isEmpty() || out == "." || out == "..") fallback else out
     }
 
     private fun naturalCompare(a: String, b: String): Int {

@@ -558,6 +558,11 @@ async fn import_external_directory(
             .filter_map(|v| v.as_str().map(str::to_owned))
             .collect()
     });
+    let title_override = body["titleOverride"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
     let label_mode = body["labelMode"]
         .as_str()
         .unwrap_or("auto")
@@ -590,6 +595,7 @@ async fn import_external_directory(
                 root_path: path,
                 format,
                 selected_paths,
+                title_override,
                 label_mode,
                 download_label,
                 favorite,
@@ -712,8 +718,15 @@ async fn import_comic_files(
         let mut description = String::new();
 
         if let Some(raw) = ehviewer_raw {
-            let (txt, _) = decode_text_bytes(&raw);
-            let eh = parse_ehviewer_meta(&txt, &title);
+            let is_binary_raw = raw
+                .iter()
+                .any(|&b| b == 0 || (b < 0x20 && !matches!(b, b'\r' | b'\n' | b'\t')) || b == 0x7f);
+            let eh = if is_binary_raw {
+                parse_ehviewer_meta("", &title)
+            } else {
+                let (txt, _) = decode_text_bytes(&raw);
+                parse_ehviewer_meta(&txt, &title)
+            };
             title = eh.title;
             detected_format = "ehviewer".to_owned();
             source_name = "EhViewer".to_owned();

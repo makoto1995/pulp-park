@@ -30,7 +30,7 @@ function formatSize(bytes: number): string {
 }
 
 // ============================================================================
-// 1. TXT / EPUB Novel Import Panel (with TXT Auto-Chapter Split Preview)
+// 1. TXT / EPUB Novel Import Panel (Two-Stage Progressive Flow)
 // ============================================================================
 
 export function NovelImportPanel({
@@ -75,6 +75,7 @@ export function NovelImportPanel({
 
   const primaryFile = files.length === 1 ? files[0] : undefined;
   const isSingleTxt = Boolean(primaryFile && !/\.epub$/i.test(primaryFile.name));
+  const hasSelection = files.length > 0;
 
   const runPreview = async (target: File, split: boolean, regex: string) => {
     setPreviewLoading(true);
@@ -132,6 +133,9 @@ export function NovelImportPanel({
         importedList.push(resp.result);
       }
       setResults(importedList);
+      setFiles([]);
+      setPreview(undefined);
+      void api.downloadLabels().then(setLabelsSummary).catch(() => undefined);
       invalidate();
       showToast(t('导入完成'), 'success');
       if (importedList[0]) onImported?.(importedList[0]);
@@ -143,176 +147,212 @@ export function NovelImportPanel({
   };
 
   return (
-    <div className="ext-import-panel">
-      <div className="ext-import-row">
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept={isAndroidTauri() ? '*/*' : '.txt,.epub,text/plain,application/epub+zip'}
-          multiple
-          hidden
-          disabled={busy}
-          onChange={(event) => {
-            handleFilesSelected(event.target.files);
-            event.target.value = '';
-          }}
-        />
-        <button
-          type="button"
-          className={files.length > 0 ? 'chip' : 'primary-link'}
-          disabled={busy}
-          onClick={() => fileInputRef.current?.click()}
-        >
-          {t('选择 TXT / EPUB 文件')}
-        </button>
-        {files.length > 0 ? (
-          <span className="muted">
-            {files.length === 1
-              ? `${files[0]!.name} (${formatSize(files[0]!.size)})`
-              : t('已选择 {count} 个文件', { count: files.length })}
-          </span>
-        ) : (
-          <span className="muted">{t('支持 UTF-8 / GBK / UTF-16 编码，TXT 自动识别章节')}</span>
-        )}
-      </div>
+    <div className="dl-import-panel">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept={isAndroidTauri() ? '*/*' : '.txt,.epub,text/plain,application/epub+zip'}
+        multiple
+        hidden
+        disabled={busy}
+        onChange={(event) => {
+          handleFilesSelected(event.target.files);
+          event.target.value = '';
+        }}
+      />
 
-      {primaryFile ? (
-        <div className="ext-import-fields">
-          <label className="ext-field-line">
-            <span>{t('书名')}</span>
-            <input
-              type="text"
-              value={titleOverride}
-              disabled={busy}
-              maxLength={200}
-              onChange={(e) => setTitleOverride(e.target.value)}
-            />
-          </label>
-        </div>
-      ) : null}
-
-      {(files.length > 1 || isSingleTxt || !files.length) ? (
-        <div className="ext-import-section">
-          <label className="ext-checkbox-line">
-            <input
-              type="checkbox"
-              checked={autoSplit}
-              disabled={busy}
-              onChange={(e) => {
-                const next = e.target.checked;
-                setAutoSplit(next);
-                if (primaryFile && isSingleTxt) void runPreview(primaryFile, next, chapterRegex);
-              }}
-            />
-            <span>{t('TXT 自动分章节')}</span>
-          </label>
-          {autoSplit ? (
-            <details className="ext-inline-details">
-              <summary>{t('自定义分章正则（可选）')}</summary>
-              <div className="ext-import-row" style={{ marginTop: 8 }}>
-                <input
-                  type="text"
-                  className="ext-text-input"
-                  value={chapterRegex}
-                  disabled={busy}
-                  placeholder="^第[零一二三四五六七八九十百千万0-9]+[章节回卷]"
-                  onChange={(e) => setChapterRegex(e.target.value)}
-                />
-                {primaryFile && isSingleTxt ? (
-                  <button
-                    type="button"
-                    className="chip"
-                    disabled={busy || previewLoading}
-                    onClick={() => void runPreview(primaryFile, autoSplit, chapterRegex)}
-                  >
-                    {t('重新识别')}
-                  </button>
-                ) : null}
-              </div>
-            </details>
-          ) : null}
-        </div>
-      ) : null}
-
-      {previewLoading ? <p role="status" className="muted">{t('正在解析章节结构…')}</p> : null}
-
-      {preview ? (
-        <div className="ext-preview-box">
-          <div className="ext-preview-summary">
-            <strong>{preview.title}</strong>
-            <span className="muted">
-              {preview.encoding} · {t('共 {count} 章', { count: preview.chapterCount })} ·{' '}
-              {preview.totalChars.toLocaleString()} {t('字')}
-              {preview.hasCover ? ` · ${t('含封面')}` : ''}
-            </span>
+      {!hasSelection ? (
+        <div className="dl-import-hero">
+          <div className="dl-import-hero-icon" aria-hidden="true">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v18H6.5A2.5 2.5 0 0 1 4 18.5z" />
+              <path d="M4 18.5A2.5 2.5 0 0 1 6.5 16H20" />
+              <path d="M9 8h6M9 11.5h4" />
+            </svg>
           </div>
-          {preview.sampleChapters.length > 0 ? (
-            <ol className="ext-chapter-preview-list">
-              {preview.sampleChapters.map((ch, idx) => {
-                const prev = preview.sampleChapters[idx - 1];
-                const hasGap = prev && ch.index - prev.index > 1;
-                return (
-                  <li key={ch.index}>
-                    {hasGap ? <span className="ext-chapter-gap">…</span> : null}
-                    <span className="ext-chapter-idx">{ch.index + 1}.</span>
-                    <span className="ext-chapter-name">{ch.title}</span>
-                    <span className="muted">{ch.chars}</span>
-                  </li>
-                );
-              })}
-            </ol>
-          ) : null}
-        </div>
-      ) : null}
-
-      <div className="ext-import-section">
-        <label className="ext-checkbox-line">
-          <input
-            type="checkbox"
-            checked={favorite}
+          <p className="dl-import-hero-title">{t('导入外部小说（TXT / EPUB）')}</p>
+          <p className="dl-import-hero-sub">{t('支持 UTF-8 / GBK / UTF-16 编码，TXT 自动识别章节')}</p>
+          <button
+            type="button"
+            className="primary-link dl-import-hero-cta"
             disabled={busy}
-            onChange={(e) => setFavorite(e.target.checked)}
-          />
-          <span>{t('导入后加入收藏书架')}</span>
-        </label>
-
-        {favorite && categories.length > 0 ? (
-          <div className="ext-pill-row">
-            <span className="muted">{t('收藏分类')}</span>
-            {categories.map((cat) => {
-              const active = selectedCategories.includes(cat.id);
-              return (
-                <button
-                  key={cat.id}
-                  type="button"
-                  className={`chip ${active ? 'active' : ''}`}
-                  aria-pressed={active}
-                  disabled={busy}
-                  onClick={() => toggleCategory(cat.id)}
-                >
-                  {cat.name}
-                </button>
-              );
-            })}
-          </div>
-        ) : null}
-
-        <label className="ext-field-line">
-          <span>{t('下载分类')}</span>
-          <select
-            value={downloadLabel}
-            disabled={busy}
-            onChange={(e) => setDownloadLabel(e.target.value)}
+            onClick={() => fileInputRef.current?.click()}
           >
-            <option value="">{t('未分类')}</option>
-            {(labelsSummary?.labels ?? []).map((lbl) => (
-              <option key={lbl.name} value={lbl.name}>
-                {lbl.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
+            {t('选择 TXT / EPUB 文件')}
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="dl-import-source-bar">
+            <div className="dl-import-source-copy">
+              <strong>
+                {files.length === 1
+                  ? files[0]!.name
+                  : t('已选择 {count} 个文件', { count: files.length })}
+              </strong>
+              {files.length === 1 ? (
+                <span className="muted tabular-num">{formatSize(files[0]!.size)}</span>
+              ) : null}
+            </div>
+            <button
+              type="button"
+              className="dl-text-btn"
+              disabled={busy}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              {t('重新选择')}
+            </button>
+          </div>
+
+          {primaryFile ? (
+            <label className="dl-inline-field">
+              <span>{t('书名')}</span>
+              <input
+                type="text"
+                className="ext-text-input"
+                value={titleOverride}
+                disabled={busy}
+                maxLength={200}
+                onChange={(e) => setTitleOverride(e.target.value)}
+              />
+            </label>
+          ) : null}
+
+          {previewLoading ? (
+            <p role="status" className="dl-import-status muted">{t('正在解析章节结构…')}</p>
+          ) : null}
+
+          {preview ? (
+            <div className="dl-import-preview">
+              <div className="dl-import-list-head">
+                <span className="tabular-num">
+                  {preview.encoding} · {t('共 {count} 章', { count: preview.chapterCount })} ·{' '}
+                  {preview.totalChars.toLocaleString()} {t('字')}
+                  {preview.hasCover ? ` · ${t('含封面')}` : ''}
+                </span>
+              </div>
+              {preview.sampleChapters.length > 0 ? (
+                <ol className="ext-chapter-preview-list">
+                  {preview.sampleChapters.map((ch, idx) => {
+                    const prev = preview.sampleChapters[idx - 1];
+                    const hasGap = prev && ch.index - prev.index > 1;
+                    return (
+                      <li key={ch.index}>
+                        {hasGap ? <span className="ext-chapter-gap">…</span> : null}
+                        <span className="ext-chapter-idx">{ch.index + 1}.</span>
+                        <span className="ext-chapter-name">{ch.title}</span>
+                        <span className="muted tabular-num">{ch.chars}</span>
+                      </li>
+                    );
+                  })}
+                </ol>
+              ) : null}
+            </div>
+          ) : null}
+
+          {files.length > 1 || isSingleTxt ? (
+            <div className="dl-import-options">
+              <label className="dl-toggle-row">
+                <input
+                  type="checkbox"
+                  checked={autoSplit}
+                  disabled={busy}
+                  onChange={(e) => {
+                    const next = e.target.checked;
+                    setAutoSplit(next);
+                    if (primaryFile && isSingleTxt) void runPreview(primaryFile, next, chapterRegex);
+                  }}
+                />
+                <span>{t('TXT 自动分章节')}</span>
+              </label>
+              {autoSplit ? (
+                <details className="ext-inline-details">
+                  <summary>{t('自定义分章正则（可选）')}</summary>
+                  <div className="dl-inline-compose" style={{ marginTop: 8 }}>
+                    <input
+                      type="text"
+                      className="ext-text-input"
+                      value={chapterRegex}
+                      disabled={busy}
+                      placeholder="^第[零一二三四五六七八九十百千万0-9]+[章节回卷]"
+                      onChange={(e) => setChapterRegex(e.target.value)}
+                    />
+                    {primaryFile && isSingleTxt ? (
+                      <button
+                        type="button"
+                        className="chip"
+                        disabled={busy || previewLoading}
+                        onClick={() => void runPreview(primaryFile, autoSplit, chapterRegex)}
+                      >
+                        {t('重新识别')}
+                      </button>
+                    ) : null}
+                  </div>
+                </details>
+              ) : null}
+            </div>
+          ) : null}
+
+          <div className="dl-import-options">
+            <label className="dl-inline-field">
+              <span>{t('下载分类')}</span>
+              <select
+                value={downloadLabel}
+                disabled={busy}
+                onChange={(e) => setDownloadLabel(e.target.value)}
+              >
+                <option value="">{t('未分类')}</option>
+                {(labelsSummary?.labels ?? []).map((lbl) => (
+                  <option key={lbl.name} value={lbl.name}>
+                    {lbl.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="dl-toggle-row">
+              <input
+                type="checkbox"
+                checked={favorite}
+                disabled={busy}
+                onChange={(e) => setFavorite(e.target.checked)}
+              />
+              <span>{t('导入后加入收藏书架')}</span>
+            </label>
+
+            {favorite && categories.length > 0 ? (
+              <div className="ext-pill-row">
+                {categories.map((cat) => {
+                  const active = selectedCategories.includes(cat.id);
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      className={`chip ${active ? 'active' : ''}`}
+                      aria-pressed={active}
+                      disabled={busy}
+                      onClick={() => toggleCategory(cat.id)}
+                    >
+                      {cat.name}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
+
+          <div className="dl-import-submit-bar">
+            <button
+              type="button"
+              className="primary-link dl-import-submit-btn"
+              disabled={!files.length || busy || previewLoading}
+              onClick={() => void handleImport()}
+            >
+              {busy ? t('正在导入…') : t('导入到书架')}
+            </button>
+          </div>
+        </>
+      )}
 
       {error ? (
         <StatusMessage tone="danger" title={t('导入失败')}>
@@ -322,7 +362,7 @@ export function NovelImportPanel({
 
       {results.length > 0 ? (
         <div className="ext-result-box" role="status">
-          <p>
+          <p className="dl-result-summary">
             {t('已成功导入 {count} 本小说。', { count: results.length })}
           </p>
           <ul className="ext-result-list">
@@ -331,8 +371,9 @@ export function NovelImportPanel({
                 '/read/' + [item.source, item.workId, item.firstChapterId].map(encodeURIComponent).join('/');
               return (
                 <li key={item.workId}>
-                  <span>
-                    <strong>{item.title}</strong> · {t('共 {count} 章', { count: item.chapterCount })}
+                  <span className="dl-result-item-copy">
+                    <strong>{item.title}</strong>
+                    <small className="muted tabular-num">{t('共 {count} 章', { count: item.chapterCount })}</small>
                   </span>
                   <a
                     className="chip"
@@ -349,17 +390,6 @@ export function NovelImportPanel({
           </ul>
         </div>
       ) : null}
-
-      <div className="action-row">
-        <button
-          type="button"
-          className={files.length > 0 ? 'primary-link' : 'chip'}
-          disabled={!files.length || busy || previewLoading}
-          onClick={() => void handleImport()}
-        >
-          {busy ? t('正在导入…') : t('导入到书架')}
-        </button>
-      </div>
     </div>
   );
 }
@@ -383,7 +413,6 @@ function groupBrowserPickedFiles(picked: FileList): BrowserFolderWork[] {
   const all = Array.from(picked);
   if (!all.length) return [];
 
-  // Map directory path -> files inside it
   const byDir = new Map<string, File[]>();
   for (const file of all) {
     const rel = (file.webkitRelativePath || file.name).replace(/\\/g, '/');
@@ -422,7 +451,6 @@ function groupBrowserPickedFiles(picked: FileList): BrowserFolderWork[] {
         imageCount: imgs.length,
       });
     } else if (parts.length >= 3) {
-      // Tachiyomi style: <root>/<Source>/<Manga>/<Chapter>/img or <root>/<Manga>/<Chapter>/img
       const mangaDir = parts.slice(0, -1).join('/');
       const mangaTitle = parts[parts.length - 2] ?? leaf;
       const sourceName = parts.length >= 4 ? parts[parts.length - 3]! : 'Tachiyomi / Mihon';
@@ -454,7 +482,6 @@ function groupBrowserPickedFiles(picked: FileList): BrowserFolderWork[] {
     }
   }
 
-  // Attach cover / details.json placed directly under a grouped manga directory
   for (const [dir, dirFiles] of byDir) {
     const target = works.get(dir);
     if (!target) continue;
@@ -574,6 +601,7 @@ export function ExternalDirectoryImportPanel({ onDone }: { onDone?: () => void }
       }
       if (detail.result) {
         setImportResult(detail.result);
+        void api.downloadLabels().then(setLabelsSummary).catch(() => undefined);
         invalidate();
         if (!detail.cancelled) {
           showToast(t('目录导入完成'), 'success');
@@ -591,15 +619,19 @@ export function ExternalDirectoryImportPanel({ onDone }: { onDone?: () => void }
     };
   }, [android]);
 
-  const runAndroidPickFolder = () => {
-    if (scanning || importing) return;
-    setError('');
-    setImportResult(undefined);
+  const resetSource = () => {
     setScanResult(undefined);
     setSelectedPaths([]);
     setFolderWorks([]);
     setSafSessionId('');
     setSafRootName('');
+    setImportResult(undefined);
+    setError('');
+  };
+
+  const runAndroidPickFolder = () => {
+    if (scanning || importing) return;
+    resetSource();
     setScanning(true);
     if (!pickAndroidImportDirectory(format)) {
       setScanning(false);
@@ -659,6 +691,7 @@ export function ExternalDirectoryImportPanel({ onDone }: { onDone?: () => void }
         categoryIds: favorite ? selectedCategories : [],
       });
       setImportResult(resp.result);
+      void api.downloadLabels().then(setLabelsSummary).catch(() => undefined);
       invalidate();
       showToast(t('目录导入完成'), 'success');
       onDone?.();
@@ -717,6 +750,7 @@ export function ExternalDirectoryImportPanel({ onDone }: { onDone?: () => void }
         errors,
       });
       setFolderWorks([]);
+      void api.downloadLabels().then(setLabelsSummary).catch(() => undefined);
       invalidate();
       showToast(t('目录导入完成'), 'success');
       onDone?.();
@@ -734,48 +768,124 @@ export function ExternalDirectoryImportPanel({ onDone }: { onDone?: () => void }
     setSelectedCategories((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
+  const hasScanned = Boolean(scanResult || folderWorks.length > 0);
+  const canImport = Boolean((scanResult && selectedPaths.length > 0) || folderWorks.length > 0);
+  const activeSourceLabel = safRootName || scanResult?.rootPath || t('已选本地文件夹');
+
   return (
-    <div className="ext-import-panel">
-      <div className="ext-import-section">
-        <div className="ext-import-fields">
-          <label className="ext-field-line">
-            <span>{t('目录格式')}</span>
-            <select
-              value={format}
-              disabled={scanning || importing}
-              onChange={(e) => setFormat(e.target.value as 'auto' | 'ehviewer' | 'tachiyomi')}
-            >
-              <option value="auto">{t('自动识别（EhViewer / Tachiyomi）')}</option>
-              <option value="ehviewer">EhViewer</option>
-              <option value="tachiyomi">Tachiyomi / Mihon</option>
-            </select>
-          </label>
+    <div className="dl-import-panel">
+      {!android ? (
+        <input
+          ref={folderInputRef}
+          type="file"
+          multiple
+          // @ts-expect-error webkitdirectory is standard in Chromium/WebView2/Safari
+          webkitdirectory=""
+          hidden
+          disabled={importing}
+          onChange={(event) => {
+            if (event.target.files?.length) {
+              const grouped = groupBrowserPickedFiles(event.target.files);
+              setFolderWorks(grouped);
+              setScanResult(undefined);
+              setImportResult(undefined);
+              setError(grouped.length ? '' : t('所选文件夹中未发现可导入的图片章节。'));
+            }
+            event.target.value = '';
+          }}
+        />
+      ) : null}
+
+      {!hasScanned ? (
+        <>
           {useAndroidSaf ? (
-            <div className="ext-import-row">
+            <div className="dl-import-hero">
+              <div className="dl-import-hero-icon" aria-hidden="true">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M3 7a2 2 0 0 1 2-2h4.6l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+                </svg>
+              </div>
+              <p className="dl-import-hero-title">{t('Tachiyomi / EhViewer')}</p>
+              <p className="dl-import-hero-sub">
+                {t('支持 EhViewer (.ehviewer 与数据库分类) 及 Tachiyomi / Mihon 多章目录与 CBZ')}
+              </p>
               <button
                 type="button"
-                className={scanResult && selectedPaths.length > 0 ? 'chip' : 'primary-link'}
+                className="primary-link dl-import-hero-cta"
                 disabled={scanning || importing}
                 onClick={runAndroidPickFolder}
               >
                 {scanning ? t('正在扫描…') : t('选择本地文件夹')}
               </button>
-              <span className="muted">
-                {safRootName
-                  ? safRootName
-                  : t('支持 EhViewer (.ehviewer 与数据库分类) 及 Tachiyomi / Mihon 多章目录与 CBZ')}
-              </span>
+              <div className="dl-hero-format-row" role="radiogroup" aria-label={t('目录格式')}>
+                <span>{t('目录格式')}</span>
+                {(
+                  [
+                    ['auto', t('自动识别')],
+                    ['ehviewer', 'EhViewer'],
+                    ['tachiyomi', 'Tachiyomi'],
+                  ] as const
+                ).map(([val, label]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    role="radio"
+                    aria-checked={format === val}
+                    className={`dl-hero-format-opt${format === val ? ' active' : ''}`}
+                    disabled={scanning || importing}
+                    onClick={() => setFormat(val)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <details className="ext-inline-details dl-hero-fallback">
+                <summary>{t('手动输入目录路径')}</summary>
+                <div className="dl-inline-compose" style={{ marginTop: 8 }}>
+                  <input
+                    type="text"
+                    className="ext-text-input"
+                    value={dirPath}
+                    disabled={scanning || importing}
+                    placeholder="/storage/emulated/0/Mihon/downloads"
+                    onChange={(e) => setDirPath(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void runScan();
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="chip"
+                    disabled={!dirPath.trim() || scanning || importing}
+                    onClick={() => void runScan()}
+                  >
+                    {scanning ? t('正在扫描…') : t('扫描目录')}
+                  </button>
+                </div>
+              </details>
             </div>
-          ) : (
-            <label className="ext-field-line">
-              <span>{t('本地目录路径')}</span>
-              <div className="ext-import-row" style={{ flex: 1 }}>
+          ) : !android ? (
+            <div className="dl-import-hero">
+              <div className="dl-import-hero-icon" aria-hidden="true">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M3 7a2 2 0 0 1 2-2h4.6l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+                </svg>
+              </div>
+              <p className="dl-import-hero-title">{t('扫描本地目录')}</p>
+              <p className="dl-import-hero-sub">
+                {t('支持 EhViewer (.ehviewer 与数据库分类) 及 Tachiyomi / Mihon 多章目录与 CBZ')}
+              </p>
+              <div className="dl-inline-compose dl-hero-path-row">
                 <input
                   type="text"
                   className="ext-text-input"
+                  aria-label={t('本地目录路径')}
                   value={dirPath}
                   disabled={scanning || importing}
-                  placeholder="D:\Downloads\EhViewer  /  /storage/emulated/0/Mihon/downloads"
+                  placeholder="D:\Downloads\EhViewer"
                   onChange={(e) => setDirPath(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
@@ -786,236 +896,315 @@ export function ExternalDirectoryImportPanel({ onDone }: { onDone?: () => void }
                 />
                 <button
                   type="button"
-                  className={(scanResult && selectedPaths.length > 0) || folderWorks.length > 0 ? 'chip' : 'primary-link'}
+                  className="primary-link"
                   disabled={!dirPath.trim() || scanning || importing}
                   onClick={() => void runScan()}
                 >
                   {scanning ? t('正在扫描…') : t('扫描目录')}
                 </button>
               </div>
-            </label>
-          )}
-        </div>
-
-        {useAndroidSaf ? (
-          <details className="ext-inline-details">
-            <summary>{t('手动输入目录路径')}</summary>
-            <div className="ext-import-row" style={{ marginTop: 8 }}>
-              <input
-                type="text"
-                className="ext-text-input"
-                value={dirPath}
-                disabled={scanning || importing}
-                placeholder="/storage/emulated/0/Mihon/downloads"
-                onChange={(e) => setDirPath(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    void runScan();
-                  }
-                }}
-              />
               <button
                 type="button"
-                className="chip"
-                disabled={!dirPath.trim() || scanning || importing}
-                onClick={() => void runScan()}
+                className="dl-text-btn dl-hero-secondary"
+                disabled={importing || scanning}
+                onClick={() => folderInputRef.current?.click()}
               >
-                {scanning ? t('正在扫描…') : t('扫描目录')}
+                {t('或直接选择文件夹导入')}
               </button>
+              <div className="dl-hero-format-row" role="radiogroup" aria-label={t('目录格式')}>
+                <span>{t('目录格式')}</span>
+                {(
+                  [
+                    ['auto', t('自动识别')],
+                    ['ehviewer', 'EhViewer'],
+                    ['tachiyomi', 'Tachiyomi'],
+                  ] as const
+                ).map(([val, label]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    role="radio"
+                    aria-checked={format === val}
+                    className={`dl-hero-format-opt${format === val ? ' active' : ''}`}
+                    disabled={scanning || importing}
+                    onClick={() => setFormat(val)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
-          </details>
-        ) : !android ? (
-          <div className="ext-import-row">
-            <input
-              ref={folderInputRef}
-              type="file"
-              multiple
-              // @ts-expect-error webkitdirectory is standard in Chromium/WebView2/Safari
-              webkitdirectory=""
-              hidden
-              disabled={importing}
-              onChange={(event) => {
-                if (event.target.files?.length) {
-                  const grouped = groupBrowserPickedFiles(event.target.files);
-                  setFolderWorks(grouped);
-                  setScanResult(undefined);
-                  setImportResult(undefined);
-                  setError(grouped.length ? '' : t('所选文件夹中未发现可导入的图片章节。'));
-                }
-                event.target.value = '';
-              }}
-            />
-            <button
-              type="button"
-              className="chip"
-              disabled={importing || scanning}
-              onClick={() => folderInputRef.current?.click()}
-            >
-              {t('或直接选择文件夹导入')}
-            </button>
-            <span className="muted">
-              {t('支持 EhViewer (.ehviewer 与数据库分类) 及 Tachiyomi / Mihon 多章目录与 CBZ')}
-            </span>
-          </div>
-        ) : (
-          <p className="muted" style={{ margin: 0 }}>
-            {t('当前 Android 外壳不支持原生文件夹选择器，请更新应用安装包后使用文件夹导入。')}
-          </p>
-        )}
-      </div>
-
-      {scanResult ? (
-        <div className="ext-preview-box">
-          <div className="ext-preview-summary">
-            <strong>{t('共识别 {count} 部作品', { count: scanResult.items.length })}</strong>
-            {scanResult.detectedDbLabels > 0 ? (
-              <span className="muted">
-                {t('已从 EhViewer 数据库读取 {count} 条分类', { count: scanResult.detectedDbLabels })}
-              </span>
-            ) : null}
-          </div>
-          {scanResult.items.length > 0 ? (
-            <>
-              <div className="action-row" style={{ margin: '6px 0 8px' }}>
+          ) : (
+            <div className="dl-import-hero">
+              <p className="muted" style={{ margin: 0 }}>
+                {t('当前 Android 外壳不支持原生文件夹选择器，请更新应用安装包后使用文件夹导入。')}
+              </p>
+              <div className="dl-inline-compose dl-hero-path-row">
+                <input
+                  type="text"
+                  className="ext-text-input"
+                  aria-label={t('本地目录路径')}
+                  value={dirPath}
+                  disabled={scanning || importing}
+                  placeholder="/storage/emulated/0/Mihon/downloads"
+                  onChange={(e) => setDirPath(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void runScan();
+                    }
+                  }}
+                />
                 <button
                   type="button"
-                  className="chip"
-                  onClick={() => setSelectedPaths(scanResult.items.map((i) => i.path))}
+                  className="primary-link"
+                  disabled={!dirPath.trim() || scanning || importing}
+                  onClick={() => void runScan()}
                 >
-                  {t('全选')}
-                </button>
-                <button
-                  type="button"
-                  className="chip"
-                  onClick={() => setSelectedPaths(scanResult.items.filter((i) => !i.alreadyImported).map((i) => i.path))}
-                >
-                  {t('仅选未导入')}
-                </button>
-                <button type="button" className="chip" onClick={() => setSelectedPaths([])}>
-                  {t('取消选择')}
+                  {scanning ? t('正在扫描…') : t('扫描目录')}
                 </button>
               </div>
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          <div className="dl-import-source-bar">
+            <div className="dl-import-source-copy">
+              <strong title={activeSourceLabel}>{activeSourceLabel}</strong>
+              {scanResult && scanResult.detectedDbLabels > 0 ? (
+                <span className="muted tabular-num">
+                  {t('已从 EhViewer 数据库读取 {count} 条分类', { count: scanResult.detectedDbLabels })}
+                </span>
+              ) : null}
+            </div>
+            <button
+              type="button"
+              className="dl-text-btn"
+              disabled={scanning || importing}
+              onClick={() => (useAndroidSaf ? runAndroidPickFolder() : resetSource())}
+            >
+              {t('重新选择')}
+            </button>
+          </div>
+
+          {scanResult ? (
+            <div className="dl-import-preview">
+              <div className="dl-import-list-head">
+                <strong className="tabular-num">
+                  {t('共识别 {count} 部作品', { count: scanResult.items.length })}
+                </strong>
+                {scanResult.items.length > 0 ? (
+                  <div className="dl-list-head-actions">
+                    <button
+                      type="button"
+                      className="dl-text-btn"
+                      disabled={importing}
+                      onClick={() => setSelectedPaths(scanResult.items.map((i) => i.path))}
+                    >
+                      {t('全选')}
+                    </button>
+                    <button
+                      type="button"
+                      className="dl-text-btn"
+                      disabled={importing}
+                      onClick={() => setSelectedPaths(scanResult.items.filter((i) => !i.alreadyImported).map((i) => i.path))}
+                    >
+                      {t('仅选未导入')}
+                    </button>
+                    <button
+                      type="button"
+                      className="dl-text-btn"
+                      disabled={importing}
+                      onClick={() => setSelectedPaths([])}
+                    >
+                      {t('取消选择')}
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+
+              {scanResult.items.length > 0 ? (
+                <ul className="ext-scan-list">
+                  {scanResult.items.map((item) => (
+                    <li key={item.path} className={item.alreadyImported ? 'is-imported' : undefined}>
+                      <label className="ext-scan-item">
+                        <input
+                          type="checkbox"
+                          checked={selectedPaths.includes(item.path)}
+                          disabled={importing}
+                          onChange={() => togglePath(item.path)}
+                        />
+                        <span className="ext-scan-main">
+                          <strong>{item.title}</strong>
+                          <small className="muted tabular-num">
+                            {item.detectedFormat === 'ehviewer' ? 'EhViewer' : 'Tachiyomi'} · {item.chapterCount}{' '}
+                            {t('章节')}
+                            {item.pageCount > 0 ? ` · ${item.pageCount} ${t('页')}` : ''}
+                            {item.bytes > 0 ? ` · ${formatSize(item.bytes)}` : ''}
+                            {item.suggestedLabel ? (
+                              <span className="download-label-tag">{item.suggestedLabel}</span>
+                            ) : null}
+                            {item.alreadyImported ? ` · ${t('已导入')}` : ''}
+                          </small>
+                        </span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="muted dl-import-empty-note">
+                  {t('该目录下未发现符合 EhViewer 或 Tachiyomi 结构的作品。')}
+                </p>
+              )}
+            </div>
+          ) : null}
+
+          {folderWorks.length > 0 ? (
+            <div className="dl-import-preview">
+              <div className="dl-import-list-head">
+                <strong className="tabular-num">
+                  {t('已从文件夹识别 {count} 部作品', { count: folderWorks.length })}
+                </strong>
+              </div>
               <ul className="ext-scan-list">
-                {scanResult.items.map((item) => (
-                  <li key={item.path}>
-                    <label className="ext-scan-item">
-                      <input
-                        type="checkbox"
-                        checked={selectedPaths.includes(item.path)}
-                        disabled={importing}
-                        onChange={() => togglePath(item.path)}
-                      />
-                      <span className="ext-scan-main">
-                        <strong>{item.title}</strong>
-                        <small className="muted">
-                          {item.detectedFormat === 'ehviewer' ? 'EhViewer' : 'Tachiyomi'} ·{' '}
-                          {item.chapterCount} {t('章节')}
-                          {item.pageCount > 0 ? ` · ${item.pageCount} ${t('页')}` : ''}
-                          {item.bytes > 0 ? ` · ${formatSize(item.bytes)}` : ''}
-                          {item.suggestedLabel ? ` · ${t('下载分类')}：${item.suggestedLabel}` : ''}
-                          {item.alreadyImported ? ` · ${t('已导入')}` : ''}
-                        </small>
-                      </span>
-                    </label>
+                {folderWorks.map((w) => (
+                  <li key={w.key} className="ext-scan-item">
+                    <span className="ext-scan-main">
+                      <strong>{w.title}</strong>
+                      <small className="muted tabular-num">
+                        {w.format === 'ehviewer' ? 'EhViewer' : 'Tachiyomi'} · {w.imageCount} {t('页')}
+                        {w.suggestedLabel ? <span className="download-label-tag">{w.suggestedLabel}</span> : null}
+                      </small>
+                    </span>
                   </li>
                 ))}
               </ul>
+            </div>
+          ) : null}
+
+          {canImport ? (
+            <>
+              <div className="dl-import-options">
+                <div className="dl-option-block">
+                  <span className="dl-option-label">{t('下载分类规则')}</span>
+                  <div className="dl-seg-bar" role="radiogroup" aria-label={t('下载分类规则')}>
+                    {(
+                      [
+                        ['auto', t('自动分类')],
+                        ['fixed', t('指定分类')],
+                        ['none', t('不分类')],
+                      ] as const
+                    ).map(([mode, label]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        role="radio"
+                        aria-checked={labelMode === mode}
+                        className={`dl-seg-btn${labelMode === mode ? ' active' : ''}`}
+                        disabled={importing}
+                        onClick={() => setLabelMode(mode)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {labelMode === 'fixed' ? (
+                  <label className="dl-inline-field">
+                    <span>{t('指定分类名')}</span>
+                    <input
+                      type="text"
+                      className="ext-text-input"
+                      list="pulppark-dl-label-suggestions"
+                      value={fixedLabel}
+                      disabled={importing}
+                      placeholder={t('输入或选择下载分类名')}
+                      onChange={(e) => setFixedLabel(e.target.value)}
+                    />
+                    <datalist id="pulppark-dl-label-suggestions">
+                      {(labelsSummary?.labels ?? []).map((lbl) => (
+                        <option key={lbl.name} value={lbl.name} />
+                      ))}
+                    </datalist>
+                  </label>
+                ) : null}
+
+                <label className="dl-toggle-row">
+                  <input
+                    type="checkbox"
+                    checked={favorite}
+                    disabled={importing}
+                    onChange={(e) => setFavorite(e.target.checked)}
+                  />
+                  <span>{t('导入后同时加入收藏书架')}</span>
+                </label>
+
+                {favorite && categories.length > 0 ? (
+                  <div className="ext-pill-row">
+                    {categories.map((cat) => {
+                      const active = selectedCategories.includes(cat.id);
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          className={`chip ${active ? 'active' : ''}`}
+                          aria-pressed={active}
+                          disabled={importing}
+                          onClick={() => toggleCategory(cat.id)}
+                        >
+                          {cat.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </div>
+
+              {importProgress ? <p role="status" className="dl-import-status muted tabular-num">{importProgress}</p> : null}
+
+              <div className="dl-import-submit-bar">
+                {scanResult && selectedPaths.length > 0 ? (
+                  <button
+                    type="button"
+                    className="primary-link dl-import-submit-btn"
+                    disabled={importing}
+                    onClick={() => void runDirectoryImport()}
+                  >
+                    {importing
+                      ? t('正在导入…')
+                      : t('开始导入所选 ({count})', { count: selectedPaths.length })}
+                  </button>
+                ) : null}
+                {importing && safSessionId ? (
+                  <button
+                    type="button"
+                    className="chip"
+                    onClick={() => {
+                      cancelAndroidPickedDirectoryImport();
+                    }}
+                  >
+                    {t('取消')}
+                  </button>
+                ) : null}
+                {folderWorks.length > 0 ? (
+                  <button
+                    type="button"
+                    className="primary-link dl-import-submit-btn"
+                    disabled={importing}
+                    onClick={() => void runFolderUploadImport()}
+                  >
+                    {importing
+                      ? t('正在导入…')
+                      : t('开始导入所选 ({count})', { count: folderWorks.length })}
+                  </button>
+                ) : null}
+              </div>
             </>
-          ) : (
-            <p className="muted">{t('该目录下未发现符合 EhViewer 或 Tachiyomi 结构的作品。')}</p>
-          )}
-        </div>
-      ) : null}
-
-      {folderWorks.length > 0 ? (
-        <div className="ext-preview-box">
-          <div className="ext-preview-summary">
-            <strong>{t('已从文件夹识别 {count} 部作品', { count: folderWorks.length })}</strong>
-          </div>
-          <ul className="ext-scan-list">
-            {folderWorks.map((w) => (
-              <li key={w.key} className="ext-scan-item">
-                <span className="ext-scan-main">
-                  <strong>{w.title}</strong>
-                  <small className="muted">
-                    {w.format === 'ehviewer' ? 'EhViewer' : 'Tachiyomi'} · {w.imageCount} {t('页')}
-                    {w.suggestedLabel ? ` · ${t('下载分类')}：${w.suggestedLabel}` : ''}
-                  </small>
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-
-      <div className="ext-import-section">
-        <label className="ext-field-line">
-          <span>{t('下载分类规则')}</span>
-          <select
-            value={labelMode}
-            disabled={importing}
-            onChange={(e) => setLabelMode(e.target.value as 'auto' | 'fixed' | 'none')}
-          >
-            <option value="auto">{t('自动沿用 EhViewer 分类 / 源目录名')}</option>
-            <option value="fixed">{t('统一归入指定下载分类')}</option>
-            <option value="none">{t('不设置下载分类')}</option>
-          </select>
-        </label>
-
-        {labelMode === 'fixed' ? (
-          <label className="ext-field-line">
-            <span>{t('指定分类名')}</span>
-            <input
-              type="text"
-              className="ext-text-input"
-              list="pulppark-dl-label-suggestions"
-              value={fixedLabel}
-              disabled={importing}
-              placeholder={t('输入或选择下载分类名')}
-              onChange={(e) => setFixedLabel(e.target.value)}
-            />
-            <datalist id="pulppark-dl-label-suggestions">
-              {(labelsSummary?.labels ?? []).map((lbl) => (
-                <option key={lbl.name} value={lbl.name} />
-              ))}
-            </datalist>
-          </label>
-        ) : null}
-
-        <label className="ext-checkbox-line">
-          <input
-            type="checkbox"
-            checked={favorite}
-            disabled={importing}
-            onChange={(e) => setFavorite(e.target.checked)}
-          />
-          <span>{t('导入后同时加入收藏书架')}</span>
-        </label>
-
-        {favorite && categories.length > 0 ? (
-          <div className="ext-pill-row">
-            <span className="muted">{t('收藏分类')}</span>
-            {categories.map((cat) => {
-              const active = selectedCategories.includes(cat.id);
-              return (
-                <button
-                  key={cat.id}
-                  type="button"
-                  className={`chip ${active ? 'active' : ''}`}
-                  aria-pressed={active}
-                  disabled={importing}
-                  onClick={() => toggleCategory(cat.id)}
-                >
-                  {cat.name}
-                </button>
-              );
-            })}
-          </div>
-        ) : null}
-      </div>
-
-      {importProgress ? <p role="status" className="muted">{importProgress}</p> : null}
+          ) : null}
+        </>
+      )}
 
       {error ? (
         <StatusMessage tone="danger" title={t('导入失败')}>
@@ -1025,7 +1214,7 @@ export function ExternalDirectoryImportPanel({ onDone }: { onDone?: () => void }
 
       {importResult ? (
         <div className="ext-result-box" role="status">
-          <p>
+          <p className="dl-result-summary tabular-num">
             {t('新增导入 {imported} 项，跳过已存在 {skipped} 项，失败 {failed} 项。', {
               imported: importResult.imported,
               skipped: importResult.skipped,
@@ -1033,7 +1222,7 @@ export function ExternalDirectoryImportPanel({ onDone }: { onDone?: () => void }
             })}
           </p>
           {importResult.createdLabels.length > 0 ? (
-            <p className="muted">
+            <p className="muted" style={{ margin: '4px 0 0', fontSize: 13 }}>
               {t('已同步下载分类')}：{importResult.createdLabels.join(' · ')}
             </p>
           ) : null}
@@ -1046,50 +1235,12 @@ export function ExternalDirectoryImportPanel({ onDone }: { onDone?: () => void }
           ) : null}
         </div>
       ) : null}
-
-      <div className="action-row">
-        {scanResult && selectedPaths.length > 0 ? (
-          <button
-            type="button"
-            className="primary-link"
-            disabled={importing}
-            onClick={() => void runDirectoryImport()}
-          >
-            {importing
-              ? t('正在导入…')
-              : t('开始导入所选 ({count})', { count: selectedPaths.length })}
-          </button>
-        ) : null}
-        {importing && safSessionId ? (
-          <button
-            type="button"
-            className="chip"
-            onClick={() => {
-              cancelAndroidPickedDirectoryImport();
-            }}
-          >
-            {t('取消')}
-          </button>
-        ) : null}
-        {folderWorks.length > 0 ? (
-          <button
-            type="button"
-            className={scanResult && selectedPaths.length > 0 ? 'secondary-link' : 'primary-link'}
-            disabled={importing}
-            onClick={() => void runFolderUploadImport()}
-          >
-            {importing
-              ? t('正在导入…')
-              : t('开始导入所选 ({count})', { count: folderWorks.length })}
-          </button>
-        ) : null}
-      </div>
     </div>
   );
 }
 
 // ============================================================================
-// 3. EhViewer-style Download Labels Manager & Quick Mover
+// 3. Download Labels Manager & Quick Mover (Deslop Single-Row Editorial Design)
 // ============================================================================
 
 export function DownloadLabelManager({
@@ -1100,6 +1251,7 @@ export function DownloadLabelManager({
   onChanged: () => void;
 }) {
   const [newName, setNewName] = useState('');
+  const [reordering, setReordering] = useState(false);
   const [editingName, setEditingName] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [confirmDeleteName, setConfirmDeleteName] = useState<string | null>(null);
@@ -1107,7 +1259,10 @@ export function DownloadLabelManager({
   const [error, setError] = useState('');
 
   const labels = summary?.labels ?? [];
-  const defaultLabel = summary?.defaultLabel ?? '';
+
+  useEffect(() => {
+    if (labels.length <= 1 && reordering) setReordering(false);
+  }, [labels.length, reordering]);
 
   const runAction = async (fn: () => Promise<unknown>) => {
     setBusy(true);
@@ -1141,15 +1296,20 @@ export function DownloadLabelManager({
     void runAction(() => api.reorderDownloadLabels(names));
   };
 
+  const handleToggleDefault = (name: string, isCurrentDefault: boolean) => {
+    if (busy) return;
+    void runAction(() => api.setDefaultDownloadLabel(isCurrentDefault ? '' : name));
+  };
+
   const handleDelete = (name: string) => {
     setConfirmDeleteName(null);
     void runAction(() => api.deleteDownloadLabel(name));
   };
 
   return (
-    <div className="ext-import-panel">
+    <div className="dl-mgr-panel">
       <form
-        className="ext-import-row"
+        className="dl-inline-compose"
         onSubmit={(e) => {
           e.preventDefault();
           handleCreate();
@@ -1169,22 +1329,6 @@ export function DownloadLabelManager({
         </button>
       </form>
 
-      <div className="ext-field-line">
-        <span>{t('默认下载分类')}</span>
-        <select
-          value={defaultLabel}
-          disabled={busy}
-          onChange={(e) => void runAction(() => api.setDefaultDownloadLabel(e.target.value))}
-        >
-          <option value="">{t('无（默认未分类）')}</option>
-          {labels.map((l) => (
-            <option key={l.name} value={l.name}>
-              {l.name}
-            </option>
-          ))}
-        </select>
-      </div>
-
       {error ? (
         <StatusMessage tone="danger" title={t('操作未完成，请重试。')}>
           {error}
@@ -1192,83 +1336,80 @@ export function DownloadLabelManager({
       ) : null}
 
       {labels.length === 0 ? (
-        <p className="muted">{t('还没有下载分类，新建后可像 EhViewer 一样按标签整理下载内容。')}</p>
+        <p className="dl-mgr-empty muted">
+          {t('还没有下载分类，新建后可像 EhViewer 一样按标签整理下载内容。')}
+        </p>
       ) : (
-        <ul className="ext-label-manage-list">
-          {labels.map((item, idx) => (
-            <li key={item.name} className="ext-label-manage-row">
-              {editingName === item.name ? (
-                <form
-                  className="ext-import-row"
-                  style={{ flex: 1 }}
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const next = renameDraft.trim();
-                    if (!next || next === item.name) {
-                      setEditingName(null);
-                      return;
-                    }
-                    void runAction(async () => {
-                      await api.renameDownloadLabel(item.name, next);
-                      setEditingName(null);
-                    });
-                  }}
-                >
-                  <input
-                    type="text"
-                    className="ext-text-input"
-                    autoFocus
-                    maxLength={64}
-                    value={renameDraft}
-                    disabled={busy}
-                    onChange={(e) => setRenameDraft(e.target.value)}
-                  />
-                  <button type="submit" className="chip" disabled={busy || !renameDraft.trim()}>
-                    {t('保存')}
-                  </button>
-                  <button type="button" className="chip" disabled={busy} onClick={() => setEditingName(null)}>
-                    {t('取消')}
-                  </button>
-                </form>
-              ) : (
-                <>
-                  <span className="ext-label-manage-name">
-                    <strong>{item.name}</strong>
-                    <small className="muted">
-                      {item.count} {t('项')}
-                      {item.isDefault ? ` · ${t('默认')}` : ''}
-                    </small>
-                  </span>
-                  <div className="ext-label-manage-actions">
-                    <button
-                      type="button"
-                      className="chip"
-                      disabled={busy || idx === 0}
-                      onClick={() => handleMoveOrder(idx, -1)}
-                    >
-                      {t('上移')}
-                    </button>
-                    <button
-                      type="button"
-                      className="chip"
-                      disabled={busy || idx === labels.length - 1}
-                      onClick={() => handleMoveOrder(idx, 1)}
-                    >
-                      {t('下移')}
-                    </button>
-                    <button
-                      type="button"
-                      className="chip"
-                      disabled={busy}
-                      onClick={() => {
-                        setEditingName(item.name);
-                        setRenameDraft(item.name);
+        <div className="dl-mgr-section">
+          <div className="dl-mgr-head">
+            <span className="dl-mgr-head-count tabular-num">
+              {t('下载分类')} · {labels.length}
+            </span>
+            {labels.length > 1 ? (
+              <button
+                type="button"
+                className="dl-text-btn"
+                disabled={busy}
+                onClick={() => {
+                  setEditingName(null);
+                  setConfirmDeleteName(null);
+                  setReordering((v) => !v);
+                }}
+              >
+                {reordering ? t('完成') : t('调整顺序')}
+              </button>
+            ) : null}
+          </div>
+
+          <ul className="dl-mgr-list">
+            {labels.map((item, idx) => {
+              const isEditing = editingName === item.name;
+              const isDeleting = confirmDeleteName === item.name;
+              return (
+                <li key={item.name} className="dl-mgr-row">
+                  {isEditing ? (
+                    <form
+                      className="dl-mgr-inline-edit"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const next = renameDraft.trim();
+                        if (!next || next === item.name) {
+                          setEditingName(null);
+                          return;
+                        }
+                        void runAction(async () => {
+                          await api.renameDownloadLabel(item.name, next);
+                          setEditingName(null);
+                        });
                       }}
                     >
-                      {t('重命名')}
-                    </button>
-                    {confirmDeleteName === item.name ? (
-                      <>
+                      <input
+                        type="text"
+                        className="ext-text-input"
+                        autoFocus
+                        maxLength={64}
+                        value={renameDraft}
+                        disabled={busy}
+                        onChange={(e) => setRenameDraft(e.target.value)}
+                      />
+                      <button type="submit" className="primary-link dl-mgr-mini-btn" disabled={busy || !renameDraft.trim()}>
+                        {t('保存')}
+                      </button>
+                      <button
+                        type="button"
+                        className="dl-text-btn"
+                        disabled={busy}
+                        onClick={() => setEditingName(null)}
+                      >
+                        {t('取消')}
+                      </button>
+                    </form>
+                  ) : isDeleting ? (
+                    <div className="dl-mgr-confirm-row">
+                      <span className="dl-mgr-confirm-copy">
+                        {t('删除')}「<strong>{item.name}</strong>」？
+                      </span>
+                      <div className="dl-mgr-confirm-actions">
                         <button
                           type="button"
                           className="chip danger-action"
@@ -1279,29 +1420,117 @@ export function DownloadLabelManager({
                         </button>
                         <button
                           type="button"
-                          className="chip"
+                          className="dl-text-btn"
                           disabled={busy}
                           onClick={() => setConfirmDeleteName(null)}
                         >
                           {t('取消')}
                         </button>
-                      </>
-                    ) : (
-                      <button
-                        type="button"
-                        className="chip danger-action"
-                        disabled={busy}
-                        onClick={() => setConfirmDeleteName(item.name)}
-                      >
-                        {t('删除')}
-                      </button>
-                    )}
-                  </div>
-                </>
-              )}
-            </li>
-          ))}
-        </ul>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="dl-mgr-row-info">
+                        <span className="dl-mgr-row-name" title={item.name}>{item.name}</span>
+                        <span className="dl-mgr-row-count tabular-num">{item.count}</span>
+                        {item.isDefault ? <span className="dl-mgr-default-tag">{t('默认')}</span> : null}
+                      </div>
+
+                      <div className="dl-mgr-row-actions">
+                        {reordering ? (
+                          <>
+                            <button
+                              type="button"
+                              className="dl-icon-btn"
+                              aria-label={t('上移')}
+                              title={t('上移')}
+                              disabled={busy || idx === 0}
+                              onClick={() => handleMoveOrder(idx, -1)}
+                            >
+                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <path d="m18 15-6-6-6 6" />
+                              </svg>
+                            </button>
+                            <button
+                              type="button"
+                              className="dl-icon-btn"
+                              aria-label={t('下移')}
+                              title={t('下移')}
+                              disabled={busy || idx === labels.length - 1}
+                              onClick={() => handleMoveOrder(idx, 1)}
+                            >
+                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <path d="m6 9 6 6 6-6" />
+                              </svg>
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              className={`dl-icon-btn${item.isDefault ? ' is-starred' : ''}`}
+                              aria-label={item.isDefault ? t('取消默认') : t('设为默认')}
+                              aria-pressed={item.isDefault}
+                              title={item.isDefault ? t('取消默认') : t('设为默认')}
+                              disabled={busy}
+                              onClick={() => handleToggleDefault(item.name, item.isDefault)}
+                            >
+                              <svg
+                                width="16"
+                                height="16"
+                                viewBox="0 0 24 24"
+                                fill={item.isDefault ? 'currentColor' : 'none'}
+                                stroke="currentColor"
+                                strokeWidth="1.8"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                aria-hidden="true"
+                              >
+                                <path d="M12 2.8l2.8 5.7 6.3.9-4.6 4.4 1.1 6.3L12 17.1 6.4 20.1l1.1-6.3-4.6-4.4 6.3-.9z" />
+                              </svg>
+                            </button>
+                            <button
+                              type="button"
+                              className="dl-icon-btn"
+                              aria-label={t('重命名')}
+                              title={t('重命名')}
+                              disabled={busy}
+                              onClick={() => {
+                                setConfirmDeleteName(null);
+                                setEditingName(item.name);
+                                setRenameDraft(item.name);
+                              }}
+                            >
+                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <path d="M12 20h9" />
+                                <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" />
+                              </svg>
+                            </button>
+                            <button
+                              type="button"
+                              className="dl-icon-btn is-danger"
+                              aria-label={t('删除')}
+                              title={t('删除')}
+                              disabled={busy}
+                              onClick={() => {
+                                setEditingName(null);
+                                setConfirmDeleteName(item.name);
+                              }}
+                            >
+                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <path d="M4 7h16M9.5 4h5M9 11v6M15 11v6M6.5 7l1 12a1.5 1.5 0 0 0 1.5 1.4h6a1.5 1.5 0 0 0 1.5-1.4l1-12" />
+                              </svg>
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       )}
     </div>
   );
@@ -1343,37 +1572,64 @@ export function MoveDownloadLabelPanel({
   };
 
   return (
-    <div className="ext-import-panel">
-      <p className="muted" style={{ margin: 0 }}>
+    <div className="dl-mgr-panel">
+      <p className="dl-move-target muted">
         {works.length === 1
           ? works[0]!.title || works[0]!.workId
           : t('将所选 {count} 部作品移动至以下下载分类：', { count: works.length })}
       </p>
 
-      <div className="ext-pill-row">
+      <div className="dl-pick-list" role="listbox" aria-label={t('下载分类')}>
         <button
           type="button"
-          className={`chip ${!currentLabel ? 'active' : ''}`}
+          role="option"
+          aria-selected={!currentLabel}
+          className={`dl-pick-row${!currentLabel ? ' active' : ''}`}
           disabled={busy}
           onClick={() => void move(null)}
         >
-          {t('未分类')}
+          <span className="dl-pick-row-name">{t('未分类')}</span>
+          <span className="dl-pick-row-meta tabular-num">
+            {summary?.uncategorizedCount ?? 0}
+            {!currentLabel ? (
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="m5 12.5 4.2 4.2L19 7" />
+              </svg>
+            ) : null}
+          </span>
         </button>
-        {labels.map((lbl) => (
-          <button
-            key={lbl.name}
-            type="button"
-            className={`chip ${currentLabel === lbl.name ? 'active' : ''}`}
-            disabled={busy}
-            onClick={() => void move(lbl.name)}
-          >
-            {lbl.name} ({lbl.count})
-          </button>
-        ))}
+
+        {labels.map((lbl) => {
+          const active = currentLabel === lbl.name;
+          return (
+            <button
+              key={lbl.name}
+              type="button"
+              role="option"
+              aria-selected={active}
+              className={`dl-pick-row${active ? ' active' : ''}`}
+              disabled={busy}
+              onClick={() => void move(lbl.name)}
+            >
+              <span className="dl-pick-row-name">
+                {lbl.name}
+                {lbl.isDefault ? <span className="dl-mgr-default-tag">{t('默认')}</span> : null}
+              </span>
+              <span className="dl-pick-row-meta tabular-num">
+                {lbl.count}
+                {active ? (
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="m5 12.5 4.2 4.2L19 7" />
+                  </svg>
+                ) : null}
+              </span>
+            </button>
+          );
+        })}
       </div>
 
       <form
-        className="ext-import-row"
+        className="dl-inline-compose"
         onSubmit={(e) => {
           e.preventDefault();
           const trimmed = newLabel.trim();

@@ -28,7 +28,6 @@ import { sharedStateStore, useBackDismissable, useMediaLifecycle, type ProgressS
 import { AppNavigate, CategoryCatalog, SourceCatalog, SourceNames, navigateClick } from './app/app-context.js';
 import { MediaPlaceholderIcon } from './browse-ui.js';
 import { CoverImage } from './cover-image.js';
-import { FilePicker } from './file-picker.js';
 import { FileActionsDialog } from './file-actions-dialog.js';
 import { SourceAvatar } from './home-source.js';
 import { t, useLanguage } from './i18n.js';
@@ -1915,7 +1914,8 @@ export function DownloadExtras({ task, inline = false }: { task: DownloadTask; i
   return <div className="action-row" style={{ marginTop: 8 }}>{content}</div>;
 }
 
-export function ImportComic() {
+export function ImportComic({ onImported }: { onImported?: () => void } = {}) {
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -1930,6 +1930,7 @@ export function ImportComic() {
       await api.importCbzFile(file);
       changed();
       setNotice(t('漫画已导入（已解析 ComicInfo.xml 元数据），可从下载列表离线打开。'));
+      onImported?.();
     } catch (reason) {
       setError(message(reason));
       setNotice('');
@@ -1939,11 +1940,12 @@ export function ImportComic() {
   };
 
   return (
-    <section className="settings-panel" aria-label={t('导入本地漫画')}>
-      <h2>{t('导入CBZ漫画')}</h2>
-      <FilePicker
-        label={t('选择CBZ文件')}
+    <div className="dl-import-panel" aria-label={t('导入本地漫画')}>
+      <input
+        ref={fileInputRef}
+        type="file"
         accept={isAndroidTauri() ? '*/*' : '.cbz,application/zip,application/vnd.comicbook+zip'}
+        hidden
         disabled={busy}
         onChange={(event) => {
           const file = event.target.files?.[0];
@@ -1951,7 +1953,26 @@ export function ImportComic() {
           event.target.value = '';
         }}
       />
+      <div className="dl-import-hero">
+        <div className="dl-import-hero-icon" aria-hidden="true">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M14 3v5a1 1 0 0 0 1 1h5" />
+            <path d="M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2z" />
+            <path d="M9 13h6M9 17h4" />
+          </svg>
+        </div>
+        <p className="dl-import-hero-title">{t('导入CBZ漫画')}</p>
+        <p className="dl-import-hero-sub">{t('支持 ComicInfo.xml 元数据，单个文件最大 256 MiB')}</p>
+        <button
+          type="button"
+          className="primary-link dl-import-hero-cta"
+          disabled={busy}
+          onClick={() => fileInputRef.current?.click()}
+        >
+          {busy ? t('正在导入…') : t('选择CBZ文件')}
+        </button>
+      </div>
       <Notice error={error} notice={notice} />
-    </section>
+    </div>
   );
 }

@@ -400,6 +400,10 @@ export function AdaptiveSheet({
       } catch {
         dialog.setAttribute('open', '');
       }
+      // Prevent native showModal() from auto-focusing the first text input on mobile and popping up the soft keyboard.
+      if (!dialog.querySelector('[autofocus]')) {
+        dialog.focus({ preventScroll: true });
+      }
     } else if (!open && dialog.open) {
       dialog.close();
     }
@@ -410,6 +414,7 @@ export function AdaptiveSheet({
   return (
     <dialog
       ref={dialogRef}
+      tabIndex={-1}
       className={`adaptive-sheet adaptive-sheet-${side}`}
       aria-labelledby={titleId}
       style={dragOffset > 0 ? { transform: `translateY(${dragOffset}px)` } : undefined}

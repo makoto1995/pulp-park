@@ -1,23 +1,23 @@
 ## 中文
 
 ### 新增与改进
-- Android 端接入原生系统文件夹选择器（SAF `ACTION_OPEN_DOCUMENT_TREE`）：支持直接选择 EhViewer、Tachiyomi / Mihon 及本地漫画文件夹，零拷贝扫描元数据预览并逐部流式导入，同时支持进度显示与中途取消。
-- 吸纳上游共享核心加固与性能优化：支持备份预览与书库屏蔽撤销、SQLite 持久化译文与自定义内网/远程模型连接、预编译语句复用加速书库与阅读进度同步、漫画导出文件名长度限制与分卷防覆盖，以及离屏封面延迟申请媒体授权。
-- 更新 14 个官方站点插件（`missav` 主备域名与播放会话绑定、`ehentai`、`feedmrds`、`hanime1`、`gamcore`、`gelbooru`、`metadata-javdb`、`myfans`、`cosplaytele`、`nudecosplay`、`pixibb`、`sinparty`、`tubesafari`、`xiuren`）与运行时分批加载支持。
+- 重新设计「下载、本地导入与下载分类管理」整套前端交互与视觉层级：下载分类栏改为单行横向滚动并固定右侧管理入口，搜索/筛选/视图切换合并为单行，已完成卡片去除冗余绿标并将低频导出/移动/删除收纳进统一的「更多」抽屉，单部作品也可直接调整下载分类。
+- 下载分类管理改为清爽单行列表：以行内图标切换默认分类、原地重命名与删除确认，排序收纳进按需触发的「调整顺序」模式；移动下载分类升级为全行可点击单选列表。
+- 本地导入（`Tachiyomi / EhViewer`、`TXT / EPUB`、`CBZ 漫画`）统一为「选源 → 确认与导入」两阶段渐进体验，选源前隐藏二级归类表单，扫描后给作品列表充足展示空间。
+- 优化移动端底部抽屉（`AdaptiveSheet`）：打开时不再自动聚焦输入框唤起软键盘遮挡屏幕，且高度贴合实际内容。
 
 ### 修复
-- 修复搜索结果页在流式多站查询中途或完成后点进详情再返回时重新发起搜索、丢失浏览位置的问题；返回后即刻原位恢复已加载结果，支持按需继续搜索剩余站点，且切换「站点分组 / 网格 / 列表」视图不再重复请求。
-- 修复 Android 端本地导入无法选择文件夹、以及部分机型上选择 `.cbz` / `.epub` / `.txt` 文件时系统文件选择器将目标文件灰掉不可选的问题。
-- 修复安装本地站点脚本后无法恢复备份、已删除章节重新下载后无法再次删除、无后缀 HLS 清单字节范围响应异常、以及订阅逐页查重与阅读进度分离保存边界问题。
+- 修复导入超过 500 页的 EhViewer 本子时，因二进制 `.ehviewer` 或新版 `SpiderInfo` 行格式误解析导致作品标题乱码，以及 Android 端超长中文目录名写入异常的问题。
+- 修复导入本地目录（含 Android 原生文件夹选择）时未自动创建并同步下载分类的问题：现按 EhViewer 数据库分类、子分类目录、所选目录名与格式兜底逐级自动归类，并在导入后自动刷新下载分类列表。
 
 ## English
 
 ### Added & Improved
-- Added a native Android Storage Access Framework (`ACTION_OPEN_DOCUMENT_TREE`) directory picker and streaming importer for EhViewer, Tachiyomi / Mihon, and local comic folders with metadata-only scanning, per-work staged import, progress reporting, and cancellation.
-- Synced upstream shared core improvements: backup preview and library block undo, SQLite translation persistence with trusted local/LAN model support, cached SQLite statements for library and progress updates, comic export filename length limits and volume overwrite protection, and deferred media authorization for off-screen covers.
-- Updated 14 official source plugins (`missav` dual-domain & session-bound playback, `ehentai`, `feedmrds`, `hanime1`, `gamcore`, `gelbooru`, `metadata-javdb`, `myfans`, `cosplaytele`, `nudecosplay`, `pixibb`, `sinparty`, `tubesafari`, `xiuren`) and runtime first-batch feed streaming support.
+- Redesigned the Downloads page, Local Import flows, and Download Label Management for cleaner hierarchy and breathing room: single-line scrollable label bar with a pinned manage button, single-row search/filter/view toolbar, cleaner cards without redundant completed badges, and a unified More Actions sheet (enabling direct label moves on single works).
+- Rebuilt Download Label Management into a crisp single-row list with inline default toggle, rename, and delete confirmation, plus an on-demand Reorder mode; upgraded Move Download Label to a full-row clickable picker.
+- Unified local import tabs (`Tachiyomi / EhViewer`, `TXT / EPUB`, `CBZ`) into a progressive two-stage flow that keeps source selection uncluttered before showing scanned items and classification options.
+- Improved mobile bottom sheets (`AdaptiveSheet`) so opening a sheet no longer auto-focuses inputs to summon the soft keyboard, and sheet height fits actual content instead of stretching blank space.
 
 ### Fixes
-- Fixed returning from a work detail page to search results re-triggering the search and losing scroll position; partial and completed multi-source results are now cached incrementally and restored in place with an on-demand button to resume remaining sources, and switching between Grouped / Grid / List views reuses loaded results without refetching.
-- Fixed Android local directory import falling back to an unsupported file-only picker, and relaxed Android `<input type="file">` MIME filtering so `.cbz`, `.epub`, and `.txt` files remain selectable across devices.
-- Fixed backup restoration after installing local source scripts, re-deleting re-downloaded chapters, byte-range responses on extensionless HLS playlists, and separated comic resume position from finished state.
+- Fixed corrupted titles when importing 500+ page EhViewer galleries caused by misparsing binary `.ehviewer` / `VERSION2` `SpiderInfo` files, and fixed UTF-8 byte-length truncation for long Android staging filenames.
+- Fixed automatic download label creation during local directory imports (including Android SAF folder imports): labels are now resolved from EhViewer SQLite databases, subfolder hierarchy, selected folder name, or format fallback and refreshed immediately after import.

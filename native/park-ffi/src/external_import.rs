@@ -89,6 +89,49 @@ fn clean_label(raw: Option<&str>) -> Option<String> {
         .map(|s| s.chars().take(64).collect())
 }
 
+fn meaningful_dir_label(raw: Option<&str>) -> Option<String> {
+    let cleaned = clean_label(raw)?;
+    let lower = cleaned.to_ascii_lowercase();
+    if lower.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    const GENERIC_NAMES: &[&str] = &[
+        "download",
+        "downloads",
+        "local",
+        "files",
+        "file",
+        "document",
+        "documents",
+        "storage",
+        "emulated",
+        "primary",
+        "dcim",
+        "pictures",
+        "picture",
+        "images",
+        "image",
+        "comics",
+        "comic",
+        "manga",
+        "books",
+        "book",
+        "media",
+        "sdcard",
+        "external",
+        "selected folder",
+        "staging",
+        "temp",
+        "tmp",
+        "cache",
+        "saf-import",
+    ];
+    if GENERIC_NAMES.contains(&lower.as_str()) {
+        return None;
+    }
+    Some(cleaned)
+}
+
 // ============================================================================
 // Text Decoding & TXT Chapter Auto-Splitting
 // ============================================================================
@@ -939,11 +982,46 @@ fn eh_category_name(bitmask: i64) -> Option<&'static str> {
     }
 }
 
+fn looks_like_binary_text(s: &str) -> bool {
+    s.bytes().any(|b| b == 0 || (b < 0x20 && !matches!(b, b'\r' | b'\n' | b'\t')) || b == 0x7f)
+        || s.contains('\u{FFFD}')
+}
+
+fn is_signed_integer(s: &str) -> bool {
+    let trimmed = s.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let digits = trimmed.strip_prefix('-').unwrap_or(trimmed);
+    !digits.is_empty() && digits.len() <= 12 && digits.chars().all(|c| c.is_ascii_digit())
+}
+
+fn is_eh_ptoken_line(s: &str) -> bool {
+    let mut parts = s.split_whitespace();
+    let Some(idx) = parts.next() else {
+        return false;
+    };
+    let Some(tok) = parts.next() else {
+        return false;
+    };
+    parts.next().is_none()
+        && !idx.is_empty()
+        && idx.chars().all(|c| c.is_ascii_digit())
+        && tok.len() >= 6
+        && tok.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+fn is_usable_eh_title(s: &str) -> bool {
+    let trimmed = s.trim();
+    !trimmed.is_empty()
+        && !looks_like_binary_text(trimmed)
+        && !is_signed_integer(trimmed)
+        && !is_eh_ptoken_line(trimmed)
+        && !trimmed.starts_with("http://")
+        && !trimmed.starts_with("https://")
+}
+
 pub fn parse_ehviewer_meta(content: &str, folder_name: &str) -> EhViewerMeta {
-    let lines: Vec<&str> = content.lines().map(|l| l.trim()).collect();
-    // Standard EhViewer `.ehviewer` format (VERSION2):
-    // 0: VERSION2, 1: mode/state, 2: gid, 3: token, 4: empty, 5: title, 6: titleJpn,
-    // 7: category, 8: thumb, 9: uploader, ...
     let mut gid = None;
     let mut token = None;
     let mut title = String::new();
@@ -951,23 +1029,85 @@ pub fn parse_ehviewer_meta(content: &str, folder_name: &str) -> EhViewerMeta {
     let mut category_tag = None;
     let mut uploader = None;
 
-    if lines.len() >= 6 && (lines[0].eq_ignore_ascii_case("VERSION2") || lines[2].chars().all(|c| c.is_ascii_digit())) {
-        let g = lines.get(2).copied().unwrap_or("");
-        if !g.is_empty() && g.chars().all(|c| c.is_ascii_digit()) {
-            gid = Some(g.to_owned());
-        }
-        let tk = lines.get(3).copied().unwrap_or("");
-        if tk.len() >= 6 && tk.chars().all(|c| c.is_ascii_hexdigit()) {
-            token = Some(tk.to_owned());
-        }
-        title = lines.get(5).copied().unwrap_or("").to_owned();
-        title_jpn = lines.get(6).copied().unwrap_or("").to_owned();
-        if let Some(cat_num) = lines.get(7).and_then(|s| s.parse::<i64>().ok()) {
-            category_tag = eh_category_name(cat_num).map(str::to_owned);
-        }
-        let up = lines.get(9).copied().unwrap_or("");
-        if !up.is_empty() && !up.starts_with("http") {
-            uploader = Some(up.to_owned());
+    if !content.is_empty() && !looks_like_binary_text(content) {
+        let trimmed = content.trim();
+        if trimmed.starts_with('{') {
+            if let Ok(val) = serde_json::from_str::<Value>(trimmed) {
+                if let Some(g) = val["gid"]
+                    .as_i64()
+                    .map(|n| n.to_string())
+                    .or_else(|| val["gid"].as_str().map(str::trim).map(str::to_owned))
+                    .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
+                {
+                    gid = Some(g);
+                }
+                if let Some(tk) = val["token"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| s.len() >= 6 && s.chars().all(|c| c.is_ascii_hexdigit()))
+                {
+                    token = Some(tk.to_owned());
+                }
+                if let Some(t) = val["title"].as_str().map(str::trim).filter(|s| is_usable_eh_title(s)) {
+                    title = t.to_owned();
+                }
+                if let Some(tj) = val["titleJpn"]
+                    .as_str()
+                    .or_else(|| val["title_jpn"].as_str())
+                    .map(str::trim)
+                    .filter(|s| is_usable_eh_title(s))
+                {
+                    title_jpn = tj.to_owned();
+                }
+                if let Some(cat) = val["category"].as_i64().and_then(eh_category_name) {
+                    category_tag = Some(cat.to_owned());
+                }
+                if let Some(up) = val["uploader"].as_str().map(str::trim).filter(|s| !s.is_empty() && !s.starts_with("http")) {
+                    uploader = Some(up.to_owned());
+                }
+            }
+        } else {
+            let lines: Vec<&str> = content.lines().map(str::trim).collect();
+            // Real EhViewer SpiderInfo VERSION2 format:
+            //   0: VERSION2, 1: startPage(hex), 2: gid, 3: token, 4: mode,
+            //   5: previewPages(int), 6: previewPerPage(int), 7: pages(int),
+            //   8+: "<pageIndex> <pToken>"
+            // Extended custom metadata variant (no SpiderInfo page table):
+            //   0: VERSION2, 1: mode, 2: gid, 3: token, 4: empty, 5: title, 6: titleJpn,
+            //   7: category bitmask, 8: thumb url, 9: uploader
+            if lines.len() >= 4 && lines[0].eq_ignore_ascii_case("VERSION2") {
+                let g = lines.get(2).copied().unwrap_or("");
+                if !g.is_empty() && g.chars().all(|c| c.is_ascii_digit()) {
+                    gid = Some(g.to_owned());
+                }
+                let tk = lines.get(3).copied().unwrap_or("");
+                if tk.len() >= 6 && tk.chars().all(|c| c.is_ascii_hexdigit()) {
+                    token = Some(tk.to_owned());
+                }
+                let line5 = lines.get(5).copied().unwrap_or("");
+                let line6 = lines.get(6).copied().unwrap_or("");
+                let line8 = lines.get(8).copied().unwrap_or("");
+                let is_spider_info = is_signed_integer(line5)
+                    || is_signed_integer(line6)
+                    || is_eh_ptoken_line(line5)
+                    || is_eh_ptoken_line(line6)
+                    || is_eh_ptoken_line(line8);
+                if !is_spider_info {
+                    if is_usable_eh_title(line5) {
+                        title = line5.to_owned();
+                    }
+                    if is_usable_eh_title(line6) {
+                        title_jpn = line6.to_owned();
+                    }
+                    if let Some(cat_num) = lines.get(7).and_then(|s| s.parse::<i64>().ok()) {
+                        category_tag = eh_category_name(cat_num).map(str::to_owned);
+                    }
+                    let up = lines.get(9).copied().unwrap_or("");
+                    if !up.is_empty() && !up.starts_with("http") && !is_eh_ptoken_line(up) && !is_signed_integer(up) {
+                        uploader = Some(up.to_owned());
+                    }
+                }
+            }
         }
     }
 
@@ -1005,16 +1145,25 @@ pub fn parse_ehviewer_meta(content: &str, folder_name: &str) -> EhViewerMeta {
 fn read_ehviewer_db_labels(root: &Path) -> HashMap<String, String> {
     let mut map = HashMap::new();
     let mut candidates = Vec::new();
-    for dir in [Some(root), root.parent()] {
-        if let Some(d) = dir {
-            if let Ok(entries) = fs::read_dir(d) {
-                for entry in entries.flatten() {
-                    let path = entry.path();
-                    if path.is_file() {
-                        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-                        if name.ends_with(".db") || name.ends_with(".sqlite") || name.ends_with(".sqlite3") {
-                            candidates.push(path);
-                        }
+    let sub_db = root.join("databases");
+    let parent_db = root.parent().map(|p| p.join("databases"));
+    let search_dirs: Vec<PathBuf> = [
+        Some(root.to_path_buf()),
+        root.parent().map(Path::to_path_buf),
+        sub_db.is_dir().then_some(sub_db),
+        parent_db.filter(|p| p.is_dir()),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    for d in search_dirs {
+        if let Ok(entries) = fs::read_dir(&d) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_file() {
+                    let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+                    if name.ends_with(".db") || name.ends_with(".sqlite") || name.ends_with(".sqlite3") {
+                        candidates.push(path);
                     }
                 }
             }
@@ -1028,6 +1177,7 @@ fn read_ehviewer_db_labels(root: &Path) -> HashMap<String, String> {
         let queries = [
             "SELECT CAST(GID AS TEXT), LABEL FROM DOWNLOADS WHERE LABEL IS NOT NULL AND TRIM(LABEL) != ''",
             "SELECT CAST(gid AS TEXT), label FROM downloads WHERE label IS NOT NULL AND TRIM(label) != ''",
+            "SELECT CAST(GID AS TEXT), LABEL FROM DOWNLOAD_INFO WHERE LABEL IS NOT NULL AND TRIM(LABEL) != ''",
         ];
         for sql in queries {
             if let Ok(mut stmt) = conn.prepare(sql) {
@@ -1225,8 +1375,15 @@ fn inspect_ehviewer_gallery(
     }
     let meta = if has_eh_file {
         let raw = fs::read(&eh_file).unwrap_or_default();
-        let (text, _) = decode_text_bytes(&raw);
-        parse_ehviewer_meta(&text, &folder_name)
+        // Skip binary (e.g. CBOR) `.ehviewer` payloads before decoding so random 0x0A bytes
+        // in large (500+ page) galleries can never be mistaken for text lines.
+        let is_binary_raw = raw.iter().any(|&b| b == 0 || (b < 0x20 && !matches!(b, b'\r' | b'\n' | b'\t')) || b == 0x7f);
+        if is_binary_raw {
+            parse_ehviewer_meta("", &folder_name)
+        } else {
+            let (text, _) = decode_text_bytes(&raw);
+            parse_ehviewer_meta(&text, &folder_name)
+        }
     } else {
         parse_ehviewer_meta("", &folder_name)
     };
@@ -1430,9 +1587,15 @@ fn discover_external_works(
     let mut found = Vec::new();
     let mut seen_paths: HashSet<PathBuf> = HashSet::new();
 
+        let root_name = root.file_name().and_then(|s| s.to_str());
+        let root_label = meaningful_dir_label(root_name);
+        let parent_label = root_label.as_ref().and_then(|_| {
+            meaningful_dir_label(root.parent().and_then(|p| p.file_name()).and_then(|s| s.to_str()))
+        });
+
     // Case 0: root itself is a single EhViewer gallery
     if matches!(format, ExternalDirFormat::Auto | ExternalDirFormat::EhViewer) {
-        if let Some(work) = inspect_ehviewer_gallery(root, None, db_labels) {
+        if let Some(work) = inspect_ehviewer_gallery(root, parent_label.clone(), db_labels) {
             return vec![work];
         }
     }
@@ -1467,7 +1630,7 @@ fn discover_external_works(
 
     if root_has_details || root_has_direct_images || root_has_direct_archives {
         if matches!(format, ExternalDirFormat::Auto | ExternalDirFormat::Tachiyomi) {
-            if let Some(work) = inspect_tachiyomi_manga_dir(root, None) {
+            if let Some(work) = inspect_tachiyomi_manga_dir(root, parent_label.clone()) {
                 return vec![work];
             }
         }
@@ -1479,7 +1642,7 @@ fn discover_external_works(
 
         // 1A: d1 is directly an EhViewer gallery (<root>/<gid>-<title>)
         if matches!(format, ExternalDirFormat::Auto | ExternalDirFormat::EhViewer) {
-            if let Some(work) = inspect_ehviewer_gallery(d1, None, db_labels) {
+            if let Some(work) = inspect_ehviewer_gallery(d1, root_label.clone(), db_labels) {
                 if seen_paths.insert(work.path.clone()) {
                     found.push(work);
                 }
@@ -1505,11 +1668,13 @@ fn discover_external_works(
             )
         });
 
+        let d1_label = meaningful_dir_label(Some(&d1_name)).or_else(|| root_label.clone());
+
         // 1B: d1 is an EhViewer label subfolder (<root>/<Label>/<gid>-<title>)
         if matches!(format, ExternalDirFormat::Auto | ExternalDirFormat::EhViewer) {
             let mut eh_children = Vec::new();
             for d2 in &level2_dirs {
-                if let Some(work) = inspect_ehviewer_gallery(d2, clean_label(Some(&d1_name)), db_labels) {
+                if let Some(work) = inspect_ehviewer_gallery(d2, d1_label.clone(), db_labels) {
                     eh_children.push(work);
                 }
             }
@@ -1547,13 +1712,13 @@ fn discover_external_works(
 
         if d1_is_source_folder {
             for d2 in &level2_dirs {
-                if let Some(work) = inspect_tachiyomi_manga_dir(d2, clean_label(Some(&d1_name))) {
+                if let Some(work) = inspect_tachiyomi_manga_dir(d2, d1_label.clone()) {
                     if seen_paths.insert(work.path.clone()) {
                         found.push(work);
                     }
                 }
             }
-        } else if let Some(work) = inspect_tachiyomi_manga_dir(d1, None) {
+        } else if let Some(work) = inspect_tachiyomi_manga_dir(d1, root_label.clone()) {
             // 1D: d1 itself is a Manga folder (<root>/<Manga>/<Chapter>/imgs or <root>/<Manga>/imgs)
             if seen_paths.insert(work.path.clone()) {
                 found.push(work);
@@ -1569,6 +1734,8 @@ pub struct DirectoryImportOptions {
     pub root_path: PathBuf,
     pub format: ExternalDirFormat,
     pub selected_paths: Option<Vec<String>>,
+    /// Optional exact title override used when staging a single work from a truncated/sanitized temp directory (e.g. Android SAF).
+    pub title_override: Option<String>,
     /// "auto" = use discovered EhViewer label / source dir; "fixed" = use `download_label`; "none" = uncategorized
     pub label_mode: String,
     pub download_label: Option<String>,
@@ -2293,20 +2460,50 @@ impl ProgressStore {
         let mut items = Vec::new();
         let mut errors = Vec::new();
 
-        for work in discovered {
+        let title_override = opts
+            .title_override
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        let apply_single_title_override = discovered.len() == 1;
+
+        for mut work in discovered {
             let path_str = work.path.to_string_lossy().into_owned();
             if let Some(ref set) = filter_set {
                 if !set.contains(&path_str) {
                     continue;
                 }
             }
+            if apply_single_title_override {
+                if let Some(ref custom_title) = title_override {
+                    work.title = custom_title.clone();
+                    if work.chapters.len() == 1 && work.chapters[0].id == "_" {
+                        work.chapters[0].title = custom_title.clone();
+                    }
+                }
+            }
+            let db_matched_label = work.gid.as_ref().and_then(|g| db_labels.get(g).cloned());
+            let explicit_opt_label = clean_label(opts.download_label.as_deref());
             let effective_label = match opts.label_mode.as_str() {
                 "none" => None,
-                "fixed" => clean_label(opts.download_label.as_deref()),
-                _ => work
-                    .suggested_label
-                    .clone()
-                    .or_else(|| clean_label(opts.download_label.as_deref())),
+                "fixed" => explicit_opt_label,
+                _ => {
+                    if apply_single_title_override && title_override.is_some() {
+                        db_matched_label
+                            .or(explicit_opt_label)
+                            .or_else(|| work.suggested_label.clone())
+                    } else {
+                        work.suggested_label.clone().or(explicit_opt_label)
+                    }
+                    .or_else(|| {
+                        Some(if work.detected_format == "ehviewer" {
+                            "EhViewer".to_owned()
+                        } else {
+                            "Tachiyomi".to_owned()
+                        })
+                    })
+                }
             };
             if let Some(ref lbl) = effective_label {
                 created_labels_set.insert(lbl.clone(), ());
@@ -2687,6 +2884,7 @@ mod tests {
                     root_path: eh_root,
                     format: ExternalDirFormat::Auto,
                     selected_paths: None,
+                    title_override: None,
                     label_mode: "auto".into(),
                     download_label: None,
                     favorite: true,
@@ -2713,6 +2911,7 @@ mod tests {
                     root_path: tachi_root,
                     format: ExternalDirFormat::Tachiyomi,
                     selected_paths: None,
+                    title_override: None,
                     label_mode: "auto".into(),
                     download_label: None,
                     favorite: false,
@@ -2736,5 +2935,93 @@ mod tests {
             .unwrap()
             .get(&("local".into(), "eh-123456".into()))
             .is_none());
+    }
+
+    #[test]
+    fn ehviewer_spiderinfo_and_large_binary_files_preserve_folder_title() {
+        // 1. Real EhViewer VERSION2 SpiderInfo with 550 pages (lines 5/6/7 are previewPages/previewPerPage/pages, NOT titles)
+        let mut spider = String::from("VERSION2\n00000000\n3456789\na1b2c3d4e5\n1\n28\n20\n550\n");
+        for i in 0..550 {
+            spider.push_str(&format!("{i} {:010x}\n", 0x1000000000u64 + i as u64));
+        }
+        let meta = parse_ehviewer_meta(&spider, "3456789-[测试社团] 超长五百页合集 [汉化]");
+        assert_eq!(meta.gid.as_deref(), Some("3456789"));
+        assert_eq!(meta.token.as_deref(), Some("a1b2c3d4e5"));
+        assert_eq!(meta.title, "[测试社团] 超长五百页合集 [汉化]");
+        assert_eq!(meta.category_tag, None);
+        assert_eq!(meta.uploader, None);
+
+        // 2. Simulated 600-page CBOR binary `.ehviewer` containing many 0x0A newline bytes
+        let mut cbor_like = vec![0xa4, 0x63, b'g', b'i', b'd'];
+        for i in 0..30u8 {
+            cbor_like.push(0x0a);
+            cbor_like.extend_from_slice(&[0x00, 0x1f, 0xff, 0xfe, b'a' + (i % 26)]);
+        }
+        let decoded_str = String::from_utf8_lossy(&cbor_like);
+        let bin_meta = parse_ehviewer_meta(&decoded_str, "9876543-超厚二进制本子标题");
+        assert_eq!(bin_meta.gid.as_deref(), Some("9876543"));
+        assert_eq!(bin_meta.title, "超厚二进制本子标题");
+
+        // 3. JSON `.ehviewer` format
+        let json_raw = r#"{"gid":223344,"token":"deadbeef01","title":"English","titleJpn":"日文完整标题"}"#;
+        let json_meta = parse_ehviewer_meta(json_raw, "223344-Fallback");
+        assert_eq!(json_meta.gid.as_deref(), Some("223344"));
+        assert_eq!(json_meta.token.as_deref(), Some("deadbeef01"));
+        assert_eq!(json_meta.title, "日文完整标题");
+    }
+
+    #[test]
+    fn auto_label_uses_selected_folder_name_or_format_fallback() {
+        let _ = crate::set_private_storage_key(vec![9u8; 32]);
+        let tmp = tempfile::tempdir().unwrap();
+        let store = ProgressStore::open_library(tmp.path().join("support").to_string_lossy().into_owned()).unwrap();
+        let dl_dir = tmp.path().join("downloads");
+
+        // Case A: user picks a category folder directly ("精选本子/<gid>-<title>")
+        let cat_root = tmp.path().join("精选本子");
+        let g1 = cat_root.join("777001-DemoA");
+        fs::create_dir_all(&g1).unwrap();
+        fs::write(g1.join("001.jpg"), b"\xFF\xD8\xFFp1").unwrap();
+        let scan_a = store.scan_external_directory(&cat_root, ExternalDirFormat::Auto).unwrap();
+        assert_eq!(scan_a.items.len(), 1);
+        assert_eq!(scan_a.items[0].suggested_label.as_deref(), Some("精选本子"));
+        let imp_a = store
+            .import_external_directory(
+                &dl_dir,
+                DirectoryImportOptions {
+                    root_path: cat_root,
+                    format: ExternalDirFormat::Auto,
+                    selected_paths: None,
+                    title_override: None,
+                    label_mode: "auto".into(),
+                    download_label: None,
+                    favorite: false,
+                    category_ids: vec![],
+                },
+            )
+            .unwrap();
+        assert_eq!(imp_a.created_labels, vec!["精选本子"]);
+
+        // Case B: user picks generic "download" folder ("download/<gid>-<title>") without DB
+        let generic_root = tmp.path().join("download");
+        let g2 = generic_root.join("777002-DemoB");
+        fs::create_dir_all(&g2).unwrap();
+        fs::write(g2.join("001.jpg"), b"\xFF\xD8\xFFp1").unwrap();
+        let imp_b = store
+            .import_external_directory(
+                &dl_dir,
+                DirectoryImportOptions {
+                    root_path: generic_root,
+                    format: ExternalDirFormat::Auto,
+                    selected_paths: None,
+                    title_override: None,
+                    label_mode: "auto".into(),
+                    download_label: None,
+                    favorite: false,
+                    category_ids: vec![],
+                },
+            )
+            .unwrap();
+        assert_eq!(imp_b.created_labels, vec!["EhViewer"]);
     }
 }
