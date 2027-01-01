@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AdaptiveSheet, EmptyState, SegmentedTabs, StatusMessage, confirmAction } from '@hentai-park/design-system';
 import { workIdentityKey } from '@hentai-park/domain-model';
 import { allPages, api, historyScopeKey, request, type ApiWork, type LibraryEntry } from '../api.js';
@@ -9,6 +9,7 @@ import { CoverImage } from '../cover-image.js';
 import { AuthorShelf } from '../author-playlists.js';
 import { LibraryManagement } from '../data-controls.js';
 import { NovelImportPanel } from '../external-import-controls.js';
+import { RemoteFavoritesImportSheet } from '../remote-favorites.js';
 import { t } from '../i18n.js';
 import { LibraryBatch } from '../library-batch.js';
 import { LibraryMigration } from '../library-migration.js';
@@ -330,10 +331,15 @@ export function LibraryPage({
   };
 
   const distinctLibrarySources = [...new Set((data?.library ?? []).map((row) => row.source))];
+  const moreMenuId = useId();
   const [filterOpen, setFilterOpen] = useState(false);
   const [novelImportOpen, setNovelImportOpen] = useState(false);
+  const [remoteFavOpen, setRemoteFavOpen] = useState(false);
+  const [manageOpen, setManageOpen] = useState(() => window.location.hash === '#library-management');
   useBackDismissable(filterOpen, () => setFilterOpen(false));
   useBackDismissable(novelImportOpen, () => setNovelImportOpen(false));
+  useBackDismissable(remoteFavOpen, () => setRemoteFavOpen(false));
+  useBackDismissable(manageOpen, () => setManageOpen(false));
   const pendingDownloads = Object.values(shared.downloads).filter((task) => !['completed', 'cancelled'].includes(task.status)).length;
   const activeFilterCount = historyMode
     ? Number(Boolean(historyCategories)) + Number(Boolean(historySource)) + Number(view === 'continue')
@@ -354,14 +360,59 @@ export function LibraryPage({
 
       <PageHeader title={t('书架')}>
         {!historyMode ? (
-          <>
-            <button type="button" className="chip" onClick={() => setNovelImportOpen(true)}>
-              {t('导入小说')}
+          checking ? (
+            <button type="button" className="chip active" onClick={() => void checkUpdates()}>
+              {t('取消')}
             </button>
-            <button className="chip" onClick={() => void checkUpdates()}>
-              {checking ? t('取消') : t('检查收藏更新')}
-            </button>
-          </>
+          ) : (
+            <div className="popover-anchor-wrap">
+              <button
+                type="button"
+                className="chip"
+                aria-label={t('更多')}
+                aria-controls={moreMenuId}
+                {...({ popovertarget: moreMenuId, popovertargetaction: 'toggle' } as Record<string, string>)}
+              >
+                {t('更多')}
+              </button>
+              <div
+                id={moreMenuId}
+                className="native-popover-menu"
+                {...({ popover: 'auto' } as Record<string, string>)}
+              >
+                <button
+                  type="button"
+                  className="popover-menu-item"
+                  onClick={() => {
+                    (document.getElementById(moreMenuId) as (HTMLElement & { hidePopover?: () => void }) | null)?.hidePopover?.();
+                    setRemoteFavOpen(true);
+                  }}
+                >
+                  {t('同步原站收藏夹')}
+                </button>
+                <button
+                  type="button"
+                  className="popover-menu-item"
+                  onClick={() => {
+                    (document.getElementById(moreMenuId) as (HTMLElement & { hidePopover?: () => void }) | null)?.hidePopover?.();
+                    void checkUpdates();
+                  }}
+                >
+                  {t('检查收藏更新')}
+                </button>
+                <button
+                  type="button"
+                  className="popover-menu-item"
+                  onClick={() => {
+                    (document.getElementById(moreMenuId) as (HTMLElement & { hidePopover?: () => void }) | null)?.hidePopover?.();
+                    setNovelImportOpen(true);
+                  }}
+                >
+                  {t('导入小说')}
+                </button>
+              </div>
+            </div>
+          )
         ) : (
           <button
             className="chip danger-action"
@@ -596,26 +647,55 @@ export function LibraryPage({
       </AdaptiveSheet>
 
       {!historyMode && view !== 'recent' ? (
-        <div className="filter-row">
+        <div className="dl-label-bar">
+          <div className="dl-label-rail" role="tablist" aria-label={t('收藏分类')}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!category}
+              className={`chip ${!category ? 'active' : ''}`}
+              onClick={() => navigate(url({ category: '', page: '' }), true)}
+            >
+              {t('全部收藏')}
+            </button>
+            {categories.map((id) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={category === id}
+                className={`chip ${category === id ? 'active' : ''}`}
+                onClick={() => navigate(url({ category: id, page: '' }), true)}
+              >
+                {categoryNames[id] ?? id}
+              </button>
+            ))}
+          </div>
           <button
             type="button"
-            className={`chip ${!category ? 'active' : ''}`}
-            onClick={() => navigate(url({ category: '', page: '' }), true)}
+            className="dl-label-manage-btn"
+            aria-label={t('分类与历史管理')}
+            title={t('分类与历史管理')}
+            aria-haspopup="dialog"
+            aria-expanded={manageOpen}
+            onClick={() => setManageOpen(true)}
           >
-            {t('全部收藏')}
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+              <path d="M4 6h16M4 12h10M4 18h6" strokeLinecap="round" />
+              <circle cx="17" cy="15" r="3" />
+            </svg>
           </button>
-          {categories.map((id) => (
-            <button
-              key={id}
-              type="button"
-              className={`chip ${category === id ? 'active' : ''}`}
-              onClick={() => navigate(url({ category: id, page: '' }), true)}
-            >
-              {categoryNames[id] ?? id}
-            </button>
-          ))}
         </div>
       ) : null}
+
+      <AdaptiveSheet
+        open={manageOpen}
+        title={t('分类与历史管理')}
+        closeLabel={t('关闭')}
+        onClose={() => setManageOpen(false)}
+      >
+        <LibraryManagement />
+      </AdaptiveSheet>
 
       <StateView loading={state.loading && !data} error={data ? undefined : state.error} empty={false}>
         {historyMode ? (
@@ -745,15 +825,6 @@ export function LibraryPage({
                 detail={t('可在作品详情中收藏或编辑分类。')}
               />
             ) : null}
-            <details
-              id="library-management"
-              className="browse-tools"
-              open={window.location.hash === '#library-management'}
-              style={{ marginTop: 20 }}
-            >
-              <summary>{t('分类与历史管理')}</summary>
-              <LibraryManagement />
-            </details>
           </>
         )}
       </StateView>
@@ -778,6 +849,11 @@ export function LibraryPage({
           ) : null}
         </nav>
       ) : null}
+      <RemoteFavoritesImportSheet
+        open={remoteFavOpen}
+        onClose={() => setRemoteFavOpen(false)}
+        navigate={navigate}
+      />
     </>
   );
 }

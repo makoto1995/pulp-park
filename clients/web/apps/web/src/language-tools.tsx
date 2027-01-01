@@ -96,8 +96,8 @@ export function useTagTranslation({source, label, namespace}: TagLookup) {
     const key = JSON.stringify([source, locale]);
     let pack = tagCache.get(key);
     if (!pack) {
-      pack = request<{tags:Record<string,string>}>('/api/v1/tag-packs/' + [source, locale].map(encodeURIComponent).join('/'))
-        .then(value => value.tags).catch((error: unknown) => {
+      pack = request<{tags?:Record<string,string>}>('/api/v1/tag-packs/' + [source, locale].map(encodeURIComponent).join('/'))
+        .then(value => (value && typeof value.tags === 'object' && value.tags ? value.tags : {})).catch((error: unknown) => {
           if (!(error instanceof ApiError && error.status === 404) && tagCache.get(key) === pack) tagCache.delete(key);
           return {};
         });
@@ -116,4 +116,79 @@ export function useTagTranslation({source, label, namespace}: TagLookup) {
 export function TranslatedTag(props: TagLookup) {
   const translated = useTagTranslation(props);
   return <>{translated ? <span title={props.label}>{translated}</span> : props.label}</>;
+}
+
+/** Loads cached tag-translation dictionaries for the given sources under the active UI locale. */
+export function useTagPacksMap(sources: readonly string[]): Record<string, Record<string, string>> {
+  const locale = useLanguage();
+  const [revision, setRevision] = useState(0);
+  const [packs, setPacks] = useState<Record<string, Record<string, string>>>({});
+  const normalizedKey = [...new Set(sources.filter(Boolean))].sort().join('\0');
+
+  useEffect(() => {
+    const changed = () => setRevision((value) => value + 1);
+    window.addEventListener(packEvent, changed);
+    return () => window.removeEventListener(packEvent, changed);
+  }, []);
+
+  useEffect(() => {
+    const list = normalizedKey ? normalizedKey.split('\0') : [];
+    if (!list.length) {
+      setPacks({});
+      return;
+    }
+    let live = true;
+    void Promise.all(
+      list.map(async (source) => {
+        const key = JSON.stringify([source, locale]);
+        let pending = tagCache.get(key);
+        if (!pending) {
+          pending = request<{ tags?: Record<string, string> }>(
+            '/api/v1/tag-packs/' + [source, locale].map(encodeURIComponent).join('/'),
+          )
+            .then((value) => (value && typeof value.tags === 'object' && value.tags ? value.tags : {}))
+            .catch((error: unknown) => {
+              if (!(error instanceof ApiError && error.status === 404) && tagCache.get(key) === pending) {
+                tagCache.delete(key);
+              }
+              return {};
+            });
+          if (tagCache.size >= 128) tagCache.delete(tagCache.keys().next().value!);
+          tagCache.set(key, pending);
+        }
+        return [source, await pending] as const;
+      }),
+    ).then((entries) => {
+      if (!live) return;
+      const next: Record<string, Record<string, string>> = {};
+      for (const [src, dict] of entries) {
+        if (dict && Object.keys(dict).length > 0) next[src] = dict;
+      }
+      setPacks(next);
+    });
+    return () => {
+      live = false;
+    };
+  }, [normalizedKey, locale, revision]);
+
+  return packs;
+}
+
+/** Resolves the translated label of a raw tag (supporting `namespace:name` or bare `name`). */
+export function lookupTagTranslation(
+  packs: Record<string, Record<string, string>>,
+  source: string,
+  rawTag: string,
+): string {
+  const dict = packs[source] ?? (source === 'local' || source === '_local' ? packs['ehentai'] : undefined);
+  if (!dict) return '';
+  const lower = rawTag.trim().toLowerCase();
+  if (!lower) return '';
+  if (Object.hasOwn(dict, lower)) return dict[lower] ?? '';
+  const colon = lower.indexOf(':');
+  if (colon > 0) {
+    const bare = lower.slice(colon + 1);
+    if (Object.hasOwn(dict, bare)) return dict[bare] ?? '';
+  }
+  return '';
 }

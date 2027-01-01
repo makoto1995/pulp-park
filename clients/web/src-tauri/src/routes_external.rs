@@ -1,21 +1,26 @@
 use crate::state::{ApiError, AppState};
 use axum::{
     extract::{DefaultBodyLimit, Multipart, Path, State},
-    http::StatusCode,
+    http::{header, HeaderMap, HeaderValue, Method, StatusCode},
     routing::{delete, get, post},
     Json, Router,
 };
 use park_ffi::{
     decode_text_bytes, parse_comic_info_xml, parse_ehviewer_meta, parse_tachiyomi_details_json,
-    preview_novel_bytes, DirectoryImportOptions, ExternalDirFormat, MemoryComicChapterInput,
-    MemoryComicImportOptions, NovelImportOptions,
+    preview_novel_bytes, read_ehviewer_db_labels_from_file, DirectoryImportOptions,
+    EhViewerEnrichUpdate, ExternalDirFormat, MemoryComicChapterInput, MemoryComicImportOptions,
+    NovelImportOptions,
 };
+use park_net::Purpose;
 use serde_json::{json, Value};
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     path::PathBuf,
     sync::Arc,
+    time::Duration,
 };
+use tokio_util::sync::CancellationToken;
+use url::Url;
 
 const MAX_UPLOAD_BYTES: usize = 256 * 1024 * 1024;
 
@@ -26,6 +31,10 @@ pub fn router() -> Router<Arc<AppState>> {
         .route(
             "/api/v1/data-transfer/import-comic-files",
             post(import_comic_files),
+        )
+        .route(
+            "/api/v1/data-transfer/parse-ehviewer-db",
+            post(parse_ehviewer_db),
         )
         .layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES));
 
@@ -53,6 +62,10 @@ pub fn router() -> Router<Arc<AppState>> {
         .route(
             "/api/v1/data-transfer/import-directory",
             post(import_external_directory),
+        )
+        .route(
+            "/api/v1/data-transfer/enrich-ehviewer",
+            post(enrich_ehviewer_metadata),
         )
         .merge(upload_routes)
 }
@@ -572,6 +585,18 @@ async fn import_external_directory(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_owned);
+    let label_overrides: HashMap<String, String> = body
+        .get("labelOverrides")
+        .and_then(Value::as_object)
+        .map(|obj| {
+            obj.iter()
+                .filter_map(|(k, v)| {
+                    let lbl = v.as_str()?.trim();
+                    (!k.trim().is_empty() && !lbl.is_empty()).then(|| (k.clone(), lbl.to_owned()))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     let favorite = body["favorite"].as_bool().unwrap_or(false);
     let category_ids: Vec<i64> = body
         .get("categoryIds")
@@ -598,6 +623,7 @@ async fn import_external_directory(
                 title_override,
                 label_mode,
                 download_label,
+                label_overrides,
                 favorite,
                 category_ids,
             },
@@ -817,6 +843,273 @@ async fn import_comic_files(
     state.emit_download_event(payload.clone());
     if emit_favorite {
         state.emit_event("collection.updated", payload.clone());
+    }
+    Ok(Json(payload))
+}
+
+// ============================================================================
+// EhViewer Backup SQLite Label Parser & Online `gdata` Metadata Enrichment
+// ============================================================================
+
+async fn parse_ehviewer_db(
+    State(state): State<Arc<AppState>>,
+    mut multipart: Multipart,
+) -> Result<Json<Value>, ApiError> {
+    let mut file_bytes: Option<Vec<u8>> = None;
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"))?
+    {
+        if field.name() == Some("file") {
+            let data = field
+                .bytes()
+                .await
+                .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"))?;
+            if data.len() > 64 * 1024 * 1024 {
+                return Err(ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "FILE_TOO_LARGE"));
+            }
+            file_bytes = Some(data.to_vec());
+            break;
+        }
+    }
+    let bytes = file_bytes.ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"))?;
+    let labels = tokio::task::spawn_blocking(move || -> Result<HashMap<String, String>, ApiError> {
+        let tmp = tempfile::Builder::new()
+            .prefix("eh-db-")
+            .suffix(".db")
+            .tempfile()
+            .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "STORAGE"))?;
+        std::fs::write(tmp.path(), &bytes)
+            .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "STORAGE"))?;
+        Ok(read_ehviewer_db_labels_from_file(tmp.path()))
+    })
+    .await
+    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+
+    let unique_labels: Vec<String> = labels
+        .values()
+        .cloned()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let count = labels.len();
+    Ok(Json(json!({
+        "labels": labels,
+        "count": count,
+        "uniqueLabels": unique_labels,
+        "requestId": state.req_id(),
+    })))
+}
+
+async fn enrich_ehviewer_metadata(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    let force = body["force"].as_bool().unwrap_or(false);
+    let apply_category_as_label = body["applyCategoryAsLabel"].as_bool().unwrap_or(false);
+
+    let st_read = state.clone();
+    let candidates = tokio::task::spawn_blocking(move || {
+        st_read.store.ehviewer_enrichment_candidates(force)
+    })
+    .await
+    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+
+    let total_candidates = candidates.len();
+    let mut skipped_no_token = 0usize;
+    let mut queryable = Vec::new();
+    for c in candidates {
+        if let (Ok(gid_num), Some(token)) = (c.gid.parse::<u64>(), c.token.clone()) {
+            queryable.push((c, gid_num, token));
+        } else {
+            skipped_no_token += 1;
+        }
+    }
+
+    if queryable.is_empty() {
+        return Ok(Json(json!({
+            "result": {
+                "totalCandidates": total_candidates,
+                "enriched": 0,
+                "skippedNoToken": skipped_no_token,
+                "failed": 0,
+                "createdLabels": [],
+                "errors": [],
+            },
+            "requestId": state.req_id(),
+        })));
+    }
+
+    let session = state
+        .sessions
+        .partition("ehentai", Purpose::Source)
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))?;
+    let api_url = Url::parse("https://api.e-hentai.org/api.php")
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))?;
+
+    let mut updates: Vec<EhViewerEnrichUpdate> = Vec::new();
+    let mut failed = 0usize;
+    let mut errors: Vec<String> = Vec::new();
+
+    for (chunk_idx, chunk) in queryable.chunks(25).enumerate() {
+        if chunk_idx > 0 {
+            tokio::time::sleep(Duration::from_millis(600)).await;
+        }
+        let gidlist: Vec<Value> = chunk
+            .iter()
+            .map(|(_, gid_num, tok)| json!([gid_num, tok]))
+            .collect();
+        let req_json = json!({
+            "method": "gdata",
+            "gidlist": gidlist,
+            "namespace": 1,
+        })
+        .to_string();
+
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json; charset=utf-8"),
+        );
+        headers.insert(header::ACCEPT, HeaderValue::from_static("application/json"));
+
+        let req = park_net::Request {
+            url: api_url.clone(),
+            method: Method::POST,
+            headers,
+            body: Some(req_json.into_bytes().into()),
+            connect_address: None,
+            follow_redirects: true,
+        };
+        let cancel = CancellationToken::new();
+        let resp = match state
+            .transport
+            .execute(
+                &session,
+                &[],
+                req,
+                4 * 1024 * 1024,
+                Duration::from_secs(20),
+                &cancel,
+            )
+            .await
+        {
+            Ok(r) => r,
+            Err(err) => {
+                failed += chunk.len();
+                errors.push(format!("E-Hentai API request failed: {err:?}"));
+                continue;
+            }
+        };
+
+        if !resp.status.is_success() {
+            failed += chunk.len();
+            errors.push(format!("E-Hentai API HTTP {}", resp.status.as_u16()));
+            continue;
+        }
+
+        let Ok(parsed) = serde_json::from_slice::<Value>(&resp.body) else {
+            failed += chunk.len();
+            errors.push("Invalid JSON from E-Hentai gdata API".to_owned());
+            continue;
+        };
+        let Some(meta_list) = parsed["gmetadata"].as_array() else {
+            failed += chunk.len();
+            errors.push(
+                parsed["error"]
+                    .as_str()
+                    .unwrap_or("Missing gmetadata from E-Hentai API")
+                    .to_owned(),
+            );
+            continue;
+        };
+
+        let mut by_gid: HashMap<String, &Value> = HashMap::new();
+        for m in meta_list {
+            let gid_str = m["gid"]
+                .as_u64()
+                .map(|n| n.to_string())
+                .or_else(|| m["gid"].as_str().map(str::to_owned));
+            if let Some(g) = gid_str {
+                by_gid.insert(g, m);
+            }
+        }
+
+        for (cand, _, _) in chunk {
+            let Some(m) = by_gid.get(&cand.gid) else {
+                failed += 1;
+                continue;
+            };
+            if m.get("error").is_some() {
+                failed += 1;
+                if let Some(e) = m["error"].as_str() {
+                    errors.push(format!("{}: {e}", cand.title));
+                }
+                continue;
+            }
+            let tags: Vec<String> = m["tags"]
+                .as_array()
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let mut authors: Vec<String> = Vec::new();
+            for tag in &tags {
+                if let Some(name) = tag.strip_prefix("artist:").or_else(|| tag.strip_prefix("group:")) {
+                    let clean = name.trim();
+                    if !clean.is_empty() && !authors.iter().any(|x| x.eq_ignore_ascii_case(clean)) {
+                        authors.push(clean.to_owned());
+                    }
+                }
+            }
+            if authors.is_empty() {
+                if let Some(up) = m["uploader"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                    authors.push(up.to_owned());
+                }
+            }
+            let category = m["category"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            updates.push(EhViewerEnrichUpdate {
+                work_id: cand.work_id.clone(),
+                tags,
+                authors,
+                category,
+            });
+        }
+    }
+
+    let st_write = state.clone();
+    let (enriched, created_labels) = tokio::task::spawn_blocking(move || -> Result<_, ApiError> {
+        let (cnt, labels) = st_write
+            .store
+            .apply_ehviewer_enrichment(&updates, apply_category_as_label)?;
+        if !labels.is_empty() {
+            st_write.ensure_download_labels_registered(&labels);
+        }
+        Ok((cnt, labels))
+    })
+    .await
+    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+
+    let payload = json!({
+        "result": {
+            "totalCandidates": total_candidates,
+            "enriched": enriched,
+            "skippedNoToken": skipped_no_token,
+            "failed": failed,
+            "createdLabels": created_labels,
+            "errors": errors,
+        },
+        "requestId": state.req_id(),
+    });
+    if enriched > 0 {
+        state.emit_download_event(payload.clone());
     }
     Ok(Json(payload))
 }

@@ -892,8 +892,9 @@ export function ChannelPage({
   };
 
   const renderTargetItem = (row: Row, options?: { removable?: boolean }) => {
-    const id = String(row.id);
-    const label = String(row.label ?? id);
+    const id = String(row.id ?? row.target ?? '');
+    const label = String(row.label ?? row.name ?? id);
+    if (!id) return null;
     const existingSub = canSubscribeUpdates ? findSubscription(id) : undefined;
     const itemBusy = bulkSubscribing || subBusyKey === id || (existingSub && subBusyKey === existingSub.target);
     return (
@@ -956,9 +957,8 @@ export function ChannelPage({
 
   const managementBody = (
     <>
-      <p>{t('保存到订阅不会在原站关注、加入或付费。访问内容仍由原站权限决定。')}</p>
       <form
-        className="form-row"
+        className="channel-entry-form"
         onSubmit={(e) => {
           e.preventDefault();
           void request<{ id: string }>(base + '/normalize', { method: 'POST', body: JSON.stringify({ input: draft }) })
@@ -966,29 +966,33 @@ export function ChannelPage({
             .catch((err) => setError(errorText(err)));
         }}
       >
-        <label>
-          {t('频道或用户链接/ID ')}
+        <div className="album-target-inline">
           <input
+            aria-label={t('频道或用户链接/ID ')}
             required
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
-            placeholder={typeof declaration.communityExample === 'string' ? declaration.communityExample : undefined}
+            placeholder={typeof declaration.communityExample === 'string' ? declaration.communityExample : t('频道或用户链接/ID ')}
           />
-        </label>
-        <button className={target ? 'secondary-link' : 'primary-link'}>{t('打开频道')}</button>
-        {canSubscribeUpdates ? (
-          <button
-            className="chip"
-            type="button"
-            disabled={!draft.trim() || subBusyKey === '__draft__'}
-            onClick={() => void subscribeDraft()}
-          >
-            {subBusyKey === '__draft__' ? t('正在订阅…') : t('添加订阅')}
+          <button className={target ? 'secondary-link' : 'primary-link'} type="submit">
+            {t('打开频道')}
           </button>
-        ) : null}
-        <button className="chip" type="button" disabled={!draft.trim()} onClick={() => void save()}>
-          {t('保存到本地订阅')}
-        </button>
+        </div>
+        <div className="action-row" style={{ margin: 0 }}>
+          {canSubscribeUpdates ? (
+            <button
+              className="chip"
+              type="button"
+              disabled={!draft.trim() || subBusyKey === '__draft__'}
+              onClick={() => void subscribeDraft()}
+            >
+              {subBusyKey === '__draft__' ? t('正在订阅…') : t('添加订阅')}
+            </button>
+          ) : null}
+          <button className="chip" type="button" disabled={!draft.trim()} onClick={() => void save()}>
+            {t('保存到本地订阅')}
+          </button>
+        </div>
       </form>
       <section className="channel-section">
         <div className="channel-section-header">

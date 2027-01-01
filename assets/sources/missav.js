@@ -11,7 +11,7 @@ Park.register({
   },
   key: 'missav',
   name: 'MissAV',
-  version: '0.0.20', minAppVersion: '0.13.6',
+  version: '0.0.21', minAppVersion: '0.13.6',
   type: 'video',
   category: 'jav',
   color: '#EF4444',
@@ -159,6 +159,20 @@ Park.register({
     const state = this.http.ensureOk(response).json();
     if (typeof state?.saved !== 'boolean') throw Park.error('PARSE', '原站互动数据无效');
     return {item, origin: site, user: state.user, saved: state.saved};
+  },
+
+  async favorites({ page = 1 } = {}) {
+    const p = Math.max(1, Math.floor(Number(page) || 1));
+    const { html, doc, origin } = await this.getPage('/cn/saved', p > 1 ? { page: p } : undefined);
+    if (/\/login\b|name=["']password["']/i.test(html) && !/logout|登出|退出/i.test(html)) {
+      throw Park.error('LOGIN_REQUIRED', '请先登录');
+    }
+    const items = this.cards(doc);
+    const hasNext = Boolean(
+      doc.querySelector('a[rel="next"]') ||
+      [...doc.querySelectorAll('a[href]')].some((a) => new RegExp('[?&]page=' + (p + 1) + '(?:&|$)').test(a.getAttribute('href') || '')),
+    );
+    return { items, page: p, hasNext: hasNext && items.length > 0 };
   },
 
   async interaction(id, req = {}) {

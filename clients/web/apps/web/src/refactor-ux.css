@@ -5841,25 +5841,534 @@
     box-shadow: inset 0 0 0 1px var(--color-border-2);
   }
 
-  /* Search Page Single-Row Toolbar */
-  .search-toolbar-row {
+  /* Search Page Deslop Layout — calm hero, single scope bar, airy results */
+  .search-page {
+    display: grid;
+    gap: 16px;
+  }
+
+  .search-hero {
+    display: grid;
+    gap: 10px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--color-border-1);
+  }
+
+  .search-hero .search-combobox-wrap {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .search-hero .search-box {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    width: 100%;
+    max-width: 100%;
+    margin: 0;
+    min-height: 44px;
+    padding: 4px 6px 4px 14px;
+    gap: 8px;
+    border-radius: 12px;
+    background: var(--color-fill-1);
+    border: 1px solid var(--color-border-2);
+    box-shadow: none;
+  }
+
+  .search-hero .search-box:focus-within {
+    border-color: var(--color-text-1);
+    background: var(--color-bg-1);
+  }
+
+  .search-hero .search-box > svg,
+  .search-hero .search-box > .nav-icon {
+    flex: 0 0 auto;
+    color: var(--color-text-3);
+  }
+
+  .search-hero .search-box input {
+    width: auto;
+    min-width: 0;
+    flex: 1 1 0;
+    border: 0;
+    background: transparent;
+    padding: 6px 0;
+    font-size: 15px;
+    box-shadow: none;
+  }
+
+  .search-hero .search-box input:focus {
+    outline: none;
+  }
+
+  .search-box-clear {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    min-width: 28px;
+    min-height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--color-text-2);
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .search-hero .search-box .primary-link {
+    min-height: 34px;
+    padding: 0 16px;
+    border-radius: 8px;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .search-meta-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .search-scope-pill-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    max-width: 100%;
+    flex: 1 1 auto;
+  }
+
+  .search-scope-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    max-width: min(100%, 420px);
+    white-space: nowrap;
+  }
+
+  .search-scope-trigger-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .search-scope-reset-btn {
+    min-width: 30px;
+    width: 30px;
+    padding: 0;
+    justify-content: center;
+    font-size: 16px;
+    line-height: 1;
+    flex-shrink: 0;
+  }
+
+  .search-meta-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .search-meta-actions > a.chip {
+    text-decoration: none;
+  }
+
+  .search-results-bar {
     display: flex;
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 10px 14px;
-    margin-block: 8px 10px;
+    min-width: 0;
   }
 
-  .search-toolbar-row .segmented-tabs {
+  .search-results-bar .segmented-tabs {
     margin: 0;
   }
 
-  .search-toolbar-actions {
+  .search-results-status {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-size: 13px;
+    min-width: 0;
+  }
+
+  .search-idle-panel {
+    display: grid;
+    gap: 20px;
+    padding-top: 4px;
+  }
+
+  .search-idle-block {
+    display: grid;
+    gap: 12px;
+  }
+
+  .search-idle-head {
+    margin: 0;
+    padding-bottom: 0;
+    border-bottom: 0;
+    align-items: center;
+  }
+
+  .search-page .section-block .section-header {
+    padding-bottom: 0;
+    border-bottom: 0;
+  }
+
+  .search-page .section-block .section-header a {
+    text-decoration: none;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--color-text-2);
+  }
+
+  .search-page .section-block:first-child {
+    border-top: 0;
+    padding-top: 4px;
+  }
+
+  .search-idle-head h2 {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--color-text-2);
+  }
+
+  .search-history-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .search-history-chip {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 999px;
+    background: var(--color-fill-1);
+    border: 1px solid var(--color-border-1);
+    max-width: 100%;
+    overflow: hidden;
+  }
+
+  .search-history-term {
+    border: 0;
+    background: transparent;
+    color: var(--color-text-1);
+    font-size: 13px;
+    padding: 5px 8px 5px 12px;
+    min-height: 30px;
+    cursor: pointer;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 240px;
+  }
+
+  .search-history-remove {
+    border: 0;
+    background: transparent;
+    color: var(--color-text-3);
+    font-size: 15px;
+    line-height: 1;
+    padding: 0 9px 0 4px;
+    min-height: 30px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .search-resume-last-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    padding: 12px 4px;
+    border: 0;
+    border-top: 1px solid var(--color-border-1);
+    border-bottom: 1px solid var(--color-border-1);
+    border-radius: 0;
+    background: transparent;
+    text-align: start;
+    cursor: pointer;
+    font-size: 14px;
+  }
+
+  .search-resume-last-row strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 500;
+  }
+
+  /* Search Scope & Tools AdaptiveSheet */
+  .search-scope-sheet,
+  .search-tools-sheet {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .search-scope-sheet > *,
+  .search-tools-sheet > *,
+  .search-scope-sheet .scope-sheet-section,
+  .search-tools-sheet .scope-sheet-section {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .search-scope-summary-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 13px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--color-border-1);
+    min-width: 0;
+  }
+
+  .search-scope-rail {
+    display: flex;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 6px;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .search-scope-rail::-webkit-scrollbar {
+    display: none;
+  }
+
+  .search-scope-rail > .chip {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  .search-scope-sites-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .search-scope-sites-head h3 {
+    margin: 0;
+  }
+
+  .search-scope-sites-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .search-scope-filter-input {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 0 10px;
+    min-height: 36px;
+    border-radius: 8px;
+    background: var(--color-fill-1);
+    border: 1px solid var(--color-border-1);
+    color: var(--color-text-2);
+  }
+
+  .search-scope-filter-input input {
+    flex: 1 1 auto;
+    min-width: 0;
+    border: 0 !important;
+    outline: 0;
+    background: transparent !important;
+    padding: 6px 0 !important;
+    font-size: 13.5px;
+    color: var(--color-text-1);
+    box-shadow: none !important;
+    border-radius: 0 !important;
+  }
+
+  .search-scope-filter-input input:focus {
+    outline: none;
+  }
+
+  .search-scope-clear-mini {
+    border: 0;
+    background: transparent;
+    color: var(--color-text-3);
+    font-size: 16px;
+    line-height: 1;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    cursor: pointer;
+  }
+
+  .search-scope-sheet-footer {
+    display: flex;
+    justify-content: flex-end;
+    padding-top: 10px;
+    border-top: 1px solid var(--color-border-1);
+  }
+
+  .search-tools-note {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+
+  .search-tools-quick-section {
+    padding-top: 14px;
+    border-top: 1px solid var(--color-border-1);
+  }
+
+  /* Reverse Search Deslop Layout */
+  .reverse-search-page {
+    display: grid;
+    gap: 16px;
+  }
+
+  .reverse-search {
+    display: grid;
+    gap: 16px;
+    outline: none;
+  }
+
+  .reverse-stage {
+    display: grid;
+    gap: 16px;
+    padding: 24px 20px;
+    border-radius: 14px;
+    background: var(--color-fill-1);
+    border: 1px dashed var(--color-border-2);
+  }
+
+  .reverse-stage.has-file {
+    border-style: solid;
+    padding: 16px;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+  }
+
+  .reverse-stage-empty {
+    display: grid;
+    justify-items: center;
+    text-align: center;
+    gap: 10px;
+    color: var(--color-text-2);
+  }
+
+  .reverse-stage:not(.has-file) .reverse-stage-actions {
+    justify-content: center;
+  }
+
+  .reverse-preview-frame {
+    width: 112px;
+    height: 112px;
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--color-bg-1);
+    border: 1px solid var(--color-border-1);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .reverse-preview-frame .reverse-preview {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    margin: 0;
+    border-radius: 0;
+  }
+
+  .reverse-stage-actions {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 8px;
+  }
+
+  .reverse-engine-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .reverse-engine-bar > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .reverse-engine-summary-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 13px;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .search-box-clear:hover,
+    .search-history-remove:hover {
+      color: var(--color-text-1);
+    }
+
+    .search-history-term:hover {
+      color: var(--color-text-1);
+    }
+
+    .search-scope-option:hover {
+      background: var(--color-fill-2);
+    }
+  }
+
+  @media (max-width: 599px) {
+    .search-meta-bar {
+      flex-wrap: nowrap;
+      gap: 6px;
+    }
+
+    .search-scope-trigger {
+      max-width: 100%;
+    }
+
+    .search-results-bar {
+      gap: 8px;
+    }
+
+    .reverse-stage.has-file {
+      grid-template-columns: minmax(0, 1fr);
+      justify-items: center;
+      text-align: center;
+    }
+
+    .reverse-stage.has-file .reverse-stage-actions {
+      justify-content: center;
+    }
   }
 
   /* Global Hairline Lists: zero boxed list items on any viewport */
@@ -7194,6 +7703,99 @@
     color: var(--color-text-1);
   }
 
+  /* EhViewer .db backup attach row, enrichment card & matched tag hints */
+  .dl-db-attach-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--color-border-1);
+    background: transparent;
+    font-size: 12.5px;
+  }
+
+  .dl-db-attach-copy {
+    flex: 1 1 auto;
+    min-width: 0;
+    line-height: 1.45;
+  }
+
+  .dl-db-attach-row > .chip {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .dl-option-hint {
+    font-size: 12px;
+    line-height: 1.45;
+  }
+
+  .dl-enrich-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 14px;
+    border-top: 1px solid var(--color-border-1);
+  }
+
+  .dl-enrich-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .dl-enrich-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .dl-enrich-copy strong {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--color-text-1);
+  }
+
+  .dl-enrich-copy span {
+    font-size: 12px;
+    line-height: 1.45;
+  }
+
+  .dl-enrich-head > .chip {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .dl-enrich-opt {
+    font-size: 12.5px;
+    color: var(--color-text-2);
+    min-height: 30px;
+  }
+
+  .dl-matched-tags {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    margin-top: 3px;
+  }
+
+  .dl-matched-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 7px;
+    border-radius: 6px;
+    background: var(--control-surface);
+    color: var(--color-text-2);
+    font-size: 11.5px;
+    line-height: 1.45;
+  }
+
   /* Character Card Discovery & Download Panel */
   .character-card-panel {
     display: flex;
@@ -7561,18 +8163,21 @@
       background: transparent !important;
     }
 
-    /* 9. Library Toolbar Mobile: full-width search bar + clean single row of actions underneath */
+    /* 9. Library Toolbar Mobile: crisp single-row search + filter trigger */
     html .app-shell .library-compact-bar,
     html .app-shell .library-toolbar {
       display: flex !important;
-      flex-wrap: wrap !important;
+      flex-wrap: nowrap !important;
+      align-items: center !important;
       gap: 8px !important;
     }
 
     html .app-shell .library-compact-bar > .library-compact-search,
     html .app-shell .library-toolbar > .library-search,
     html .app-shell .library-toolbar > input[type='search'] {
-      flex: 1 0 100% !important;
+      flex: 1 1 0 !important;
+      min-width: 0 !important;
+      width: auto !important;
     }
 
     html .app-shell .library-compact-bar > :is(button, a),
@@ -10229,20 +10834,39 @@
   .search-scope-grid,
   .search-translate-locales {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
-    gap: 6px 10px;
-    max-height: 220px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 8px;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    max-height: 240px;
     overflow-y: auto;
-    padding-right: 4px;
+    padding-right: 2px;
   }
 
   .search-scope-option {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 7px;
     font-size: 13px;
     min-width: 0;
+    padding: 7px 10px;
+    border-radius: 8px;
+    background: var(--color-fill-1);
+    border: 1px solid transparent;
     cursor: pointer;
+    transition: background-color 140ms ease, border-color 140ms ease;
+  }
+
+  .search-scope-option.is-selected {
+    background: var(--color-fill-2);
+    border-color: var(--color-border-2);
+    font-weight: 500;
+  }
+
+  .search-scope-option > input[type='checkbox'] {
+    flex-shrink: 0;
+    margin: 0;
   }
 
   .search-scope-option > span {
@@ -10534,6 +11158,506 @@
     align-items: center;
     gap: 6px;
     flex-shrink: 0;
+  }
+
+  /* Global clean section-header link (no raw browser underline) */
+  .section-header > a {
+    text-decoration: none;
+    color: var(--color-text-2);
+    font-weight: 500;
+  }
+
+  /* Inline input + primary button bar (Album target, Channel entry, Block rule editor, Manual source install) */
+  .album-target-inline {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .album-target-inline > input {
+    flex: 1 1 0;
+    min-width: 0;
+    width: auto;
+  }
+
+  .album-target-inline > button {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  .channel-entry-form {
+    display: grid;
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+
+  /* Rankings clean horizontal filter stack */
+  .rankings-filter-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    margin-bottom: 16px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--color-border-1);
+    min-width: 0;
+  }
+
+  .rankings-filter-bar > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .rankings-dynamic-options {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
+
+  .rankings-option-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--color-text-2);
+  }
+
+  /* Site filters stack (Sources management) */
+  .site-filters-stack {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .site-filters-stack > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .site-filters-search-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .site-filters-input-wrap {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .site-filters-count {
+    flex: 0 0 auto;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
+  /* Sources manage list: crisp single-row layout without orphan button wrap */
+  .sources-manage-toolbar {
+    display: grid;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+
+  .sources-manage-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: nowrap;
+  }
+
+  .sources-manage-row .source-directory-card-main {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .sources-manage-row .sources-manage-actions {
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    margin: 0;
+    gap: 6px;
+  }
+
+  /* Block presets: single-row switch items instead of 10-accordion wall */
+  .block-preset-list {
+    display: grid;
+    gap: 0;
+    border-top: 1px solid var(--color-border-1);
+  }
+
+  .block-preset-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 2px;
+    border-bottom: 1px solid var(--color-border-1);
+  }
+
+  .block-preset-row-main {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+    font-size: 14px;
+  }
+
+  .block-preset-row-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  /* Collection preferences: compact settings nav row & language pills */
+  .collection-pref-section {
+    display: grid;
+    gap: 10px;
+    padding-block: 10px;
+    border-top: 1px solid var(--color-border-1);
+  }
+
+  .settings-inline-heading {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--color-text-1);
+  }
+
+  .settings-nav-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    padding: 10px 2px;
+    border: 0;
+    background: transparent;
+    color: var(--color-text-1);
+    font-size: 14px;
+    font-weight: 500;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .settings-nav-row-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--color-text-3);
+    font-size: 13px;
+    flex-shrink: 0;
+  }
+
+  /* Single-row horizontally scrollable label/category rail + pinned manage button (Library & Downloads) */
+  .dl-label-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 8px;
+    min-width: 0;
+    margin-block: 10px 14px;
+  }
+
+  .dl-label-rail {
+    display: flex;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 6px;
+    flex: 1 1 0;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .dl-label-rail::-webkit-scrollbar {
+    display: none;
+  }
+
+  .dl-label-rail > .chip {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  .dl-label-manage-btn {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    min-width: 34px;
+    min-height: 34px;
+    padding: 0;
+    border-radius: 8px;
+    background: var(--color-fill-1);
+    border: 1px solid var(--color-border-1);
+    color: var(--color-text-2);
+    cursor: pointer;
+  }
+
+  /* Compact inline numeric inputs inside Settings panels (avoid full-width empty boxes for 1-digit numbers) */
+  html .app-shell .settings-panel label:has(> input[type='number']) {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 16px !important;
+  }
+
+  html .app-shell .settings-panel label:has(> input[type='number']) > input[type='number'] {
+    width: 88px !important;
+    min-width: 88px !important;
+    max-width: 88px !important;
+    height: 36px !important;
+    min-height: 36px !important;
+    flex: 0 0 auto !important;
+    margin-top: 0 !important;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .settings-action-list {
+    display: grid;
+    gap: 0;
+    border-top: 1px solid var(--color-border-1);
+  }
+
+  .settings-action-list > .settings-nav-row {
+    border-bottom: 1px solid var(--color-border-1);
+    border-radius: 0 !important;
+    padding-block: 12px;
+  }
+
+  .settings-nav-row.is-danger {
+    color: var(--danger);
+  }
+
+  .settings-nav-row.is-danger .settings-nav-row-meta {
+    color: var(--danger);
+  }
+
+  .discover-prefer-latest-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-top: 6px;
+    border-top: 1px solid var(--color-border-1);
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  /* Compact inline select fields (e.g. backup cadence/retention) */
+  html .app-shell .settings-panel .settings-inline-select-fields {
+    display: grid;
+    gap: 0;
+  }
+
+  html .app-shell .settings-panel .settings-inline-select-fields > label {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 16px !important;
+    padding-block: 10px;
+    border-bottom: 1px solid var(--color-border-1);
+  }
+
+  html .app-shell .settings-panel .settings-inline-select-fields > label > select {
+    width: auto !important;
+    min-width: 96px !important;
+    max-width: 140px !important;
+    height: 36px !important;
+    min-height: 36px !important;
+    flex: 0 0 auto !important;
+    margin-top: 0 !important;
+  }
+
+  /* Backup scope sheet */
+  .backup-scope-sheet {
+    display: grid;
+    gap: 16px;
+  }
+
+  .backup-scope-group {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    display: grid;
+    gap: 8px;
+  }
+
+  .backup-scope-group > legend {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 0 0 6px;
+    border-bottom: 1px solid var(--color-border-1);
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--color-text-2);
+  }
+
+  .backup-scope-checks {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 6px 12px;
+  }
+
+  /* Source page single-tier toolbar strip (feed tabs + quick tools on one airy plane) */
+  .source-toolbar-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    margin-block: 4px 14px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--color-border-1);
+  }
+
+  .source-toolbar-strip > .feed-tabs {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .source-toolbar-strip > .source-quick-actions {
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+
+  .icon-only-chip {
+    min-width: 36px;
+    width: 36px;
+    height: 36px;
+    padding: 0 !important;
+    justify-content: center;
+  }
+
+  /* Frameless hairline MaintenanceStatus disclosure inside Settings */
+  html .app-shell .settings-panel .maintenance-status-disclosure {
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    padding: 0 !important;
+    border-bottom: 1px solid var(--color-border-1) !important;
+  }
+
+  html .app-shell .settings-panel .maintenance-status-disclosure > summary {
+    padding: 10px 2px !important;
+    font-size: 14px;
+    font-weight: 500;
+  }
+
+  /* Remote favorites sync sheet & source tab */
+  .remote-fav-sheet {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    min-width: 0;
+  }
+
+  .remote-fav-section {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .remote-fav-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .remote-fav-inline-tools {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .remote-fav-logged-check {
+    color: var(--success, #2f7d4b);
+    flex-shrink: 0;
+  }
+
+  .remote-fav-folder-list {
+    display: grid;
+    gap: 0;
+    border-top: 1px solid var(--color-border-1);
+    max-height: 260px;
+    overflow-y: auto;
+  }
+
+  .remote-fav-folder-row {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    gap: 10px;
+    padding: 10px 4px;
+    border-bottom: 1px solid var(--color-border-1);
+    cursor: pointer;
+    font-size: 14px;
+    min-width: 0;
+  }
+
+  .remote-fav-folder-row > input[type='checkbox'] {
+    flex: 0 0 auto;
+    margin: 0;
+  }
+
+  .remote-fav-folder-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .remote-fav-cat-picker {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .remote-fav-progress {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--color-fill-1);
+    font-size: 13px;
+  }
+
+  .remote-fav-result {
+    margin: 0;
+    font-size: 13px;
+    color: var(--color-text-2);
+  }
+
+  .remote-fav-browse {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    min-width: 0;
   }
 
   @media (max-width: 599px) {

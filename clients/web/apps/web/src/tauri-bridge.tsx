@@ -201,6 +201,7 @@ export function importAndroidPickedDirectory(payload: {
   format: 'auto' | 'ehviewer' | 'tachiyomi';
   labelMode: 'auto' | 'fixed' | 'none';
   downloadLabel?: string;
+  labelOverrides?: Record<string, string>;
   favorite?: boolean;
   categoryIds?: string[];
 }): boolean {

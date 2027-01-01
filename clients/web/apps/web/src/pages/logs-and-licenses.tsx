@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { EmptyState, confirmAction, showToast } from '@hentai-park/design-system';
 import { api } from '../api.js';
 import { t } from '../i18n.js';
@@ -86,6 +86,11 @@ export function LogsPage({ navigate: _navigate }: { navigate: (to: string) => vo
     }
   };
 
+  const moreMenuId = useId();
+  const hideMore = () => {
+    (document.getElementById(moreMenuId) as (HTMLElement & { hidePopover?: () => void }) | null)?.hidePopover?.();
+  };
+
   return (
     <>
       <PageHeader
@@ -100,23 +105,57 @@ export function LogsPage({ navigate: _navigate }: { navigate: (to: string) => vo
         >
           {t('导出脱敏报告')}
         </button>
-        <button
-          type="button"
-          className="chip"
-          disabled={exporting || state.loading}
-          onClick={() => void handleExport('json')}
-        >
-          {t('导出 JSON')}
-        </button>
         <button type="button" className="chip" disabled={exporting || state.loading} onClick={() => void copyLogs()}>
           {t('复制报告')}
         </button>
-        <button type="button" className="chip" onClick={() => setAttempt((n) => n + 1)}>
-          {t('刷新')}
-        </button>
-        <button type="button" className="chip danger-action" disabled={busy || !items.length} onClick={() => void clearLogs()}>
-          {t('清空日志')}
-        </button>
+        <div className="popover-anchor-wrap">
+          <button
+            type="button"
+            className="chip"
+            aria-controls={moreMenuId}
+            {...({ popovertarget: moreMenuId, popovertargetaction: 'toggle' } as Record<string, string>)}
+          >
+            {t('更多')}
+          </button>
+          <div
+            id={moreMenuId}
+            className="native-popover-menu"
+            {...({ popover: 'auto' } as Record<string, string>)}
+          >
+            <button
+              type="button"
+              className="popover-menu-item"
+              disabled={exporting || state.loading}
+              onClick={() => {
+                hideMore();
+                void handleExport('json');
+              }}
+            >
+              {t('导出 JSON')}
+            </button>
+            <button
+              type="button"
+              className="popover-menu-item"
+              onClick={() => {
+                hideMore();
+                setAttempt((n) => n + 1);
+              }}
+            >
+              {t('刷新')}
+            </button>
+            <button
+              type="button"
+              className="popover-menu-item is-danger"
+              disabled={busy || !items.length}
+              onClick={() => {
+                hideMore();
+                void clearLogs();
+              }}
+            >
+              {t('清空日志')}
+            </button>
+          </div>
+        </div>
       </PageHeader>
       <div className="logs-toolbar-strip">
         <label>
@@ -145,7 +184,9 @@ export function LogsPage({ navigate: _navigate }: { navigate: (to: string) => vo
                       (!strictRedact || k !== 'operation'),
                   ),
                 );
-                return `[${entry.at}] [${entry.level.toUpperCase()}] ${entry.event}${
+                const ts = entry.at || (entry as unknown as { timestamp?: string }).timestamp || '';
+                const lvl = typeof entry.level === 'string' ? entry.level.toUpperCase() : 'INFO';
+                return `${ts ? `[${ts}] ` : ''}[${lvl}] ${entry.event}${
                   Object.keys(meta).length ? ' ' + JSON.stringify(meta) : ''
                 }`;
               })

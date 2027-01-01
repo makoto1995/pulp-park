@@ -444,6 +444,54 @@ export class SourceCatalog {
     if(input.cursor!==undefined)return load(signal);
     return this.browseRequests.run('browse:'+fingerprint,active=>load(active),signal);
   }
+  async favoriteFolders(source: string, signal?: AbortSignal) {
+    const manifest = this.manifest(source);
+    if (!manifest.capabilities?.favorites) throw fail('UNSUPPORTED', 422);
+    if (!manifest.capabilities?.favoriteFolders) return { items: [], supportedFolders: false };
+    const raw = await this.invoke(source, 'favoriteFolders', {}, signal);
+    const arr = Array.isArray(raw) ? raw : Array.isArray((raw as Row)?.items) ? ((raw as Row).items as unknown[]) : [];
+    const seen = new Set<string>();
+    const items: Array<{ id: string; name: string; count?: number }> = [];
+    for (const entry of arr) {
+      const row = object(entry);
+      const id = String(row.id ?? '').trim();
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      const name = String(row.name ?? row.label ?? id).trim() || id;
+      const count = typeof row.count === 'number' && Number.isFinite(row.count) ? row.count : undefined;
+      items.push(count === undefined ? { id, name } : { id, name, count });
+    }
+    return { items, supportedFolders: true };
+  }
+  async favorites(input: { source: string; folder?: string; cursor?: string; limit?: number }, signal?: AbortSignal) {
+    const manifest = this.manifest(input.source);
+    if (!manifest.capabilities?.favorites) throw fail('UNSUPPORTED', 422);
+    let page = 1;
+    let upstreamCursor: string | undefined;
+    if (input.cursor) {
+      const m = /^hpcur:(\d+):(.+)$/.exec(input.cursor);
+      if (m) {
+        page = Math.max(1, Number(m[1]));
+        upstreamCursor = m[2];
+      } else if (/^\d+$/.test(input.cursor)) {
+        page = Math.max(1, Number(input.cursor));
+      } else {
+        upstreamCursor = input.cursor;
+      }
+    }
+    const params: Row = { page, ...(upstreamCursor ? { cursor: upstreamCursor } : {}), ...(input.folder ? { folder: input.folder } : {}) };
+    const rawResult = await this.invoke(input.source, 'favorites', params, signal);
+    const raw = Array.isArray(rawResult) ? { items: rawResult, hasNext: false } : object(rawResult);
+    const rawItems = Array.isArray(raw.items) ? raw.items : [];
+    const items = rawItems.map((value) => this.persistWork(input.source, value, { method: 'favorites', params }));
+    let nextCursor: string | null = null;
+    if (typeof raw.cursor === 'string' && raw.cursor && raw.hasNext !== false) {
+      nextCursor = `hpcur:${page + 1}:${raw.cursor}`;
+    } else if (raw.hasNext === true && items.length > 0) {
+      nextCursor = String(page + 1);
+    }
+    return { items, page: { limit: input.limit ?? 50, nextCursor } };
+  }
   private rankingBoard(source:string,board:string){const manifest=this.manifest(source);const declaration=manifest.rankings?.find(value=>value.key===board);if(!manifest.capabilities?.rankings||!declaration)throw fail('UNSUPPORTED',422);return {manifest,declaration};}
   async rankingOptions(source:string,board:string,signal?:AbortSignal){const {declaration}=this.rankingBoard(source,board);const declared=Array.isArray(declaration.options)?declaration.options:[];const raw=declared.some(o=>object(o).dynamic===true)?await this.invoke(source,'rankings',{board,queryOptions:true},signal):declared;if(!Array.isArray(raw)||raw.length>128)throw fail('PARSE');return {items:raw.flatMap(value=>{const item=object(value);const key=text(item.key,'key',128),label=text(item.label,'label',256);const optType=typeof item.type==='string'?item.type:'select';if(optType!=='select')return [];if(!Array.isArray(item.values)||item.values.length>500)throw fail('PARSE');const values=item.values.map(v=>{const option=object(v);if(typeof option.value!=='string'&&typeof option.value!=='number')throw fail('PARSE');return {value:option.value,label:text(option.label,'label',256)};});return [{key,label,default:item.default,values}];})};}
   async rankings(input:{source:string;board:string;options?:Record<string,unknown>;cursor?:string;limit:number},signal?:AbortSignal){const {manifest,declaration}=this.rankingBoard(input.source,input.board);const fingerprint=createHash('sha256').update(JSON.stringify(['rankings',input.source,manifest.version,this.registered(input.source).packagePath,input.board,input.options,input.limit])).digest('hex');const timeout=AbortSignal.timeout(20000);const active=signal?AbortSignal.any([signal,timeout]):timeout;

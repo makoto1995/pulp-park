@@ -14,7 +14,8 @@ import { usePreferences } from '../preferences.js';
 import { WorkCard } from '../shared/work-card.js';
 import { isWorkBlocked } from '@hentai-park/domain-model';
 import { DiscoveryTitle, DiscoveryTranslation, useDiscoveryTranslation } from '../discovery-translation.js';
-import { useBackDismissable } from '../native.js';
+import { useBackDismissable, useSharedState } from '../native.js';
+import { buildSearchHref } from '../search-scope-prefs.js';
 
 const DISCOVER_DEFAULT_DOMAIN_ORDER: readonly string[] = [
   'doujin',
@@ -48,6 +49,7 @@ export function DiscoverPage({
   const homePreferences = useHomePreferences();
   const translation = useDiscoveryTranslation();
   const prefs = usePreferences();
+  const shared = useSharedState();
   const historyVersion = useServerVersion(['chapter.progressed', 'work.updated', 'account.updated']);
   const params = new URLSearchParams(window.location.search);
   const urlDim = params.get('dimension');
@@ -369,6 +371,16 @@ export function DiscoverPage({
     ) : <p role="status">{t('加载中')}</p>;
   }
   const hasMoreActions = !sitesOnly || rankSources.length > 0 || reverseAvailable;
+  const discoverSearchHref = buildSearchHref({
+    category: category || undefined,
+    incognito: shared.incognito === true,
+    discoverFallback: {
+      dimension,
+      media,
+      categories: scopeCategories,
+      sources: enabled,
+    },
+  });
   return (
     <DiscoveryTranslation.Provider value={sitesOnly ? null : translation}>
       <div className={'discover-page' + (!category ? ' is-discover-root' : '') + (sitesOnly ? ' is-sites-directory' : '')}>
@@ -377,8 +389,8 @@ export function DiscoverPage({
       >
         <a
           className="chip discover-search-pill"
-          href="/search"
-          onClick={(event) => navigateClick(event, navigate, '/search')}
+          href={discoverSearchHref}
+          onClick={(event) => navigateClick(event, navigate, discoverSearchHref)}
         >
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
             <circle cx="11" cy="11" r="7" />
@@ -389,7 +401,7 @@ export function DiscoverPage({
         </a>
         <button
           type="button"
-          className={`chip ${hasNarrowScope ? 'active' : ''}`}
+          className={`chip ${hasNarrowScope || (!sitesOnly && prefs.settings.discoverPreferLatest === true) ? 'active' : ''}`}
           aria-haspopup="dialog"
           aria-expanded={scopeOpen}
           onClick={() => setScopeOpen(true)}
@@ -398,26 +410,12 @@ export function DiscoverPage({
             <path d="M4 6h16M7 12h10M10 18h4" />
           </svg>
           <span>{t('筛选')}</span>
-          {hasNarrowScope ? (
+          {hasNarrowScope || (!sitesOnly && prefs.settings.discoverPreferLatest === true) ? (
             <span className="filter-count-dot" aria-hidden="true">
-              {Number(dimension !== 'all') + Number(media !== 'all')}
+              {Number(dimension !== 'all') + Number(media !== 'all') + Number(!sitesOnly && prefs.settings.discoverPreferLatest === true)}
             </span>
           ) : null}
         </button>
-        {!sitesOnly ? (
-          <button
-            type="button"
-            className={`chip ${prefs.settings.discoverPreferLatest === true ? 'active' : ''}`}
-            aria-pressed={prefs.settings.discoverPreferLatest === true}
-            title={t('优先在发现页展示支持「最新」分区的站点最新内容')}
-            onClick={() => {
-              const next = prefs.settings.discoverPreferLatest !== true;
-              void prefs.save({ discoverPreferLatest: next });
-            }}
-          >
-            <span>{t('优先最新')}</span>
-          </button>
-        ) : null}
         {hasMoreActions ? (
           <div className="popover-anchor-wrap">
             <button
@@ -624,6 +622,19 @@ export function DiscoverPage({
             ))}
           </div>
         </div>
+        {!sitesOnly ? (
+          <div className="scope-sheet-section">
+            <label className="discover-prefer-latest-row">
+              <span>{t('优先最新')}</span>
+              <input
+                type="checkbox"
+                role="switch"
+                checked={prefs.settings.discoverPreferLatest === true}
+                onChange={(event) => void prefs.save({ discoverPreferLatest: event.target.checked })}
+              />
+            </label>
+          </div>
+        ) : null}
       </AdaptiveSheet>
 
       {status(sources.loading && !knownSources.length, sources.error)}

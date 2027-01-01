@@ -36,8 +36,11 @@ PulpPark 将 Windows / Linux / Android 与自托管 Web 统一收敛在 `clients
   - 凡存在本地提交的插件，必须用 `git format-patch -1 --stdout <commit> -- <file> | git apply --3way` 或手工比对 diff 合并，绝不整文件覆盖。
 - **PulpPark 独有界面与后端能力**：
   - `clients/web/apps/web/src/pages/downloads-page.tsx`（去冗余精简卡片 + 长按多选底部悬浮批量栏）
+  - `clients/web/apps/web/src/external-import-controls.tsx`（两阶段渐进式本地导入、单行图标化下载分类管理与全行单选移动列表）
+  - `clients/web/apps/web/src/pages/search-page.tsx`（流式多站搜索按批次增量缓存、详情返回不重搜与按需继续搜索剩余站点）
+  - `clients/web/packages/design-system/src/index.tsx`（`AdaptiveSheet` 打开防自动聚焦输入框弹软键盘）
   - `clients/web/apps/web/src/shared/media-download-button.tsx`（画质/线路选择器、帖子粒度下载、音声字幕打包）
-  - `clients/web/src-tauri/` 中的仓库标识与发布检查地址（始终指向 `makoto1995/pulp-park`，不误改回上游仓库）、轻量 `download_entries()` 查询、可取消的 `active_downloads` 队列与 Windows 原生 Win32 代理读取。
+  - `clients/web/src-tauri/` 中的仓库标识与发布检查地址（始终指向 `makoto1995/pulp-park`，不误改回上游仓库）、轻量 `download_entries()` 查询、可取消的 `active_downloads` 队列、Android 原生 SAF 目录导入（`AndroidSafImporter.kt`）与 Windows 原生 Win32 代理读取。
   - `native/park-net/` / `native/park-media/` 中针对 Cloudflare 短期 Cookie 过滤（`__cf_bm` / `_cfuvid`）与浏览器模式凭证图源的修复。
 
 ## 3. 版本、清单与文案同步
@@ -45,6 +48,7 @@ PulpPark 将 Windows / Linux / Android 与自托管 Web 统一收敛在 `clients
 - **插件版本严格递增**：每个实际改动的站点插件，其脚本 `version` 与 `assets/sources/index.json` 必须同步且**严格大于当前本地版本**（若上游补丁中的版本号与本地撞平或更低，在本地当前版本号上补丁位 `+1`），同时校验 `sha256`（若存在）与脚本语法无冲突标记。
 - **八语言文案对齐**：若吸纳的前端改动引入新 `t('...')` 键，同步从上游或按八语言补齐 `clients/web/apps/web/src/locales/*.json`（`zh-Hans` / `zh-Hant` / `en` / `ja` / `ko` / `es` / `ru` / `ar`）。
 - **清理临时索引状态**：使用 `git apply --3way` 解决冲突后执行 `git reset -q HEAD -- <paths>`，避免残留 `UU` 未合并标记；未经用户授权不提交、不打标签、不推送。
+  - 若需对同一批已有未暂存改动的文件连续执行多次 `git apply --3way`，在每两个补丁之间先临时 `git add <paths>` 同步索引以避免 `does not match index` 报错，全部合入后再统一 `git reset -q HEAD` 恢复工作区。
 
 ## 4. 本地验证
 

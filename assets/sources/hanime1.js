@@ -98,7 +98,7 @@ Park.register({
   },
   key: 'hanime1',
   name: 'Hanime1',
-  version: '0.0.17', minAppVersion: '0.13.6',
+  version: '0.0.18', minAppVersion: '0.13.6',
   type: 'video',
   category: 'anime',
   color: '#E5355F',
@@ -330,6 +330,64 @@ Park.register({
     const maxPage = this.maxPage(doc);
     const totalPages = items.length ? Math.max(maxPage || 1, page) : maxPage;
     return { items, page, totalPages, hasNext: !!totalPages && page < totalPages };
+  },
+
+  async favoriteFolders() {
+    const res = await this.http.get(this.BASE + '/playlists');
+    if (res.status === 401 || /\/login\b/i.test(res.url || '')) throw Park.error('LOGIN_REQUIRED', '需要登录');
+    this.http.ensureOk(res);
+    const body = String(res.body || '');
+    if (!/\/logout\b|登出|Sign out/i.test(body)) throw Park.error('LOGIN_REQUIRED', '需要登录');
+    const doc = Park.html.parse(body);
+    const folders = [];
+    const seen = new Set();
+    for (const a of doc.querySelectorAll('a[href*="/playlist?list="], a[href*="/watch-later"], a[href*="/liked"]')) {
+      const href = a.getAttribute('href') || '';
+      let id = '';
+      const listMatch = /[?&]list=([A-Za-z0-9_-]+)/.exec(href);
+      if (listMatch) id = 'list:' + listMatch[1];
+      else if (/\/watch-later/i.test(href)) id = 'watch-later';
+      else if (/\/liked/i.test(href)) id = 'liked';
+      if (!id || seen.has(id)) continue;
+      const name = Park.html.text(a.querySelector('.title, h4, h5, span') || a).replace(/\s+/g, ' ').trim();
+      if (!name) continue;
+      seen.add(id);
+      folders.push({ id, name });
+    }
+    if (!folders.length) {
+      folders.push({ id: 'liked', name: '喜欢的影片' }, { id: 'watch-later', name: '稍后观看' });
+    }
+    return folders;
+  },
+
+  async favorites({ folder, page = 1 } = {}) {
+    const p = Math.max(1, Math.floor(Number(page) || 1));
+    let targetPath = '/playlists';
+    let params = p > 1 ? { page: String(p) } : {};
+    const spec = String(folder || '').trim();
+    if (spec.startsWith('list:')) {
+      targetPath = '/playlist';
+      params = { list: spec.slice(5), ...(p > 1 ? { page: String(p) } : {}) };
+    } else if (spec === 'watch-later') {
+      targetPath = '/watch-later';
+    } else if (spec === 'liked') {
+      targetPath = '/liked';
+    } else if (spec) {
+      targetPath = '/playlist';
+      params = { list: spec, ...(p > 1 ? { page: String(p) } : {}) };
+    } else {
+      const folders = await this.favoriteFolders();
+      if (folders[0]) return this.favorites({ folder: folders[0].id, page: p });
+    }
+    const res = await this.http.get(this.BASE + targetPath, { params });
+    if (res.status === 401 || /\/login\b/i.test(res.url || '')) throw Park.error('LOGIN_REQUIRED', '需要登录');
+    this.http.ensureOk(res);
+    const body = String(res.body || '');
+    if (!/\/logout\b|登出|Sign out/i.test(body)) throw Park.error('LOGIN_REQUIRED', '需要登录');
+    const doc = Park.html.parse(body);
+    const items = this.parseCards(doc);
+    const maxPage = this.maxPage(doc);
+    return { items, page: p, hasNext: !!maxPage && p < maxPage };
   },
 
   async feed(key, req) {

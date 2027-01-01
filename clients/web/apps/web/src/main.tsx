@@ -28,6 +28,7 @@ import {
 } from './app/app-context.js';
 import { AppLockGate } from './app-lock.js';
 import { AppUpdateBanner } from './app-update-controls.js';
+import { buildSearchHref } from './search-scope-prefs.js';
 import { clearBrowseSessions, handleBrowseSessionEvent } from './browse-session-cache.js';
 import { NavigationIcon, categoryLabels, domainHref, domainOrder } from './browse-ui.js';
 import { configureCoverCache } from './cover-image.js';
@@ -832,6 +833,27 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
     setLocation(to);
   }, []);
 
+  const topbarSearchHref = (() => {
+    const domainCat = currentPath.startsWith('/domain/')
+      ? decodeURIComponent(currentPath.split('/')[2] ?? '')
+      : '';
+    const isDiscoverView =
+      currentPath === '/' || currentPath === '/discover' || currentPath === '/sites' || Boolean(domainCat);
+    const dim = typeof preferences.settings.homeDimension === 'string' ? preferences.settings.homeDimension : 'all';
+    const media = typeof preferences.settings.homeMedia === 'string' ? preferences.settings.homeMedia : 'all';
+    return buildSearchHref({
+      category: domainCat || undefined,
+      incognito: shared.incognito === true,
+      discoverFallback: isDiscoverView
+        ? {
+            dimension: dim,
+            media,
+            sources: sourceNameState.data,
+          }
+        : undefined,
+    });
+  })();
+
   useEffect(() => {
     const onShortcut = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
@@ -842,13 +864,13 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
           searchInput.focus();
           searchInput.select();
         } else {
-          navigate('/search');
+          navigate(topbarSearchHref);
         }
       }
     };
     window.addEventListener('keydown', onShortcut);
     return () => window.removeEventListener('keydown', onShortcut);
-  }, [navigate]);
+  }, [navigate, topbarSearchHref]);
 
   const active =
     currentPath === '/'
@@ -968,8 +990,8 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
                     {!location.split('?')[0]!.startsWith('/search') ? (
                       <a
                         className="workspace-search"
-                        href="/search"
-                        onClick={(event) => navigateClick(event, navigate, '/search')}
+                        href={topbarSearchHref}
+                        onClick={(event) => navigateClick(event, navigate, topbarSearchHref)}
                         aria-label={t('全局搜索')}
                       >
                         <NavigationIcon name="/search" />

@@ -1,8 +1,8 @@
 // 从地址栏恢复搜索条件，分别处理分组与混合分页。人工验证完成后只更新失败来源。
 import { knownTranslations, normalizeSearchTranslation } from '../search-language.js';
-import { useContext, useEffect, useRef, useState } from 'react';
-import { StatusMessage } from '@hentai-park/design-system';
-import type { WorkTag } from '@hentai-park/domain-model';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { AdaptiveSheet, StatusMessage } from '@hentai-park/design-system';
+import { domainOrder, keywordHistoryBuckets, type WorkTag } from '@hentai-park/domain-model';
 import {
   // 仅展示协议允许的错误码，未知异常不复制异常正文。
   diagnosticCode,
@@ -23,16 +23,24 @@ import {
   requestErrorMessage,
 } from '../api.js';
 import { SourceCatalog, SourceNames, navigateClick, searchSelectionQuery } from '../app/app-context.js';
-import { ContentShelf, categoryLabels } from '../browse-ui.js';
+import { ContentShelf, categoryLabels, mediaLabels } from '../browse-ui.js';
 import { CoverImage } from '../cover-image.js';
 import { FilePicker } from '../file-picker.js';
 import { t } from '../i18n.js';
-import { useSharedState } from '../native.js';
+import { useBackDismissable, useSharedState } from '../native.js';
 import { PageHeader, StateView, errorMessage, useAsync } from '../page-ui.js';
 import { SourceSearchForm, withinWorkDates } from './source-page.js';
 import { usePreferences } from '../preferences.js';
 import { ReverseHistory } from '../reverse-history.js';
 import { SearchScope } from '../search-scope.js';
+import {
+  buildSearchHref,
+  isSearchableSource,
+  loadSavedSearchScope,
+  saveSearchScope,
+  sourceMatchesMediaKind,
+} from '../search-scope-prefs.js';
+import { SearchTools } from '../search-tools.js';
 import {
   QuickSubscribeButton,
   buildSearchCondition,
@@ -100,7 +108,8 @@ function classifyReverseGroup(sourceKey: string, manifest?: Record<string, unkno
   return 'general';
 }
 
-export function ReverseSearch({ navigate }: { navigate: (to: string) => void }) {
+export function ReverseSearch({ navigate }: { navigate: (to: string, replace?: boolean) => void }) {
+  const shared = useSharedState();
   const sourceNames = useContext(SourceNames);
   const services = useAsync(() => allPages(api.sources), []);
   const [source, setSource] = useState(
@@ -117,14 +126,31 @@ export function ReverseSearch({ navigate }: { navigate: (to: string) => void }) 
   const [cursor, setCursor] = useState<string | null>();
   const [error, setError] = useState('');
   const [lightbox, setLightbox] = useState<{ items: LightboxMediaItem[]; index: number; title: string }>();
+  const [enginesSheetOpen, setEnginesSheetOpen] = useState(false);
+  useBackDismissable(enginesSheetOpen, () => setEnginesSheetOpen(false));
   const controller = useRef<AbortController | undefined>(undefined);
   const generation = useRef(0);
   const [chosenSources, setChosenSources] = useState<string[]>([]);
+  const userTouchedEngines = useRef(false);
   const cursors = useRef(new Map<string, string | null>());
 
-  const available = (services.data ?? []).filter(
-    (item) => item.installed !== false && item.enabled && (item.manifest?.capabilities as Record<string, boolean> | undefined)?.reverseSearch === true,
+  const available = useMemo(
+    () =>
+      (services.data ?? []).filter(
+        (item) =>
+          item.installed !== false &&
+          item.enabled &&
+          (item.manifest?.capabilities as Record<string, boolean> | undefined)?.reverseSearch === true,
+      ),
+    [services.data],
   );
+
+  // Auto-select all available engines initially when no explicit single engine was passed,
+  // so picking an image immediately enables the primary Search button.
+  useEffect(() => {
+    if (userTouchedEngines.current || source || chosenSources.length || !available.length) return;
+    setChosenSources(available.map((item) => item.source));
+  }, [available, source, chosenSources.length]);
 
   const cancel = () => {
     generation.current++;
@@ -183,6 +209,7 @@ export function ReverseSearch({ navigate }: { navigate: (to: string) => void }) 
 
   const selectGroup = (group: 'all' | ReverseGroup) => {
     cancel();
+    userTouchedEngines.current = true;
     const matched =
       group === 'all'
         ? available.map((item) => item.source)
@@ -261,262 +288,369 @@ export function ReverseSearch({ navigate }: { navigate: (to: string) => void }) 
     }
   };
 
+  const backToSearchHref = buildSearchHref({ incognito: shared.incognito === true });
+  const selectedEngineLabels = activeSources
+    .map((id) => {
+      const found = available.find((item) => item.source === id);
+      return String(found?.manifest?.name ?? sourceNames[id] ?? id);
+    })
+    .filter(Boolean);
+  const engineSummaryText = !available.length
+    ? t('暂无可用反搜服务')
+    : activeSources.length === 0
+      ? t('未选择引擎')
+      : activeSources.length === available.length
+        ? t('全部引擎 ({count})', { count: available.length })
+        : selectedEngineLabels.length <= 2
+          ? selectedEngineLabels.join('、')
+          : t('{names} 等 {count} 个引擎', {
+              names: selectedEngineLabels.slice(0, 2).join('、'),
+              count: selectedEngineLabels.length,
+            });
+
   return (
-    <section
-      className="reverse-search"
-      tabIndex={0}
-      aria-label={t('图片反搜')}
-      onDragOver={(event) => event.preventDefault()}
-      onDrop={(event) => {
-        event.preventDefault();
-        const next = event.dataTransfer.files[0];
-        if (next) openCropFor(next);
-      }}
-      onPaste={(event) => {
-        const next = Array.from(event.clipboardData.files).find((item) => item.type.startsWith('image/'));
-        if (next) {
+    <div className="reverse-search-page">
+      <PageHeader title={t('图片反搜')}>
+        <a
+          className="chip"
+          href={backToSearchHref}
+          onClick={(event) => navigateClick(event, navigate, backToSearchHref, true)}
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" />
+          </svg>
+          <span>{t('关键词搜索')}</span>
+        </a>
+      </PageHeader>
+
+      <section
+        id="reverse-search"
+        className="reverse-search"
+        tabIndex={0}
+        aria-label={t('图片反搜')}
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={(event) => {
           event.preventDefault();
-          openCropFor(next);
-        }
-      }}
-    >
-      <p className="muted" style={{ margin: 0 }}>
-        {t('拖拽、粘贴或选择图片，点击搜索后将上传至所选服务。')}
-      </p>
+          const next = event.dataTransfer.files[0];
+          if (next) openCropFor(next);
+        }}
+        onPaste={(event) => {
+          const next = Array.from(event.clipboardData.files).find((item) => item.type.startsWith('image/'));
+          if (next) {
+            event.preventDefault();
+            openCropFor(next);
+          }
+        }}
+      >
+        <div className={`reverse-stage ${file ? 'has-file' : ''}`}>
+          {preview ? (
+            <div className="reverse-preview-frame">
+              <img className="reverse-preview" src={preview} alt={t('本次反搜图片预览')} />
+            </div>
+          ) : (
+            <div className="reverse-stage-empty">
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="16" rx="2.5" />
+                <circle cx="9" cy="10" r="1.6" />
+                <path d="m21 16-5-5-6 6-2-2-5 5" />
+              </svg>
+              <p className="muted" style={{ margin: 0 }}>
+                {t('拖拽、粘贴或选择图片，点击搜索后将上传至所选服务。')}
+              </p>
+            </div>
+          )}
 
-      {available.length > 1 ? (
-        <div className="action-row" style={{ flexBasis: '100%', margin: 0 }}>
-          {(
-            [
-              ['all', '全部引擎'],
-              ['illust', '二次元插画'],
-              ['manga', '漫画本子'],
-              ['anime', '番剧动画'],
-              ['jav', 'JAV / 番号'],
-              ['general', '通用引擎'],
-            ] as const
-          )
-            .filter(([group]) => group === 'all' || available.some((item) => classifyReverseGroup(item.source, item.manifest) === group))
-            .map(([group, label]) => {
-              const selectedGroup = isGroupSelected(group);
-              return (
-                <button
-                  key={group}
-                  type="button"
-                  className={`chip ${selectedGroup ? 'active' : ''}`}
-                  aria-pressed={selectedGroup}
-                  disabled={busy}
-                  onClick={() => selectGroup(group)}
-                >
-                  {t(label)}
-                </button>
-              );
-            })}
-        </div>
-      ) : null}
-
-      <div className="multi-pill-group" style={{ flexBasis: '100%' }}>
-        {available.map((item) => {
-          const checked = chosenSources.includes(item.source) || (!chosenSources.length && source === item.source);
-          return (
-            <button
-              key={item.source}
-              type="button"
-              className={`chip ${checked ? 'active' : ''}`}
-              aria-pressed={checked}
-              disabled={busy}
-              onClick={() => {
-                cancel();
-                setSource('');
-                setChosenSources((prev) => {
-                  const seed = prev.length ? prev : source ? [source] : [];
-                  return seed.includes(item.source) ? seed.filter((x) => x !== item.source) : [...seed, item.source];
-                });
+          <div className="reverse-stage-actions">
+            <FilePicker
+              label={file ? t('更换图片') : t('选择图片')}
+              id="reverse-search-file"
+              accept="image/png,image/jpeg,image/webp,image/gif"
+              onChange={(event) => {
+                const next = event.target.files?.[0];
+                if (next) openCropFor(next);
+                event.target.value = '';
               }}
-            >
-              {String(item.manifest?.name ?? item.source)}
-            </button>
-          );
-        })}
-      </div>
+            />
+            {file ? (
+              <button type="button" className="chip" onClick={() => setRawCropFile(file)}>
+                {t('重新裁剪')}
+              </button>
+            ) : null}
+            {file ? (
+              <button
+                className="primary-link"
+                disabled={busy || !file || !activeSources.length}
+                onClick={() => void submit()}
+              >
+                {busy ? t('搜索中…') : t('搜索图片')}
+              </button>
+            ) : null}
+            {busy ? (
+              <button
+                className="chip"
+                onClick={() => {
+                  cancel();
+                  setMessage(t('本次反搜已取消，可重新提交。'));
+                }}
+              >
+                {t('取消反搜')}
+              </button>
+            ) : null}
+          </div>
+        </div>
 
-      <div className="action-row" style={{ flexBasis: '100%', margin: 0 }}>
-        <FilePicker
-          label={t('选择图片')}
-          id="reverse-search-file"
-          accept="image/png,image/jpeg,image/webp,image/gif"
-          onChange={(event) => {
-            const next = event.target.files?.[0];
-            if (next) openCropFor(next);
-            event.target.value = '';
+        {available.length > 0 ? (
+          <div className="reverse-engine-bar">
+            {available.length > 1 ? (
+              <div className="search-scope-rail" role="group" aria-label={t('反搜引擎分类')}>
+                {(
+                  [
+                    ['all', '全部引擎'],
+                    ['illust', '二次元插画'],
+                    ['manga', '漫画本子'],
+                    ['anime', '番剧动画'],
+                    ['jav', 'JAV / 番号'],
+                    ['general', '通用引擎'],
+                  ] as const
+                )
+                  .filter(([group]) => group === 'all' || available.some((item) => classifyReverseGroup(item.source, item.manifest) === group))
+                  .map(([group, label]) => {
+                    const selectedGroup = isGroupSelected(group);
+                    return (
+                      <button
+                        key={group}
+                        type="button"
+                        className={`chip ${selectedGroup ? 'active' : ''}`}
+                        aria-pressed={selectedGroup}
+                        disabled={busy}
+                        onClick={() => selectGroup(group)}
+                      >
+                        {t(label)}
+                      </button>
+                    );
+                  })}
+              </div>
+            ) : null}
+
+            <div className="reverse-engine-summary-row">
+              <span className="muted">{engineSummaryText}</span>
+              {available.length > 1 ? (
+                <button
+                  type="button"
+                  className="chip ghost-button"
+                  disabled={busy}
+                  onClick={() => setEnginesSheetOpen(true)}
+                >
+                  {t('选择引擎')}
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+
+        <AdaptiveSheet
+          open={enginesSheetOpen}
+          title={t('选择反搜引擎')}
+          closeLabel={t('关闭')}
+          onClose={() => setEnginesSheetOpen(false)}
+        >
+          <div className="search-scope-sheet">
+            <div className="search-scope-summary-bar">
+              <span className="muted tabular-num">
+                {t('已选 {active} / {total}', { active: activeSources.length, total: available.length })}
+              </span>
+              <div className="search-scope-sites-actions">
+                <button type="button" className="chip ghost-button" onClick={() => selectGroup('all')}>
+                  {t('全选')}
+                </button>
+                <button
+                  type="button"
+                  className="chip ghost-button"
+                  onClick={() => {
+                    userTouchedEngines.current = true;
+                    setSource('');
+                    setChosenSources([]);
+                  }}
+                >
+                  {t('清空')}
+                </button>
+              </div>
+            </div>
+            <div className="search-scope-grid">
+              {available.map((item) => {
+                const checked = activeSources.includes(item.source);
+                const label = String(item.manifest?.name ?? item.source);
+                return (
+                  <label key={item.source} className={`search-scope-option ${checked ? 'is-selected' : ''}`}>
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      disabled={busy}
+                      onChange={() => {
+                        cancel();
+                        userTouchedEngines.current = true;
+                        setSource('');
+                        setChosenSources((prev) => {
+                          const seed = prev.length ? prev : source ? [source] : [];
+                          return seed.includes(item.source) ? seed.filter((x) => x !== item.source) : [...seed, item.source];
+                        });
+                      }}
+                    />
+                    <span title={label}>{label}</span>
+                  </label>
+                );
+              })}
+            </div>
+            <div className="search-scope-sheet-footer">
+              <button type="button" className="primary-link" onClick={() => setEnginesSheetOpen(false)}>
+                {t('完成')}
+              </button>
+            </div>
+          </div>
+        </AdaptiveSheet>
+
+        <ReverseHistory file={file} source={source || chosenSources[0]} onLoadFile={(f) => void acceptPreparedFile(f)} />
+
+        <ImageCropModal
+          file={rawCropFile}
+          open={Boolean(rawCropFile)}
+          onCancel={() => setRawCropFile(undefined)}
+          onConfirm={(cropped) => {
+            setRawCropFile(undefined);
+            void acceptPreparedFile(cropped);
           }}
         />
-        {file ? (
-          <button type="button" className="chip" onClick={() => setRawCropFile(file)}>
-            {t('重新裁剪')}
-          </button>
+
+        {services.error ? (
+          <StatusMessage tone="danger" title={t('反搜服务读取失败')}>
+            {errorMessage(services.error)}
+          </StatusMessage>
+        ) : !services.loading && !available.length ? (
+          <StatusMessage title={t('暂无可用反搜服务')}>
+            {t('请先在站点管理中安装并启用支持图片反搜的服务。')}
+          </StatusMessage>
         ) : null}
-        <button
-          className="primary-link"
-          disabled={busy || !file || (!source && !chosenSources.length)}
-          onClick={() => void submit()}
-        >
-          {t('搜索图片')}
-        </button>
-        {busy ? (
-          <button
-            className="chip"
-            onClick={() => {
-              cancel();
-              setMessage(t('本次反搜已取消，可重新提交。'));
-            }}
-          >
-            {t('取消反搜')}
-          </button>
+        {message ? <p role="status" className="muted" style={{ margin: '4px 0' }}>{message}</p> : null}
+        {error ? (
+          <StatusMessage tone="danger" title={t('反搜失败')}>
+            {error}
+          </StatusMessage>
         ) : null}
-      </div>
 
-      {preview ? <img className="reverse-preview" src={preview} alt={t('本次反搜图片预览')} /> : null}
-      <ReverseHistory file={file} source={source || chosenSources[0]} onLoadFile={(f) => void acceptPreparedFile(f)} />
-
-      <ImageCropModal
-        file={rawCropFile}
-        open={Boolean(rawCropFile)}
-        onCancel={() => setRawCropFile(undefined)}
-        onConfirm={(cropped) => {
-          setRawCropFile(undefined);
-          void acceptPreparedFile(cropped);
-        }}
-      />
-
-      {services.error ? (
-        <StatusMessage tone="danger" title={t('反搜服务读取失败')}>
-          {errorMessage(services.error)}
-        </StatusMessage>
-      ) : !services.loading && !available.length ? (
-        <StatusMessage title={t('暂无可用反搜服务')}>
-          {t('请先在站点管理中安装并启用支持图片反搜的服务。')}
-        </StatusMessage>
-      ) : null}
-      {message ? <p role="status">{message}</p> : null}
-      {error ? (
-        <StatusMessage tone="danger" title={t('反搜失败')}>
-          {error}
-        </StatusMessage>
-      ) : null}
-
-      {items.length ? (
-        <div className="reverse-results">
-          {items.map((item, index) => {
-            const matchedSource = available.find((entry) => entry.source === item.source);
-            const isJavResult = classifyReverseGroup(item.source, matchedSource?.manifest) === 'jav';
-            const javHref =
-              isJavResult && item.keyword
-                ? '/search?q=' + encodeURIComponent(item.keyword) + '&scope=all&category=jav'
-                : undefined;
-            const href = item.keyword ? '/search?q=' + encodeURIComponent(item.keyword) + '&scope=all' : undefined;
-            const original = safeUrl(item.url);
-            return (
-              <article className="feed-item" key={item.source + ':' + index}>
-                <h3>{item.title}</h3>
-                <p>
-                  {sourceNames[item.source] ?? item.source}
-                  {item.similarity === undefined ? '' : t(' · 相似度 ') + item.similarity + '%'}
-                  {item.uncertain ? t(' · 匹配结果不确定') : ''}
-                </p>
-                {item.description ? <p>{item.description}</p> : null}
-                {item.episode !== undefined ? (
+        {items.length ? (
+          <div className="reverse-results">
+            {items.map((item, index) => {
+              const matchedSource = available.find((entry) => entry.source === item.source);
+              const isJavResult = classifyReverseGroup(item.source, matchedSource?.manifest) === 'jav';
+              const javHref =
+                isJavResult && item.keyword
+                  ? '/search?q=' + encodeURIComponent(item.keyword) + '&scope=all&category=jav'
+                  : undefined;
+              const href = item.keyword ? '/search?q=' + encodeURIComponent(item.keyword) + '&scope=all' : undefined;
+              const original = safeUrl(item.url);
+              return (
+                <article className="feed-item" key={item.source + ':' + index}>
+                  <h3>{item.title}</h3>
                   <p>
-                    {t('集数：')}
-                    {item.episode}
+                    {sourceNames[item.source] ?? item.source}
+                    {item.similarity === undefined ? '' : t(' · 相似度 ') + item.similarity + '%'}
+                    {item.uncertain ? t(' · 匹配结果不确定') : ''}
                   </p>
-                ) : null}
-                {item.from !== undefined || item.to !== undefined ? (
-                  <p>
-                    {t('时间片段：')}
-                    {item.from ?? t('未知')}–{item.to ?? t('未知')}
-                    {t('秒')}
-                  </p>
-                ) : null}
-                <div className="action-row">
-                  {javHref ? (
-                    <a className="secondary-link" href={javHref} onClick={(event) => navigateClick(event, navigate, javHref)}>
-                      {t('在 JAV 站点搜番号：')}
-                      {item.keyword}
-                    </a>
+                  {item.description ? <p>{item.description}</p> : null}
+                  {item.episode !== undefined ? (
+                    <p>
+                      {t('集数：')}
+                      {item.episode}
+                    </p>
                   ) : null}
-                  {href ? (
-                    <a className="chip" href={href} onClick={(event) => navigateClick(event, navigate, href)}>
-                      {t('继续搜索：')}
-                      {item.keyword}
-                    </a>
+                  {item.from !== undefined || item.to !== undefined ? (
+                    <p>
+                      {t('时间片段：')}
+                      {item.from ?? t('未知')}–{item.to ?? t('未知')}
+                      {t('秒')}
+                    </p>
                   ) : null}
-                  {original ? (
-                    <a className="chip" href={original} target="_blank" rel="noreferrer">
-                      {t('打开原站信息')}
-                    </a>
-                  ) : null}
-                </div>
-                {item.images?.length ? (
-                  <div className="reverse-candidate-images">
-                    {item.images.map((image, imageIndex) => (
-                      <figure key={imageIndex} className="reverse-candidate-image">
-                        <button
-                          type="button"
-                          className="work-preview-button"
-                          onClick={() =>
-                            setLightbox({
-                              title: item.title,
-                              index: imageIndex,
-                              items: item.images!.map((img, i) => ({
-                                id: String(i),
-                                type: 'image',
-                                authorization: img.mediaAuthorization,
-                                caption: img.label,
-                              })),
-                            })
-                          }
-                        >
-                          <CoverImage authorization={image.mediaAuthorization} alt={image.label ?? t('候选相关图片')} />
-                        </button>
-                        <figcaption>
-                          {image.label ?? t('相关图片')}
-                          {image.similarity === undefined ? '' : ' · ' + image.similarity + '%'}
-                        </figcaption>
-                      </figure>
-                    ))}
+                  <div className="action-row">
+                    {javHref ? (
+                      <a className="secondary-link" href={javHref} onClick={(event) => navigateClick(event, navigate, javHref)}>
+                        {t('在 JAV 站点搜番号：')}
+                        {item.keyword}
+                      </a>
+                    ) : null}
+                    {href ? (
+                      <a className="chip" href={href} onClick={(event) => navigateClick(event, navigate, href)}>
+                        {t('继续搜索：')}
+                        {item.keyword}
+                      </a>
+                    ) : null}
+                    {original ? (
+                      <a className="chip" href={original} target="_blank" rel="noreferrer">
+                        {t('打开原站信息')}
+                      </a>
+                    ) : null}
                   </div>
-                ) : null}
-                {item.details ? (
-                  <details>
-                    <summary>{t('原站信息')}</summary>
-                    <pre className="diagnostics" tabIndex={0} role="region" aria-label={t('详细信息')}>
-                      {JSON.stringify(item.details, null, 2)}
-                    </pre>
-                  </details>
-                ) : null}
-              </article>
-            );
-          })}
-        </div>
-      ) : null}
-      {cursor ? (
-        <button className="chip" disabled={busy} onClick={() => void submit(true)}>
-          {t('查看全部结果')}
-        </button>
-      ) : null}
+                  {item.images?.length ? (
+                    <div className="reverse-candidate-images">
+                      {item.images.map((image, imageIndex) => (
+                        <figure key={imageIndex} className="reverse-candidate-image">
+                          <button
+                            type="button"
+                            className="work-preview-button"
+                            onClick={() =>
+                              setLightbox({
+                                title: item.title,
+                                index: imageIndex,
+                                items: item.images!.map((img, i) => ({
+                                  id: String(i),
+                                  type: 'image',
+                                  authorization: img.mediaAuthorization,
+                                  caption: img.label,
+                                })),
+                              })
+                            }
+                          >
+                            <CoverImage authorization={image.mediaAuthorization} alt={image.label ?? t('候选相关图片')} />
+                          </button>
+                          <figcaption>
+                            {image.label ?? t('相关图片')}
+                            {image.similarity === undefined ? '' : ' · ' + image.similarity + '%'}
+                          </figcaption>
+                        </figure>
+                      ))}
+                    </div>
+                  ) : null}
+                  {item.details ? (
+                    <details>
+                      <summary>{t('原站信息')}</summary>
+                      <pre className="diagnostics" tabIndex={0} role="region" aria-label={t('详细信息')}>
+                        {JSON.stringify(item.details, null, 2)}
+                      </pre>
+                    </details>
+                  ) : null}
+                </article>
+              );
+            })}
+          </div>
+        ) : null}
+        {cursor ? (
+          <button className="chip" disabled={busy} onClick={() => void submit(true)}>
+            {t('查看全部结果')}
+          </button>
+        ) : null}
 
-      {lightbox ? (
-        <MediaLightboxModal
-          open={Boolean(lightbox)}
-          title={lightbox.title}
-          items={lightbox.items}
-          index={lightbox.index}
-          onIndexChange={(next) => setLightbox((prev) => (prev ? { ...prev, index: next } : prev))}
-          onClose={() => setLightbox(undefined)}
-        />
-      ) : null}
-    </section>
+        {lightbox ? (
+          <MediaLightboxModal
+            open={Boolean(lightbox)}
+            title={lightbox.title}
+            items={lightbox.items}
+            index={lightbox.index}
+            onIndexChange={(next) => setLightbox((prev) => (prev ? { ...prev, index: next } : prev))}
+            onClose={() => setLightbox(undefined)}
+          />
+        ) : null}
+      </section>
+    </div>
   );
 }
 
@@ -999,16 +1133,10 @@ export function SearchPage({
       grouped && prefs.ready && sourceCatalog.data?.length
         ? sourceCatalog.data
             .filter((item) => {
-              if (!item.enabled || item.installed === false || excluded.includes(item.source)) return false;
-              const caps = (item.manifest?.capabilities ?? {}) as Record<string, unknown>;
-              if (item.manifest?.rankingOnly) return false;
-              if (initialScope === 'metadata'
-                ? !item.manifest?.metadataOnly || !(caps.search || caps.metadataSearch)
-                : caps.search !== true || item.manifest?.metadataOnly) {
-                return false;
-              }
+              if (!isSearchableSource(item, initialScope) || excluded.includes(item.source)) return false;
               if (parsedSelection.sources?.length && !parsedSelection.sources.includes(item.source)) return false;
               if (parsedSelection.category && item.manifest?.category !== parsedSelection.category) return false;
+              if (parsedSelection.mediaKind && !sourceMatchesMediaKind(item, parsedSelection.mediaKind)) return false;
               return true;
             })
         : [];
@@ -1320,28 +1448,240 @@ export function SearchPage({
     navigate(nextHref, true);
   };
 
-  const scopeHref = (scope: string) => submitUrl(initialQuery, scope);
   const nextHref = nextCursor ? submitUrl(initialQuery, initialScope, initialSource, nextCursor) : undefined;
   const firstHref = submitUrl(initialQuery);
 
+  const [scopeSheetOpen, setScopeSheetOpen] = useState(false);
+  const [toolsSheetOpen, setToolsSheetOpen] = useState(false);
+  const [sourceFilterSheetOpen, setSourceFilterSheetOpen] = useState(false);
+  const [draftQuery, setDraftQuery] = useState(initialQuery);
+  useBackDismissable(scopeSheetOpen, () => setScopeSheetOpen(false));
+  useBackDismissable(toolsSheetOpen, () => setToolsSheetOpen(false));
+  useBackDismissable(sourceFilterSheetOpen, () => setSourceFilterSheetOpen(false));
+
+  useEffect(() => {
+    setDraftQuery(initialQuery);
+  }, [initialQuery]);
+
+  const parsedSel = useMemo(
+    () => JSON.parse(selection) as { sources?: string[]; mediaKind?: string; category?: string },
+    [selection],
+  );
+
+  // If user enters bare /search without explicit scope/query params, silently restore their remembered search scope.
+  useEffect(() => {
+    if (
+      initialQuery.trim() ||
+      initialFilters ||
+      initialSource ||
+      parsedSel.sources?.length ||
+      parsedSel.category ||
+      parsedSel.mediaKind ||
+      initialScope !== 'all' ||
+      dateParams.has('all') ||
+      dateParams.get('mode') === 'reverse'
+    ) {
+      return;
+    }
+    const saved = loadSavedSearchScope(shared.incognito === true);
+    if (!saved) return;
+    let effectiveSources = saved.sources ?? [];
+    if (effectiveSources.length && sourceCatalog.data?.length) {
+      const validIds = new Set(
+        sourceCatalog.data
+          .filter((item) => isSearchableSource(item, saved.scope ?? 'all'))
+          .map((item) => item.source),
+      );
+      effectiveSources = effectiveSources.filter((id) => validIds.has(id));
+    }
+    const nextHrefToRestore = buildSearchHref({
+      sources: effectiveSources.length ? effectiveSources : undefined,
+      category: saved.category,
+      mediaKind: saved.mediaKind,
+      scope: saved.scope,
+      incognito: shared.incognito === true,
+      preferSaved: false,
+    });
+    if (nextHrefToRestore !== '/search') {
+      navigate(nextHrefToRestore, true);
+    }
+  }, [
+    initialQuery,
+    initialFilters,
+    initialSource,
+    parsedSel,
+    initialScope,
+    shared.incognito,
+    sourceCatalog.data,
+    navigate,
+  ]);
+
+  const allSearchableSources = useMemo(
+    () =>
+      (sourceCatalog.data ?? []).filter(
+        (item) => isSearchableSource(item, initialScope) && !excluded.includes(item.source),
+      ),
+    [sourceCatalog.data, initialScope, excluded],
+  );
+
+  const matchedSearchableCount = useMemo(() => {
+    if (initialSource) return 1;
+    return allSearchableSources.filter((item) => {
+      if (parsedSel.sources?.length && !parsedSel.sources.includes(item.source)) return false;
+      if (parsedSel.category && item.manifest?.category !== parsedSel.category) return false;
+      if (parsedSel.mediaKind && !sourceMatchesMediaKind(item, parsedSel.mediaKind)) return false;
+      return true;
+    }).length;
+  }, [allSearchableSources, initialSource, parsedSel]);
+
+  const reverseAvailable = useMemo(
+    () =>
+      (sourceCatalog.data ?? []).some(
+        (item) =>
+          item.installed !== false &&
+          item.enabled &&
+          (item.manifest?.capabilities as Record<string, unknown> | undefined)?.reverseSearch === true,
+      ),
+    [sourceCatalog.data],
+  );
+
+  const scopeFieldLabels: Record<string, string> = {
+    title: '标题',
+    summary: '简介',
+    id: '编号',
+    link: '链接',
+    metadata: '资料',
+  };
+
+  const scopeSummaryText = (() => {
+    const parts: string[] = [];
+    if (initialSource) {
+      parts.push(sourceLabel(initialSource));
+    } else if (parsedSel.sources?.length) {
+      const names = parsedSel.sources.map(sourceLabel);
+      if (names.length <= 2) parts.push(names.join('、'));
+      else parts.push(t('{names} 等 {count} 站', { names: names.slice(0, 2).join('、'), count: names.length }));
+    } else if (parsedSel.category) {
+      parts.push(t(categoryLabels[parsedSel.category] ?? parsedSel.category));
+    } else {
+      parts.push(t('全部已启用站点'));
+    }
+    if (!initialSource && parsedSel.mediaKind) {
+      parts.push(t(mediaLabels[parsedSel.mediaKind] ?? parsedSel.mediaKind));
+    }
+    if (initialScope !== 'all' && scopeFieldLabels[initialScope]) {
+      parts.push(t(scopeFieldLabels[initialScope]!));
+    }
+    if (!initialSource && allSearchableSources.length > 0 && (parsedSel.category || parsedSel.mediaKind) && !parsedSel.sources?.length) {
+      parts.push(t('{count} 站', { count: matchedSearchableCount }));
+    }
+    return parts.join(' · ');
+  })();
+
+  const hasNarrowSearchScope = Boolean(
+    initialSource || parsedSel.sources?.length || parsedSel.category || parsedSel.mediaKind || initialScope !== 'all',
+  );
+
+  const resetSearchScopeToAll = () => {
+    saveSearchScope(null, shared.incognito === true);
+    const next = new URLSearchParams(window.location.search);
+    next.delete('source');
+    next.delete('sources');
+    next.delete('category');
+    next.delete('mediaKind');
+    next.delete('scope');
+    next.delete('cursor');
+    next.delete('filters');
+    const qs = next.toString();
+    navigate(qs ? '/search?' + qs : '/search', true);
+  };
+
+  const hasActiveQuery = Boolean(
+    initialQuery.trim() ||
+      initialFilters ||
+      loading ||
+      loadedResults.length > 0 ||
+      sourceResults.length > 0 ||
+      error ||
+      cancelled,
+  );
+
+  const historyCategory = parsedSel.category ?? '';
+  const historyBucket = initialSource
+    ? ['source', initialSource]
+    : domainOrder.includes(historyCategory)
+      ? ['domain', historyCategory]
+      : ['all'];
+  const historyBuckets = useMemo(() => {
+    try {
+      return keywordHistoryBuckets(prefs.settings.searchHistories, prefs.settings.searchHistory);
+    } catch {
+      return undefined;
+    }
+  }, [prefs.settings.searchHistories, prefs.settings.searchHistory]);
+  const canShowIdleHistory = shared.incognito === false && prefs.ready && Boolean(historyBuckets);
+  const idleHistoryItems = canShowIdleHistory ? historyBuckets?.[JSON.stringify(historyBucket)] ?? [] : [];
+
+  const editIdleHistory = async (operation: 'remove' | 'clear', word?: string) => {
+    if (!canShowIdleHistory) return;
+    try {
+      const { saved } = await request<{ saved: boolean }>('/api/v1/search/history/edit', {
+        method: 'POST',
+        body: JSON.stringify({ operation, word, bucket: historyBucket }),
+      });
+      if (saved) window.dispatchEvent(new Event('hp:invalidate'));
+    } catch {
+      /* non-fatal */
+    }
+  };
+
+  const lastSearchRecord = useMemo(() => {
+    if (shared.incognito !== false) return null;
+    try {
+      const value = JSON.parse(sessionStorage.getItem('hp-last-search') ?? 'null') as {
+        q?: string;
+        scope?: string;
+        source?: string;
+        view?: string;
+        filters?: string;
+      } | null;
+      return value?.q ? value : null;
+    } catch {
+      return null;
+    }
+  }, [shared.incognito, initialQuery]);
+
   if (new URLSearchParams(window.location.search).get('mode') === 'reverse') {
-    return (
-      <>
-        <PageHeader title={t('图片反搜')}>
-          <a className="navigation-link" href="/search" onClick={(event) => navigateClick(event, navigate, '/search')}>
-            {t('搜索')}
-          </a>
-        </PageHeader>
-        <section id="reverse-search">
-          <ReverseSearch navigate={navigate} />
-        </section>
-      </>
-    );
+    return <ReverseSearch navigate={navigate} />;
   }
+
+  const effectiveToolSource =
+    initialSource || (parsedSel.sources?.length === 1 ? parsedSel.sources[0]! : '');
+
+  const uniqueResultSourceCount = new Set(results.map((work) => work.source)).size;
+
+  const singleSourceSubscribe =
+    initialSource && manifest
+      ? (() => {
+          const { values, common } = splitFilterPayload(initialFilters);
+          const cond = buildSearchCondition(manifest, initialQuery, values, common);
+          if (!cond || !hasUpdateDimension(manifest, cond.dimension)) return null;
+          return (
+            <QuickSubscribeButton
+              source={initialSource}
+              dimension={cond.dimension}
+              target={cond.target}
+              label={cond.label}
+              buttonLabel={t('订阅此搜索条件')}
+              subscribedLabel={t('已订阅此条件')}
+            />
+          );
+        })()
+      : null;
 
   return (
     <div className="search-page">
-      <PageHeader title={t('搜索')}>
+      <section className="search-hero" aria-label={t('搜索')}>
         <SearchBox
           navigate={navigate}
           initial={initialQuery}
@@ -1349,173 +1689,338 @@ export function SearchPage({
           source={initialSource}
           view={view}
           filters={initialFilters}
+          showDropdownHistory={hasActiveQuery}
+          onValueChange={setDraftQuery}
           onSearch={(queryValue) => executeOrNavigate(submitUrl(queryValue))}
         />
-      </PageHeader>
+
+        <div className="search-meta-bar">
+          <div className="search-scope-pill-group">
+            <button
+              type="button"
+              className={`chip search-scope-trigger ${hasNarrowSearchScope ? 'active' : ''}`}
+              aria-haspopup="dialog"
+              aria-expanded={scopeSheetOpen}
+              onClick={() => setScopeSheetOpen(true)}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+                <path d="M4 6h16M7 12h10M10 18h4" />
+              </svg>
+              <span className="search-scope-trigger-text">{scopeSummaryText}</span>
+            </button>
+            {hasNarrowSearchScope ? (
+              <button
+                type="button"
+                className="chip ghost-button search-scope-reset-btn"
+                aria-label={t('恢复全部站点')}
+                title={t('恢复全部站点')}
+                onClick={resetSearchScopeToAll}
+              >
+                ×
+              </button>
+            ) : null}
+            {initialSource && manifest ? (
+              <button
+                type="button"
+                className={`chip ${initialFilters ? 'active' : ''}`}
+                aria-haspopup="dialog"
+                aria-expanded={sourceFilterSheetOpen}
+                onClick={() => setSourceFilterSheetOpen(true)}
+              >
+                {t('筛选')}
+              </button>
+            ) : null}
+          </div>
+
+          <div className="search-meta-actions">
+            {reverseAvailable ? (
+              <a
+                className="chip ghost-button"
+                href="/search?mode=reverse#reverse-search"
+                onClick={(event) => navigateClick(event, navigate, '/search?mode=reverse#reverse-search')}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                  <rect x="3" y="4" width="18" height="16" rx="2.5" />
+                  <circle cx="9" cy="10" r="1.5" />
+                  <path d="m21 15-4.5-4.5L11 16l-2-2-6 6" />
+                </svg>
+                <span>{t('以图搜图')}</span>
+              </a>
+            ) : null}
+            <button
+              type="button"
+              className="chip ghost-button"
+              aria-haspopup="dialog"
+              aria-expanded={toolsSheetOpen}
+              onClick={() => setToolsSheetOpen(true)}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+                <circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none" />
+                <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none" />
+                <circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none" />
+              </svg>
+              <span>{t('更多')}</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <AdaptiveSheet
+        open={scopeSheetOpen}
+        title={t('搜索范围')}
+        closeLabel={t('关闭')}
+        onClose={() => setScopeSheetOpen(false)}
+      >
+        <SearchScope
+          navigate={navigate}
+          excluded={excluded}
+          onDone={() => setScopeSheetOpen(false)}
+        />
+      </AdaptiveSheet>
 
       {initialSource && manifest ? (
-        <details className="browse-tools">
-          <summary>{t('筛选')}</summary>
-          <SourceSearchForm source={initialSource} manifest={manifest} navigate={navigate} results />
-        </details>
+        <AdaptiveSheet
+          open={sourceFilterSheetOpen}
+          title={sourceLabel(initialSource) + ' · ' + t('筛选')}
+          closeLabel={t('关闭')}
+          onClose={() => setSourceFilterSheetOpen(false)}
+        >
+          <SourceSearchForm
+            source={initialSource}
+            manifest={manifest}
+            navigate={(to, replace) => {
+              setSourceFilterSheetOpen(false);
+              navigate(to, replace);
+            }}
+            results
+          />
+        </AdaptiveSheet>
       ) : null}
 
-      <div className="search-toolbar-row">
-        <div className="segmented-tabs" role="tablist" aria-label={t('视图')}>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={view === 'grouped'}
-            className={`segmented-tab ${view === 'grouped' ? 'active' : ''}`}
-            onClick={() => setViewInUrl('grouped')}
-          >
-            {t('站点分组')}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={view === 'grid'}
-            className={`segmented-tab ${view === 'grid' ? 'active' : ''}`}
-            onClick={() => setViewInUrl('grid')}
-          >
-            {t('网格')}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={view === 'list'}
-            className={`segmented-tab ${view === 'list' ? 'active' : ''}`}
-            onClick={() => setViewInUrl('list')}
-          >
-            {t('列表')}
-          </button>
-        </div>
-
-        <div className="search-toolbar-actions">
-          <a
-            className="chip"
-            href="/search?mode=reverse#reverse-search"
-            onClick={(event) => navigateClick(event, navigate, '/search?mode=reverse#reverse-search')}
-          >
-            {t('以图搜图')}
-          </a>
-          {loading ? (
-            <button
-              className="chip"
-              type="button"
-              onClick={() => {
-                abortRef.current?.abort();
-                setLoading(false);
-                setStreamingProgress(undefined);
-                setCancelled(true);
-              }}
-            >
-              {t('取消搜索')}
-            </button>
-          ) : null}
-          {initialSource && manifest
-            ? (() => {
-                const { values, common } = splitFilterPayload(initialFilters);
-                const cond = buildSearchCondition(manifest, initialQuery, values, common);
-                if (!cond || !hasUpdateDimension(manifest, cond.dimension)) return null;
-                return (
-                  <QuickSubscribeButton
-                    source={initialSource}
-                    dimension={cond.dimension}
-                    target={cond.target}
-                    label={cond.label}
-                    buttonLabel={t('订阅此搜索条件')}
-                    subscribedLabel={t('已订阅此条件')}
-                  />
-                );
-              })()
-            : null}
-        </div>
-      </div>
-
-      <p className="search-scope-label">
-        {t('搜索范围：')}
-        {(initialSource ? sourceLabel(initialSource) : '') ||
-          JSON.parse(selection).sources?.map(sourceLabel).join('、') ||
-          (JSON.parse(selection).category
-            ? t(categoryLabels[JSON.parse(selection).category] ?? JSON.parse(selection).category)
-            : t('全部已启用站点'))}
-        {streamingProgress ? ` · ${streamingProgress.done} / ${streamingProgress.total}` : ''}
-        {!loading && remainingSources.length > 0 && pausedTotals ? (
-          <>
-            {` · ${pausedTotals.done} / ${pausedTotals.total} `}
-            <button
-              type="button"
-              className="chip"
-              style={{ marginInlineStart: 6 }}
-              onClick={resumeRemainingSources}
-            >
-              {t('继续搜索剩余 {count} 站', { count: remainingSources.length })}
-            </button>
-          </>
-        ) : null}
-      </p>
-
-      <details
-        className="browse-tools search-options"
-        open={Boolean(initialFilters)}
+      <AdaptiveSheet
+        open={toolsSheetOpen}
+        title={t('搜索工具')}
+        closeLabel={t('关闭')}
+        onClose={() => setToolsSheetOpen(false)}
       >
-        <summary>{t('范围与选项')}</summary>
-        <SearchScope navigate={navigate} />
-        <div className="filter-row">
-          <button className="chip" type="button" disabled={shared.incognito !== false} onClick={restore}>
-            {t('恢复上次搜索')}
-          </button>
-          {shared.incognito === true ? <span className="filter-label">{t('无痕模式不保存或恢复最近搜索')}</span> : null}
-          <button className="chip" type="button" onClick={clear}>
-            {t('清空结果')}
-          </button>
+        <div className="search-tools-sheet">
+          <SearchTools
+            embedded
+            requestSuggestions={false}
+            keyword={draftQuery}
+            source={effectiveToolSource}
+            navigate={(href) => {
+              setToolsSheetOpen(false);
+              navigate(href);
+            }}
+            search={(keyword, keywords) => {
+              setToolsSheetOpen(false);
+              navigate(
+                '/search?q=' +
+                  encodeURIComponent(keyword) +
+                  '&scope=' +
+                  encodeURIComponent(initialScope) +
+                  '&source=' +
+                  encodeURIComponent(initialSource) +
+                  '&filters=' +
+                  encodeURIComponent(initialFilters) +
+                  (keywords ? '&keywords=' + encodeURIComponent(JSON.stringify(keywords)) : '') +
+                  searchSelectionQuery(),
+              );
+            }}
+          />
+
+          <section className="scope-sheet-section search-tools-quick-section">
+            <h3>{t('快捷操作')}</h3>
+            <div className="action-row" style={{ margin: 0 }}>
+              {lastSearchRecord ? (
+                <button
+                  className="chip"
+                  type="button"
+                  disabled={shared.incognito !== false}
+                  onClick={() => {
+                    setToolsSheetOpen(false);
+                    restore();
+                  }}
+                >
+                  {t('恢复上次搜索')}
+                </button>
+              ) : null}
+              {initialFilters ? (
+                <a
+                  className="chip"
+                  href={submitUrl(initialQuery, initialScope, initialSource, '', initialLimit, view, '')}
+                  onClick={(event) => {
+                    setToolsSheetOpen(false);
+                    navigateClick(
+                      event,
+                      navigate,
+                      submitUrl(initialQuery, initialScope, initialSource, '', initialLimit, view, ''),
+                      true,
+                    );
+                  }}
+                >
+                  {t('清除来源筛选')}
+                </a>
+              ) : null}
+              {hasActiveQuery ? (
+                <button
+                  className="chip"
+                  type="button"
+                  onClick={() => {
+                    setToolsSheetOpen(false);
+                    clear();
+                  }}
+                >
+                  {t('清空结果')}
+                </button>
+              ) : null}
+            </div>
+            {shared.incognito === true ? (
+              <p className="muted" style={{ margin: '6px 0 0', fontSize: 12.5 }}>
+                {t('无痕模式不保存或恢复最近搜索')}
+              </p>
+            ) : null}
+          </section>
         </div>
-        <div className="filter-row" role="group" aria-label={t('范围')}>
-          {initialFilters ? (
-            <a
-              className="chip"
-              href={submitUrl(initialQuery, initialScope, initialSource, '', initialLimit, view, '')}
-              onClick={(event) =>
-                navigateClick(event, navigate, submitUrl(initialQuery, initialScope, initialSource, '', initialLimit, view, ''), true)
-              }
-            >
-              {t('清除来源筛选')}
-            </a>
+      </AdaptiveSheet>
+
+      {!hasActiveQuery ? (
+        <section className="search-idle-panel" aria-label={t('最近搜索')}>
+          {idleHistoryItems.length > 0 ? (
+            <div className="search-idle-block">
+              <div className="section-header search-idle-head">
+                <h2>{t('最近搜索')}</h2>
+                <button
+                  type="button"
+                  className="chip ghost-button"
+                  onClick={() => void editIdleHistory('clear')}
+                >
+                  {t('清空')}
+                </button>
+              </div>
+              <div className="search-history-list">
+                {idleHistoryItems.map((term) => (
+                  <span key={term} className="search-history-chip">
+                    <button
+                      type="button"
+                      className="search-history-term"
+                      onClick={() => executeOrNavigate(submitUrl(term))}
+                    >
+                      {term}
+                    </button>
+                    <button
+                      type="button"
+                      className="search-history-remove"
+                      aria-label={t('删除') + ' ' + term}
+                      onClick={() => void editIdleHistory('remove', term)}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </div>
           ) : null}
-          <a
-            href={scopeHref('all')}
-            className={'chip ' + (initialScope === 'all' ? 'active' : '')}
-            onClick={(event) => navigateClick(event, navigate, scopeHref('all'), true)}
-          >
-            {t('全部内容')}
-          </a>
-          <a
-            href={scopeHref('title')}
-            className={'chip ' + (initialScope === 'title' ? 'active' : '')}
-            onClick={(event) => navigateClick(event, navigate, scopeHref('title'), true)}
-          >
-            {t('标题')}
-          </a>
-          {(
-            [
-              ['summary', t('简介')],
-              ['id', t('编号')],
-              ['link', t('链接')],
-              ['metadata', t('资料')],
-            ] as const
-          ).map(([scope, label]) => (
-            <a
-              key={scope}
-              className={'chip ' + (initialScope === scope ? 'active' : '')}
-              href={scopeHref(scope)}
-              onClick={(event) => navigateClick(event, navigate, scopeHref(scope), true)}
+
+          {lastSearchRecord && !idleHistoryItems.includes(lastSearchRecord.q ?? '') ? (
+            <button type="button" className="search-resume-last-row clickable-list-row" onClick={restore}>
+              <span className="muted">{t('恢复上次搜索')}</span>
+              <strong>{lastSearchRecord.q}</strong>
+            </button>
+          ) : null}
+        </section>
+      ) : (
+        <div className="search-results-bar">
+          <div className="search-results-status">
+            {streamingProgress ? (
+              <>
+                <span className="muted tabular-num">
+                  {t('正在搜索 {done} / {total} 站', streamingProgress)}
+                </span>
+                <button
+                  className="chip ghost-button"
+                  type="button"
+                  onClick={() => {
+                    abortRef.current?.abort();
+                    setLoading(false);
+                    setStreamingProgress(undefined);
+                    setCancelled(true);
+                  }}
+                >
+                  {t('取消搜索')}
+                </button>
+              </>
+            ) : loading ? (
+              <>
+                <span className="muted">{t('正在加载')}</span>
+                <button
+                  className="chip ghost-button"
+                  type="button"
+                  onClick={() => {
+                    abortRef.current?.abort();
+                    setLoading(false);
+                    setStreamingProgress(undefined);
+                    setCancelled(true);
+                  }}
+                >
+                  {t('取消搜索')}
+                </button>
+              </>
+            ) : remainingSources.length > 0 && pausedTotals ? (
+              <>
+                <span className="muted tabular-num">
+                  {`${pausedTotals.done} / ${pausedTotals.total}`}
+                </span>
+                <button
+                  type="button"
+                  className="chip"
+                  onClick={resumeRemainingSources}
+                >
+                  {t('继续搜索剩余 {count} 站', { count: remainingSources.length })}
+                </button>
+              </>
+            ) : results.length > 0 ? (
+              <span className="muted tabular-num">
+                {uniqueResultSourceCount > 1
+                  ? t('{items} 项 · {sources} 站', { items: results.length, sources: uniqueResultSourceCount })
+                  : t('{items} 项', { items: results.length })}
+              </span>
+            ) : null}
+            {singleSourceSubscribe}
+          </div>
+
+          <div className="segmented-tabs" role="tablist" aria-label={t('视图')}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === 'grouped'}
+              className={`segmented-tab ${view === 'grouped' ? 'active' : ''}`}
+              onClick={() => setViewInUrl('grouped')}
             >
-              {label}
-            </a>
-          ))}
+              {t('站点分组')}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === 'grid'}
+              className={`segmented-tab ${view === 'grid' ? 'active' : ''}`}
+              onClick={() => setViewInUrl('grid')}
+            >
+              {t('网格')}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === 'list'}
+              className={`segmented-tab ${view === 'list' ? 'active' : ''}`}
+              onClick={() => setViewInUrl('list')}
+            >
+              {t('列表')}
+            </button>
+          </div>
         </div>
-      </details>
+      )}
 
       {cancelled ? <StatusMessage title={t('搜索已取消')}>{t('可以重新提交当前关键词。')}</StatusMessage> : null}
       {!results.length ? [...searchFailures(sourceResults)].map(([source, errors]) => (

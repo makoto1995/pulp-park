@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import { SegmentedTabs, StatusMessage, applySeedTheme, confirmAction, hexToSeedColor, seedColorToHex, showToast } from '@hentai-park/design-system';
+import { AdaptiveSheet, SegmentedTabs, StatusMessage, applySeedTheme, confirmAction, hexToSeedColor, seedColorToHex, showToast } from '@hentai-park/design-system';
 import { api } from './api.js';
 import { AppUpdatePanel } from './app-update-controls.js';
 import { BlockPreferences } from './block-preferences.js';
@@ -67,6 +67,8 @@ export function SettingsPage({ navigate }: { navigate: (url: string, replace?: b
   const [currentPin, setCurrentPin] = useState('');
   const [hasPin, setHasPin] = useState(false);
   const [readingTab, setReadingTab] = useState<'comic' | 'novel' | 'media'>('comic');
+  const [blockedAuthorsSheetOpen, setBlockedAuthorsSheetOpen] = useState(false);
+  const [backupScopeSheetOpen, setBackupScopeSheetOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [external, setExternal] = useState(false);
   const [include, setInclude] = useState([
@@ -815,12 +817,25 @@ export function SettingsPage({ navigate }: { navigate: (url: string, replace?: b
         <section className="settings-panel">
           {field('hidePreviews', '隐藏仅预览内容', settings.hidePreviews === true)}
           <BlockPreferences settings={settings} onChange={(patch) => setSettings({ ...settings, ...patch })} />
-          <details className="advanced-options">
-            <summary>{t('屏蔽作者（每行一个）')}</summary>
-            <div className="settings-disclosure-body">
+          <div className="settings-action-list">
+            <button type="button" className="settings-nav-row" onClick={() => setBlockedAuthorsSheetOpen(true)}>
+              <span>{t('屏蔽作者（每行一个）')}</span>
+              <span className="settings-nav-row-meta tabular-num">
+                <span>{Array.isArray(settings.blockedAuthors) ? (settings.blockedAuthors as unknown[]).length : 0}</span>
+                <span aria-hidden="true">›</span>
+              </span>
+            </button>
+          </div>
+          <AdaptiveSheet
+            open={blockedAuthorsSheetOpen}
+            title={t('屏蔽作者（每行一个）')}
+            closeLabel={t('关闭')}
+            onClose={() => setBlockedAuthorsSheetOpen(false)}
+          >
+            <div className="block-preset-editor">
               <RuntimeSettings settings={settings} onChange={setSettings} section="filter" />
             </div>
-          </details>
+          </AdaptiveSheet>
           {saveButton}
         </section>
       );
@@ -841,16 +856,23 @@ export function SettingsPage({ navigate }: { navigate: (url: string, replace?: b
       );
       break;
 
-    case 'backup':
+    case 'backup': {
+      const totalBackupKeys = backupGroups.reduce((acc, g) => acc + g.keys.length, 0);
+      const selectedBackupKeys = backupGroups.reduce(
+        (acc, g) => acc + g.keys.filter((key) => include.includes(key)).length,
+        0,
+      );
       content = (
         <section className="settings-panel settings-grouped-panel" id="backup" tabIndex={-1}>
           <div className="settings-subblock">
             <MaintenanceStatus />
-            <PreferenceFields
-              keys={['autoBackupHours', 'autoBackupKeep']}
-              settings={settings}
-              onChange={(patch) => setSettings({ ...settings, ...patch })}
-            />
+            <div className="settings-inline-select-fields">
+              <PreferenceFields
+                keys={['autoBackupHours', 'autoBackupKeep']}
+                settings={settings}
+                onChange={(patch) => setSettings({ ...settings, ...patch })}
+              />
+            </div>
             <div className="action-row">
               <button type="button" className="secondary-link" disabled={busy || external} onClick={() => void save()}>
                 {t('保存设置')}
@@ -859,36 +881,51 @@ export function SettingsPage({ navigate }: { navigate: (url: string, replace?: b
           </div>
 
           <div className="settings-subblock">
-            <div className="backup-groups">
-              {backupGroups.map((group) => (
-                <details className="backup-group" key={group.title}>
-                  <summary>
-                    <span>{t(group.title)}</span>
-                    <span className="backup-count tabular-num">
-                      {group.keys.filter((key) => include.includes(key)).length} / {group.keys.length}
-                    </span>
-                  </summary>
-                  <fieldset className="backup-options">
-                    <legend className="sr-only">{t(group.title)}</legend>
-                    {group.keys.map((key) => (
-                      <label key={key}>
-                        <input
-                          type="checkbox"
-                          disabled={busy}
-                          checked={include.includes(key)}
-                          onChange={(event) =>
-                            setInclude((values) =>
-                              event.target.checked ? [...new Set([...values, key])] : values.filter((value) => value !== key),
-                            )
-                          }
-                        />
-                        {backupLabels[key]}
-                      </label>
-                    ))}
-                  </fieldset>
-                </details>
-              ))}
+            <div className="settings-action-list">
+              <button type="button" className="settings-nav-row" onClick={() => setBackupScopeSheetOpen(true)}>
+                <span>{t('备份内容')}</span>
+                <span className="settings-nav-row-meta tabular-num">
+                  <span>{selectedBackupKeys} / {totalBackupKeys}</span>
+                  <span aria-hidden="true">›</span>
+                </span>
+              </button>
             </div>
+            <AdaptiveSheet
+              open={backupScopeSheetOpen}
+              title={t('备份内容')}
+              closeLabel={t('关闭')}
+              onClose={() => setBackupScopeSheetOpen(false)}
+            >
+              <div className="backup-scope-sheet">
+                {backupGroups.map((group) => (
+                  <fieldset className="backup-scope-group" key={group.title}>
+                    <legend>
+                      <span>{t(group.title)}</span>
+                      <span className="muted tabular-num">
+                        {group.keys.filter((key) => include.includes(key)).length} / {group.keys.length}
+                      </span>
+                    </legend>
+                    <div className="backup-scope-checks">
+                      {group.keys.map((key) => (
+                        <label key={key} className="settings-inline-check">
+                          <input
+                            type="checkbox"
+                            disabled={busy}
+                            checked={include.includes(key)}
+                            onChange={(event) =>
+                              setInclude((values) =>
+                                event.target.checked ? [...new Set([...values, key])] : values.filter((value) => value !== key),
+                              )
+                            }
+                          />
+                          <span>{backupLabels[key]}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                ))}
+              </div>
+            </AdaptiveSheet>
             <label className="settings-inline-check"><input type="checkbox" checked={encrypt} disabled={sensitive || busy}
               onChange={event => setProtectExport(event.target.checked)} />{t('加密备份')}</label>
             {encrypt && <div className="backup-field-grid">
@@ -979,6 +1016,7 @@ export function SettingsPage({ navigate }: { navigate: (url: string, replace?: b
         </section>
       );
       break;
+    }
 
     case 'about':
       content = (

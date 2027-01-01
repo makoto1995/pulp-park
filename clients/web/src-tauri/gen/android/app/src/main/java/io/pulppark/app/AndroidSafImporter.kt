@@ -184,6 +184,16 @@ class AndroidSafImporter(
     val requestedFormat = parsed.optString("format", "auto").trim().ifEmpty { "auto" }
     val labelMode = parsed.optString("labelMode", "auto").trim().ifEmpty { "auto" }
     val downloadLabel = parsed.optString("downloadLabel").trim()
+    val labelOverridesObj = parsed.optJSONObject("labelOverrides")
+    val labelOverrides = HashMap<String, String>()
+    if (labelOverridesObj != null) {
+      val keys = labelOverridesObj.keys()
+      while (keys.hasNext()) {
+        val k = keys.next()
+        val v = labelOverridesObj.optString(k).trim()
+        if (k.isNotBlank() && v.isNotEmpty()) labelOverrides[k] = v
+      }
+    }
     val favorite = parsed.optBoolean("favorite", false)
     val categoryIds = parsed.optJSONArray("categoryIds") ?: JSONArray()
 
@@ -203,7 +213,7 @@ class AndroidSafImporter(
         if (session.dbFiles.isNotEmpty()) {
           val dbCacheDir = File(jobDir, "_db").apply { mkdirs() }
           for (dbEntry in session.dbFiles) {
-            if (dbEntry.size in 1L..(64L * 1024L * 1024L)) {
+            if (dbEntry.size <= 64L * 1024L * 1024L) {
               val dest = File(dbCacheDir, sanitizeSegment(dbEntry.name, "ehviewer.db"))
               if (copySafFile(session.treeUri, dbEntry.docId, dest)) {
                 stagedDbFiles.add(dest)
@@ -260,10 +270,13 @@ class AndroidSafImporter(
             )
 
             val effectiveFormat = if (requestedFormat == "auto") work.detectedFormat else requestedFormat
+            val overrideLabel = labelOverrides[work.key]
+              ?: work.gid?.let { labelOverrides[it] }
+              ?: ""
             val resolvedLabel = when (labelMode) {
               "none" -> ""
               "fixed" -> downloadLabel
-              else -> work.suggestedLabel?.trim().orEmpty().ifBlank { downloadLabel }
+              else -> overrideLabel.ifBlank { work.suggestedLabel?.trim().orEmpty() }.ifBlank { downloadLabel }
             }
             val reqBody = JSONObject()
               .put("path", stageRoot.absolutePath)
@@ -372,11 +385,13 @@ class AndroidSafImporter(
     val rootChildren = listChildren(treeUri, rootDocId)
     val dbFiles = mutableListOf<SafEntry>()
     dbFiles.addAll(rootChildren.filter { !it.isDir && isSqliteFilename(it.name) })
-    rootChildren
-      .firstOrNull { it.isDir && it.name.equals("databases", ignoreCase = true) }
-      ?.let { dbDir ->
-        dbFiles.addAll(listChildren(treeUri, dbDir.docId).filter { !it.isDir && isSqliteFilename(it.name) })
-      }
+    for (subName in listOf("databases", "backup")) {
+      rootChildren
+        .firstOrNull { it.isDir && it.name.equals(subName, ignoreCase = true) }
+        ?.let { dbDir ->
+          dbFiles.addAll(listChildren(treeUri, dbDir.docId).filter { !it.isDir && isSqliteFilename(it.name) })
+        }
+    }
     val dbLabels = readEhViewerDbLabels(treeUri, dbFiles)
     val works = LinkedHashMap<String, SafWorkRecord>()
 
@@ -484,7 +499,7 @@ class AndroidSafImporter(
         "SELECT CAST(GID AS TEXT), LABEL FROM DOWNLOAD_INFO WHERE LABEL IS NOT NULL AND TRIM(LABEL) != ''",
       )
       for (entry in dbFiles) {
-        if (entry.size !in 1L..(64L * 1024L * 1024L)) continue
+        if (entry.size > 64L * 1024L * 1024L) continue
         val tempDb = File(tmpDir, sanitizeSegment(entry.name, "ehviewer.db"))
         if (!copySafFile(treeUri, entry.docId, tempDb)) continue
         runCatching {
@@ -502,6 +517,50 @@ class AndroidSafImporter(
                 }
               }
               if (map.isNotEmpty()) return map
+            }
+            // Dynamic fallback for non-standard EhViewer fork schemas
+            val tables = mutableListOf<String>()
+            runCatching {
+              db.rawQuery(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
+                null
+              ).use { c ->
+                while (c.moveToNext()) {
+                  c.getString(0)?.takeIf { it.isNotBlank() }?.let { tables.add(it) }
+                }
+              }
+            }
+            for (tbl in tables) {
+              val safeTbl = tbl.replace("\"", "\"\"")
+              val cols = mutableListOf<String>()
+              runCatching {
+                db.rawQuery("PRAGMA table_info(\"$safeTbl\")", null).use { c ->
+                  while (c.moveToNext()) {
+                    c.getString(1)?.takeIf { it.isNotBlank() }?.let { cols.add(it) }
+                  }
+                }
+              }
+              val gidCol = cols.firstOrNull { it.equals("gid", true) || it.equals("gallery_id", true) }
+              val lblCol = cols.firstOrNull { it.equals("label", true) || it.equals("download_label", true) }
+              if (gidCol != null && lblCol != null) {
+                val sG = gidCol.replace("\"", "\"\"")
+                val sL = lblCol.replace("\"", "\"\"")
+                runCatching {
+                  db.rawQuery(
+                    "SELECT CAST(\"$sG\" AS TEXT), CAST(\"$sL\" AS TEXT) FROM \"$safeTbl\" WHERE \"$sL\" IS NOT NULL AND TRIM(CAST(\"$sL\" AS TEXT)) != ''",
+                    null
+                  ).use { c ->
+                    while (c.moveToNext()) {
+                      val gid = c.getString(0)?.trim().orEmpty()
+                      val label = c.getString(1)?.trim().orEmpty().take(64)
+                      if (gid.isNotEmpty() && gid.all { it.isDigit() } && label.isNotEmpty()) {
+                        map[gid] = label
+                      }
+                    }
+                  }
+                }
+                if (map.isNotEmpty()) return map
+              }
             }
           }
         }
@@ -571,7 +630,6 @@ class AndroidSafImporter(
     val key = stagingRelParts.joinToString("/")
     val suggested = gid?.let { dbLabels[it] }
       ?: parentLabel?.trim()?.takeIf { it.isNotEmpty() }
-      ?: "EhViewer"
     return SafWorkRecord(
       key = key,
       workDocId = dirDocId,
@@ -652,7 +710,7 @@ class AndroidSafImporter(
 
     val hasCover = children.any { !it.isDir && isCoverFilename(it.name) }
     val key = stagingRelParts.joinToString("/")
-    val suggested = sourceLabel?.trim()?.takeIf { it.isNotEmpty() } ?: "Tachiyomi"
+    val suggested = sourceLabel?.trim()?.takeIf { it.isNotEmpty() }
     return SafWorkRecord(
       key = key,
       workDocId = dirDocId,

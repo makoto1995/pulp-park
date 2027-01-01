@@ -1,6 +1,6 @@
 // 按站点、分区与筛选条件加载列表，验证后的重试保留已读页及滚动位置。
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { AdaptiveSheet, SegmentedTabs, StatusMessage, confirmAction, showToast } from '@hentai-park/design-system';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { AdaptiveSheet, StatusMessage, confirmAction, showToast } from '@hentai-park/design-system';
 import { useSourceFeed } from '../source-feed.js';
 import { allPages, api, type ApiWork, type Source } from '../api.js';
 import { navigateClick } from '../app/app-context.js';
@@ -25,6 +25,7 @@ import { categoryTitle, useSiteFilters } from '../site-filters.js';
 import { SourcePackageControls } from '../source-packages-controls.js';
 import { SourceAvatar, summarizeSourceCapabilities } from '../home-source.js';
 import { SourceAccountSheet, parsePastedCredentials } from '../shared/source-account-sheet.js';
+import { SourceRemoteFavoritesPanel } from '../remote-favorites.js';
 import { WorkCard, WorkGrid } from '../shared/work-card.js';
 import {
   QuickSubscribeButton,
@@ -1100,6 +1101,8 @@ export function SourcesPage({ navigate, embedded = false }: { navigate: (to: str
   const [review, setReview] = useState<ReviewSource>();
   const [selecting, setSelecting] = useState(false);
   const [chosen, setChosen] = useState<string[]>([]);
+  const [installSheetOpen, setInstallSheetOpen] = useState(false);
+  useBackDismissable(installSheetOpen, () => setInstallSheetOpen(false));
   const categoryOf = (item: Source) => String(item.manifest?.category || 'other');
   const filters = useSiteFilters(
     state.data ?? [],
@@ -1199,15 +1202,21 @@ export function SourcesPage({ navigate, embedded = false }: { navigate: (to: str
 
   return (
     <div className={'sources-manage-page' + (embedded ? ' is-embedded' : '')}>
-      {!embedded ? <PageHeader title={t('站点管理')} /> : null}
-
-      <div className="sources-manage-toolbar">
-        {filters.controls}
-        {visibleInstalled.length > 0 ? (
-          <div className="action-row" style={{ margin: 0 }}>
+      {!embedded ? (
+        <PageHeader title={t('站点管理')}>
+          <button
+            type="button"
+            className="chip"
+            aria-haspopup="dialog"
+            aria-expanded={installSheetOpen}
+            onClick={() => setInstallSheetOpen(true)}
+          >
+            {t('安装与更新插件')}
+          </button>
+          {visibleInstalled.length > 0 ? (
             <button
               type="button"
-              className="chip"
+              className={`chip ${selecting ? 'active' : ''}`}
               disabled={busy}
               onClick={() => {
                 setSelecting((v) => !v);
@@ -1216,49 +1225,82 @@ export function SourcesPage({ navigate, embedded = false }: { navigate: (to: str
             >
               {selecting ? t('取消') : t('批量操作')}
             </button>
-            {selecting ? (
-              <>
-                <button
-                  type="button"
-                  className="chip"
-                  disabled={busy}
-                  onClick={() =>
-                    setChosen(selected.length === visibleInstalled.length ? [] : visibleInstalled.map((item) => item.source))
-                  }
-                >
-                  {selected.length === visibleInstalled.length ? t('取消全选') : t('全选')}
-                </button>
-                <span className="muted tabular-num">
-                  {selected.length} / {visibleInstalled.length}
-                </span>
-                <button
-                  type="button"
-                  className="chip"
-                  disabled={busy || !selected.some((item) => !item.enabled)}
-                  onClick={() => void changeSelected(true)}
-                >
-                  {t('启用站点')}
-                </button>
-                <button
-                  type="button"
-                  className="chip"
-                  disabled={busy || !selected.some((item) => item.enabled)}
-                  onClick={() => void changeSelected(false)}
-                >
-                  {t('停用站点')}
-                </button>
-              </>
-            ) : null}
+          ) : null}
+        </PageHeader>
+      ) : (
+        <div className="action-row" style={{ margin: '0 0 10px' }}>
+          <button
+            type="button"
+            className="chip"
+            aria-haspopup="dialog"
+            aria-expanded={installSheetOpen}
+            onClick={() => setInstallSheetOpen(true)}
+          >
+            {t('安装与更新插件')}
+          </button>
+          {visibleInstalled.length > 0 ? (
+            <button
+              type="button"
+              className={`chip ${selecting ? 'active' : ''}`}
+              disabled={busy}
+              onClick={() => {
+                setSelecting((v) => !v);
+                setChosen([]);
+              }}
+            >
+              {selecting ? t('取消') : t('批量操作')}
+            </button>
+          ) : null}
+        </div>
+      )}
+
+      <div className="sources-manage-toolbar">
+        {filters.controls}
+        {selecting && visibleInstalled.length > 0 ? (
+          <div className="action-row" style={{ margin: 0 }}>
+            <button
+              type="button"
+              className="chip"
+              disabled={busy}
+              onClick={() =>
+                setChosen(selected.length === visibleInstalled.length ? [] : visibleInstalled.map((item) => item.source))
+              }
+            >
+              {selected.length === visibleInstalled.length ? t('取消全选') : t('全选')}
+            </button>
+            <span className="muted tabular-num">
+              {selected.length} / {visibleInstalled.length}
+            </span>
+            <button
+              type="button"
+              className="chip"
+              disabled={busy || !selected.some((item) => !item.enabled)}
+              onClick={() => void changeSelected(true)}
+            >
+              {t('启用站点')}
+            </button>
+            <button
+              type="button"
+              className="chip"
+              disabled={busy || !selected.some((item) => item.enabled)}
+              onClick={() => void changeSelected(false)}
+            >
+              {t('停用站点')}
+            </button>
           </div>
         ) : null}
       </div>
 
-      <details className="browse-tools">
-        <summary>{t('安装与更新插件')}</summary>
+      <AdaptiveSheet
+        open={installSheetOpen}
+        title={t('安装与更新插件')}
+        closeLabel={t('关闭')}
+        onClose={() => setInstallSheetOpen(false)}
+      >
         <div className="sources-install-tools">
           <MaintenanceStatus />
           <SourcePackageControls onInstalled={() => window.dispatchEvent(new Event('hp:invalidate'))} />
-          <form className="form-row" onSubmit={(e) => void prepare(e)}>
+          <form className="album-target-inline" onSubmit={(e) => void prepare(e)}>
             <input
               aria-label={t('安装站点标识')}
               disabled={busy}
@@ -1270,12 +1312,12 @@ export function SourcesPage({ navigate, embedded = false }: { navigate: (to: str
               required
               placeholder={t('官方索引中的站点标识')}
             />
-            <button className="secondary-link" disabled={busy || !source.trim()}>
+            <button className="primary-link" type="submit" disabled={busy || !source.trim()}>
               {t('安装站点')}
             </button>
           </form>
         </div>
-      </details>
+      </AdaptiveSheet>
 
       {review ? (
         <SourcePackageReview
@@ -1443,7 +1485,8 @@ export function SourcePage({
 
   const isShortVideoList = state.data?.manifest?.category === 'shortvideo' && (initialBrowseView === 'list' || layoutOverride === 'list');
   const sourceInfo = state.data;
-  const canLoadFeed = !manageMode && !suppressFeed && sourceInfo?.enabled === true && sourceInfo.installed !== false &&
+  const isFavoritesTab = browseFeed === '__favorites__';
+  const canLoadFeed = !manageMode && !suppressFeed && !isFavoritesTab && sourceInfo?.enabled === true && sourceInfo.installed !== false &&
     (sourceInfo.manifest?.capabilities as Record<string, unknown> | undefined)?.feed === true &&
     (sourceInfo.manifest?.category !== 'shortvideo' || isShortVideoList);
 
@@ -1472,6 +1515,7 @@ export function SourcePage({
   const [busy, setBusy] = useState(false);
   const [accountSheetOpen, setAccountSheetOpen] = useState(false);
   const [review, setReview] = useState<ReviewSource>();
+  const sourceMoreMenuId = useId();
 
   useEffect(() => {
     setMessage('');
@@ -1549,15 +1593,20 @@ export function SourcePage({
   };
 
   const boards = Array.isArray(manifest.rankings) ? (manifest.rankings as Array<{ key: string; label: string }>) : [];
-  const feeds = Array.isArray(manifest.feeds) ? (manifest.feeds as Array<{ key: string; label: string }>) : [];
-  const activeFeed = browseFeed ?? String(manifest.defaultFeed ?? feeds[0]?.key ?? '');
+  const rawFeeds = Array.isArray(manifest.feeds) ? (manifest.feeds as Array<{ key: string; label: string }>) : [];
+  const hasRemoteFavorites = capabilities.favorites === true;
+  const feeds = hasRemoteFavorites
+    ? [...rawFeeds, { key: '__favorites__', label: t('原站收藏') }]
+    : rawFeeds;
+  const activeFeed = browseFeed ?? String(manifest.defaultFeed ?? rawFeeds[0]?.key ?? '');
   const selectedFeed = (Array.isArray(manifest.feeds) ? manifest.feeds : []).find(
     (item: { key?: string }) => item.key === activeFeed,
   ) as { options?: SourceFilterDeclaration[]; commonFilters?: Record<string, unknown> } | undefined;
-  const inlineCategorySpec = !browseLink ? resolveInlineCategorySpec(activeFeed, selectedFeed?.options) : undefined;
-  const hasBrowseFilters = Boolean(selectedFeed?.options?.length || Object.keys(selectedFeed?.commonFilters ?? {}).length);
+  const inlineCategorySpec = !browseLink && !isFavoritesTab ? resolveInlineCategorySpec(activeFeed, selectedFeed?.options) : undefined;
+  const hasBrowseFilters = !isFavoritesTab && Boolean(selectedFeed?.options?.length || Object.keys(selectedFeed?.commonFilters ?? {}).length);
   const canSubscribeFeed = Boolean(
     !manageMode &&
+      !isFavoritesTab &&
       activeFeed &&
       !browseLink &&
       hasUpdateDimension(manifest, 'feed'),
@@ -1590,6 +1639,22 @@ export function SourcePage({
     );
   }
 
+  const extraNavLinks = [
+    capabilities.reverseSearch === true
+      ? { href: '/search?mode=reverse&source=' + encodeURIComponent(source) + '#reverse-search', label: t('以图搜图'), primary: true }
+      : null,
+    capabilities.subscription === true
+      ? { href: '/channel/' + encodeURIComponent(source), label: t('打开频道'), primary: false }
+      : null,
+    capabilities.album === true
+      ? { href: '/album/' + encodeURIComponent(source), label: t('打开相册'), primary: false }
+      : null,
+    capabilities.metadataSearch === true
+      ? { href: '/search?q=&scope=metadata&source=' + encodeURIComponent(source), label: t('搜索此站资料'), primary: capabilities.reverseSearch !== true }
+      : null,
+  ].filter((item): item is { href: string; label: string; primary: boolean } => Boolean(item));
+  const foldExtrasToMenu = capabilities.feed === true && extraNavLinks.length > 0;
+
   return (
     <div className="source-page-shell">
       <PageHeader
@@ -1614,22 +1679,50 @@ export function SourcePage({
             {t('短视频')}
           </button>
         ) : null}
+        {manageMode ? (
+          <button
+            type="button"
+            className="chip"
+            onClick={() => navigate('/source/' + encodeURIComponent(source), true)}
+          >
+            {t('站点主页')}
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="chip icon-only-chip"
+            aria-label={t('站点设置')}
+            title={t('站点设置')}
+            onClick={() => navigate('/source/' + encodeURIComponent(source) + '?tab=manage', true)}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+            </svg>
+          </button>
+        )}
       </PageHeader>
 
-      <div className="source-nav-bar">
-        <SegmentedTabs
-          ariaLabel={t('站点')}
-          value={manageMode ? 'manage' : 'browse'}
-          onChange={(next) => {
-            const base = '/source/' + encodeURIComponent(source);
-            navigate(next === 'manage' ? base + '?tab=manage' : base, true);
-          }}
-          items={[
-            { value: 'browse', label: t('站点主页') },
-            { value: 'manage', label: t('站点设置') },
-          ]}
-        />
-        {!manageMode ? (
+      {!manageMode ? (
+        <div className="source-toolbar-strip">
+          {result && feeds.length ? (
+            <nav className="feed-tabs" aria-label={t('站点分区')}>
+              {feeds.map((item) => {
+                const href = '/source/' + encodeURIComponent(source) + '?feed=' + encodeURIComponent(item.key);
+                return (
+                  <a
+                    key={item.key}
+                    className={activeFeed === item.key ? 'active' : ''}
+                    aria-current={activeFeed === item.key ? 'page' : undefined}
+                    href={href}
+                    onClick={(event) => navigateClick(event, navigate, href, true)}
+                  >
+                    {pluginText(manifest, item.label)}
+                  </a>
+                );
+              })}
+            </nav>
+          ) : null}
           <div className="source-quick-actions" role="toolbar" aria-label={t('站点工具')}>
             {account && details?.enabled === true ? (
               <button type="button" className="chip" onClick={() => setAccountSheetOpen(true)}>
@@ -1690,9 +1783,41 @@ export function SourcePage({
                 </svg>
               </button>
             </div>
+            {foldExtrasToMenu ? (
+              <div className="popover-anchor-wrap">
+                <button
+                  type="button"
+                  className="chip"
+                  aria-label={t('更多')}
+                  aria-controls={sourceMoreMenuId}
+                  {...({ popovertarget: sourceMoreMenuId, popovertargetaction: 'toggle' } as Record<string, string>)}
+                >
+                  {t('更多')}
+                </button>
+                <div
+                  id={sourceMoreMenuId}
+                  className="native-popover-menu"
+                  {...({ popover: 'auto' } as Record<string, string>)}
+                >
+                  {extraNavLinks.map((item) => (
+                    <a
+                      key={item.href}
+                      className="popover-menu-item"
+                      href={item.href}
+                      onClick={(event) => {
+                        (document.getElementById(sourceMoreMenuId) as (HTMLElement & { hidePopover?: () => void }) | null)?.hidePopover?.();
+                        navigateClick(event, navigate, item.href);
+                      }}
+                    >
+                      {item.label}
+                    </a>
+                  ))}
+                </div>
+              </div>
+            ) : null}
           </div>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
 
       {!manageMode && suppressFeed ? (
         <p>
@@ -1705,24 +1830,6 @@ export function SourcePage({
       {!manageMode && sourceInfo?.enabled && browseLink && browseParams.get('authorQueue')==='1' && browseParams.get('author') ? <CollectAuthorQueue source={source} url={browseLink} author={browseParams.get('author')!}/> : null}
       {!manageMode && result ? (
         <>
-          {feeds.length ? (
-            <nav className="feed-tabs" aria-label={t('站点分区')}>
-              {feeds.map((item) => {
-                const href = '/source/' + encodeURIComponent(source) + '?feed=' + encodeURIComponent(item.key);
-                return (
-                  <a
-                    key={item.key}
-                    className={activeFeed === item.key ? 'active' : ''}
-                    aria-current={activeFeed === item.key ? 'page' : undefined}
-                    href={href}
-                    onClick={(event) => navigateClick(event, navigate, href, true)}
-                  >
-                    {pluginText(manifest, item.label)}
-                  </a>
-                );
-              })}
-            </nav>
-          ) : null}
           {!suppressFeed && details?.enabled === true && inlineCategorySpec ? (
             <SourceInlineCategoryBar
               source={source}
@@ -1769,46 +1876,20 @@ export function SourcePage({
         <StateView loading={state.loading && !details} error={state.error} empty={false}>
         {result ? (
           <>
-            <div className="action-row">
-              {capabilities.reverseSearch === true ? (
-                <a
-                  className="primary-link"
-                  href={'/search?mode=reverse&source=' + encodeURIComponent(source) + '#reverse-search'}
-                  onClick={(event) => navigateClick(event, navigate, event.currentTarget.getAttribute('href')!)}
-                >
-                  {t('以图搜图')}
-                </a>
-              ) : null}
-              {capabilities.subscription === true ? (
-                <a
-                  className="secondary-link"
-                  href={'/channel/' + encodeURIComponent(source)}
-                  onClick={(event) => navigateClick(event, navigate, '/channel/' + encodeURIComponent(source))}
-                >
-                  {t('打开频道')}
-                </a>
-              ) : null}
-              {capabilities.album === true ? (
-                <a
-                  className="secondary-link"
-                  href={'/album/' + encodeURIComponent(source)}
-                  onClick={(event) => navigateClick(event, navigate, '/album/' + encodeURIComponent(source))}
-                >
-                  {t('打开相册')}
-                </a>
-              ) : null}
-              {capabilities.metadataSearch === true ? (
-                <a
-                  className={capabilities.reverseSearch === true ? 'secondary-link' : 'primary-link'}
-                  href={'/search?q=&scope=metadata&source=' + encodeURIComponent(source)}
-                  onClick={(event) =>
-                    navigateClick(event, navigate, '/search?q=&scope=metadata&source=' + encodeURIComponent(source))
-                  }
-                >
-                  {t('搜索此站资料')}
-                </a>
-              ) : null}
-            </div>
+            {!foldExtrasToMenu && extraNavLinks.length > 0 ? (
+              <div className="action-row">
+                {extraNavLinks.map((item) => (
+                  <a
+                    key={item.href}
+                    className={item.primary ? 'primary-link' : 'secondary-link'}
+                    href={item.href}
+                    onClick={(event) => navigateClick(event, navigate, item.href)}
+                  >
+                    {item.label}
+                  </a>
+                ))}
+              </div>
+            ) : null}
             {boards.length ? (
               <nav className="source-directory" aria-label={t('站点榜单')}>
                 {boards.map((board) => (
@@ -1823,7 +1904,14 @@ export function SourcePage({
               </nav>
             ) : null}
 
-            {capabilities.feed === true ? (
+            {isFavoritesTab && hasRemoteFavorites ? (
+              <SourceRemoteFavoritesPanel
+                source={source}
+                view={effectiveLayout}
+                navigate={navigate}
+                onOpenLogin={account ? () => setAccountSheetOpen(true) : undefined}
+              />
+            ) : capabilities.feed === true ? (
               <StateView
                 loading={feed.loading}
                 error={feed.data ? undefined : feed.error}

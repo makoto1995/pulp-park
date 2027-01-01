@@ -82,6 +82,23 @@ export type SourceAccountSummary = {
   configured?: boolean;
 };
 
+export type RemoteFavoriteFolder = {
+  id: string;
+  name: string;
+  count?: number;
+};
+
+export type RemoteFavoritesImportPageResult = {
+  fetched: number;
+  added: number;
+  existing: number;
+  categoryId?: string | null;
+  categoryName?: string | null;
+  nextCursor?: string | null;
+  hasNext: boolean;
+  requestId?: string;
+};
+
 export type Source = {
   homeScope?: string;
   source: string;
@@ -288,6 +305,11 @@ export type DownloadTask = {
   damaged?: boolean;
   coverAuthorization?: MediaTokenRequest;
   downloadLabel?: string | null;
+  tags?: string[];
+  authors?: string[];
+  ehGid?: string | null;
+  ehToken?: string | null;
+  externalFormat?: string | null;
   lastReadAt?: string | null;
   chapterSort?: number | null;
   recording?: { durationSeconds: number; stopRequested: boolean };
@@ -1199,10 +1221,36 @@ export const api = {
     selectedPaths?: string[];
     labelMode: 'auto' | 'fixed' | 'none';
     downloadLabel?: string;
+    labelOverrides?: Record<string, string>;
     favorite?: boolean;
     categoryIds?: string[];
   }) =>
     request<{ result: DirectoryImportResult }>('/api/v1/data-transfer/import-directory', {
+      method: 'POST',
+      body: JSON.stringify({ ...options, requestKey: requestKey() }),
+    }),
+  parseEhViewerDb: (file: File) => {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    return request<{ labels: Record<string, string>; count: number; uniqueLabels: string[] }>(
+      '/api/v1/data-transfer/parse-ehviewer-db',
+      {
+        method: 'POST',
+        body: form,
+      },
+    );
+  },
+  enrichEhViewerMetadata: (options: { force?: boolean; applyCategoryAsLabel?: boolean } = {}) =>
+    request<{
+      result: {
+        totalCandidates: number;
+        enriched: number;
+        skippedNoToken: number;
+        failed: number;
+        createdLabels: string[];
+        errors: string[];
+      };
+    }>('/api/v1/data-transfer/enrich-ehviewer', {
       method: 'POST',
       body: JSON.stringify({ ...options, requestKey: requestKey() }),
     }),
@@ -1228,6 +1276,39 @@ export const api = {
       body: form,
     });
   },
+  sourceFavoriteFolders: (source: string, signal?: AbortSignal) =>
+    request<{ items: RemoteFavoriteFolder[]; supportedFolders: boolean; requestId?: string }>(
+      '/api/v1/sources/' + enc(source) + '/favorites/folders',
+      { signal },
+    ),
+  sourceFavorites: (
+    source: string,
+    params: { folder?: string; cursor?: string; limit?: number } = {},
+    signal?: AbortSignal,
+  ) =>
+    request<ApiEnvelope<ApiWork>>(
+      '/api/v1/sources/' + enc(source) + '/favorites' + query(params),
+      { signal },
+    ),
+  importSourceFavoritesPage: (
+    source: string,
+    body: {
+      folder?: string;
+      folderName?: string;
+      cursor?: string;
+      createCategoryByFolder?: boolean;
+      categoryIds?: string[];
+    },
+    signal?: AbortSignal,
+  ) =>
+    request<RemoteFavoritesImportPageResult>(
+      '/api/v1/sources/' + enc(source) + '/favorites/import-page',
+      {
+        method: 'POST',
+        body: JSON.stringify({ ...body, requestKey: requestKey() }),
+        signal,
+      },
+    ),
   subscriptions: (params: { cursor?: string; limit?: number } = {}) =>
     request<ApiEnvelope<Subscription> & { unreadCount?: number; unreadEventIds?: string[] }>(
       '/api/v1/subscriptions' + query(params),

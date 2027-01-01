@@ -992,6 +992,7 @@ async fn list_downloads(
     let items = tokio::task::spawn_blocking(move || -> Result<Vec<Value>, ApiError> {
         let entries = st.store.download_entries()?;
         let label_map = st.store.all_download_labels().unwrap_or_default();
+        let meta_map = st.store.all_download_work_metadata().unwrap_or_default();
         let mut out = Vec::with_capacity(entries.len());
         for e in entries {
             let cover_auth = e
@@ -1056,6 +1057,45 @@ async fn list_downloads(
                 last_read_at.clone().unwrap_or_else(iso_now)
             };
             let work_label = label_map.get(&(e.source.clone(), e.work_id.clone())).cloned();
+            let work_meta = meta_map.get(&(e.source.clone(), e.work_id.clone()));
+            let mut effective_tags: Vec<String> = work_meta.map(|m| m.tags.clone()).unwrap_or_default();
+            let mut effective_authors: Vec<String> = work_meta.map(|m| m.authors.clone()).unwrap_or_default();
+            if effective_tags.is_empty() || effective_authors.is_empty() {
+                if let Some(cached) = st.get_cached_work(&e.source, &e.work_id) {
+                    if effective_tags.is_empty() {
+                        if let Some(arr) = cached.get("tags").and_then(Value::as_array) {
+                            for item in arr {
+                                let ns = item.get("namespace").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty() && *s != "tag" && *s != "other");
+                                if let Some(nested) = item.get("tags").and_then(Value::as_array) {
+                                    for sub in nested {
+                                        let raw = sub.as_str().or_else(|| sub.get("name").and_then(Value::as_str)).or_else(|| sub.get("label").and_then(Value::as_str)).map(str::trim).unwrap_or("");
+                                        if !raw.is_empty() {
+                                            let full = match ns { Some(p) if !raw.contains(':') => format!("{p}:{raw}"), _ => raw.to_string() };
+                                            if !effective_tags.iter().any(|x| x.eq_ignore_ascii_case(&full)) { effective_tags.push(full); }
+                                        }
+                                    }
+                                } else {
+                                    let raw = item.as_str().or_else(|| item.get("label").and_then(Value::as_str)).or_else(|| item.get("name").and_then(Value::as_str)).map(str::trim).unwrap_or("");
+                                    if !raw.is_empty() {
+                                        let full = match ns { Some(p) if !raw.contains(':') => format!("{p}:{raw}"), _ => raw.to_string() };
+                                        if !effective_tags.iter().any(|x| x.eq_ignore_ascii_case(&full)) { effective_tags.push(full); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if effective_authors.is_empty() {
+                        if let Some(arr) = cached.get("authors").and_then(Value::as_array) {
+                            for item in arr {
+                                let s = item.as_str().or_else(|| item.get("name").and_then(Value::as_str)).or_else(|| item.get("label").and_then(Value::as_str)).map(str::trim).unwrap_or("");
+                                if !s.is_empty() && !effective_authors.iter().any(|x| x.eq_ignore_ascii_case(s)) {
+                                    effective_authors.push(s.to_string());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
             for (idx, ch) in chapters.iter().enumerate() {
                 let ch_completed = completed_set.contains(&ch.id)
@@ -1119,6 +1159,11 @@ async fn list_downloads(
                     "damaged": e.invalid_download,
                     "recoverable": true,
                     "downloadLabel": work_label,
+                    "tags": effective_tags,
+                    "authors": effective_authors,
+                    "ehGid": work_meta.and_then(|m| m.eh_gid.as_deref()),
+                    "ehToken": work_meta.and_then(|m| m.eh_token.as_deref()),
+                    "externalFormat": work_meta.and_then(|m| m.external_format.as_deref()),
                     "updatedAt": created_at,
                     "version": 1,
                 });
@@ -1448,6 +1493,26 @@ async fn create_download(
                     None,
                 )?;
             }
+        }
+
+        // Persist cached work metadata (tags/authors/cover) into `works` so downloads from ANY source remain tag-searchable offline.
+        if let Some(ref w) = cached {
+            let mut summary = json!({
+                "id": w_c,
+                "title": w["title"].as_str().filter(|s| !s.is_empty()).unwrap_or(&title),
+                "url": w["sourceUrl"].as_str().unwrap_or(""),
+                "mediaKind": media,
+                "contentDomain": domain,
+            });
+            if let Some(ref c) = cover {
+                summary["cover"] = json!(c);
+            }
+            for extra_key in ["tags", "authors", "pages", "subtitle", "presentation"] {
+                if let Some(v) = w.get(extra_key).filter(|v| !v.is_null()) {
+                    summary[extra_key] = v.clone();
+                }
+            }
+            let _ = st.store.save_work_summary(s_c.clone(), summary.to_string(), None);
         }
 
         // Apply explicit or default EhViewer-style download label when creating a new download

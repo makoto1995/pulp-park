@@ -1394,7 +1394,11 @@ export function SubscriptionUpdates({
                         className={`sub-feed-select-badge${isSelected ? ' is-checked' : ''}`}
                         aria-hidden="true"
                       >
-                        {isSelected ? '✓' : ''}
+                        {isSelected ? (
+                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M5 13l4 4L19 7" />
+                          </svg>
+                        ) : null}
                       </span>
                     ) : isUnread ? (
                       <span className="sub-feed-unread-pill" aria-label={t('未读')}>
@@ -1441,7 +1445,11 @@ export function SubscriptionUpdates({
                         className={`sub-feed-select-inline${isSelected ? ' is-checked' : ''}`}
                         aria-hidden="true"
                       >
-                        {isSelected ? '✓' : ''}
+                        {isSelected ? (
+                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M5 13l4 4L19 7" />
+                          </svg>
+                        ) : null}
                       </span>
                     ) : !showMedia && isUnread ? (
                       <span className="sub-feed-inline-unread" aria-label={t('未读')}>
@@ -1834,84 +1842,6 @@ export function SubscriptionUpdates({
       />
     </section>
   );
-}
-
-/** Zero-Base64 Server-Side Lossless Streaming Export (CBZ with ComicInfo.xml, lossless PDF, or raw media). */
-export function DownloadExtras({ task, inline = false }: { task: DownloadTask; inline?: boolean }) {
-  const navigate = useContext(AppNavigate);
-  const [sharing, setSharing] = useState(false);
-  const offlineHref = '/offline/' + encodeURIComponent(task.taskId);
-  const cbzUrl = api.downloadExportUrl(task.taskId, 'cbz');
-  const pdfUrl = api.downloadExportUrl(task.taskId, 'pdf');
-  const rawUrl = api.downloadExportUrl(task.taskId, 'raw');
-  const baseLabel = (task.workTitle || task.chapterTitle || task.workId).trim();
-  const handleAndroidExport = (
-    event: MouseEvent<HTMLAnchorElement>,
-    href: string,
-    filename: string,
-    mimeType: string,
-  ) => {
-    if (isAndroidTauri() && downloadAndroidFile(href, filename, mimeType)) {
-      event.preventDefault();
-    }
-  };
-  const loadVideo = useCallback(async (signal: AbortSignal) => {
-    const response = await fetch(rawUrl, { credentials: 'include', signal });
-    if (!response.ok) throw new Error();
-    const blob = await response.blob();
-    const archive = blob.type === 'application/zip';
-    const encoded = response.headers.get('content-disposition')?.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
-    const name = encoded ? decodeURIComponent(encoded) : task.chapterTitle + (archive ? '.zip' : '.mp4');
-    return new File([blob], name, { type: archive ? 'application/zip' : 'video/mp4' });
-  }, [rawUrl, task.chapterTitle]);
-  if (task.status !== 'completed') return null;
-  const content = (
-    <>
-      <a
-        className="chip download-primary-chip navigation-link"
-        href={offlineHref}
-        onClick={(event) => navigateClick(event, navigate, offlineHref)}
-      >
-        {t('离线打开')}
-      </a>
-      {task.mediaKind === 'comic' ? (
-        <>
-          <a
-            className="chip"
-            download
-            href={cbzUrl}
-            onClick={(event) => handleAndroidExport(event, cbzUrl, baseLabel + '.cbz', 'application/vnd.comicbook+zip')}
-          >
-            {t('导出CBZ')}
-          </a>
-          <a
-            className="chip"
-            download
-            href={pdfUrl}
-            onClick={(event) => handleAndroidExport(event, pdfUrl, baseLabel + '.pdf', 'application/pdf')}
-          >
-            {t('导出PDF')}
-          </a>
-        </>
-      ) : (
-        <a
-          className="chip"
-          download
-          href={rawUrl}
-          onClick={(event) => handleAndroidExport(event, rawUrl, baseLabel, '')}
-        >
-          {t('保存文件')}
-        </a>
-      )}
-      {task.mediaKind === 'video' && !isAndroidTauri() && typeof navigator.canShare === 'function' && (
-        <button className="chip" onClick={() => setSharing(true)}>{t('分享')}</button>
-      )}
-      {sharing && <FileActionsDialog label={task.chapterTitle || task.workTitle}
-        loadFile={loadVideo} shareLabel={t('分享')} close={() => setSharing(false)} />}
-    </>
-  );
-  if (inline) return content;
-  return <div className="action-row" style={{ marginTop: 8 }}>{content}</div>;
 }
 
 export function ImportComic({ onImported }: { onImported?: () => void } = {}) {

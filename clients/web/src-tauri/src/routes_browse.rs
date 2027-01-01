@@ -33,6 +33,15 @@ pub fn router() -> Router<Arc<AppState>> {
             "/api/v1/sources/{key}/rankings/{board}/options",
             get(ranking_options),
         )
+        .route(
+            "/api/v1/sources/{key}/favorites/folders",
+            get(source_favorite_folders),
+        )
+        .route("/api/v1/sources/{key}/favorites", get(source_favorites))
+        .route(
+            "/api/v1/sources/{key}/favorites/import-page",
+            post(import_source_favorites_page),
+        )
         .route("/api/v1/suggestions", get(global_suggestions))
         .route("/api/v1/search/resolve", post(resolve_search))
         .route("/api/v1/discovery", get(discovery))
@@ -934,6 +943,10 @@ async fn search_works(
         })
         .unwrap_or_default();
     let category = body["category"].as_str().map(str::to_string);
+    let media_kind = body["mediaKind"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
     let filters = body.get("filters").cloned();
     let cursor = body["cursor"].as_str().map(str::to_string);
     let limit = body["limit"].as_u64().unwrap_or(30).clamp(1, 200) as usize;
@@ -945,11 +958,37 @@ async fn search_works(
     } else {
         let st = state.clone();
         let cat = category.clone();
+        let mk = media_kind.clone();
         tokio::task::spawn_blocking(move || {
             load_all_sources_sync(&st)
                 .unwrap_or_default()
                 .into_iter()
                 .filter(|s| {
+                    let media_ok = mk
+                        .as_deref()
+                        .map(|want| {
+                            let declared = s["manifest"]["mediaKind"]
+                                .as_str()
+                                .or_else(|| s["manifest"]["type"].as_str());
+                            if let Some(d) = declared {
+                                if d == want || d == "mixed" {
+                                    return true;
+                                }
+                            }
+                            match s["manifest"]["category"].as_str().unwrap_or("") {
+                                "doujin" | "illustration" | "gallery" => want == "comic",
+                                "anime" | "jav" | "adult" | "shortvideo" | "aiDrama" | "recording" | "live" => {
+                                    want == "video"
+                                }
+                                "novel" => want == "novel",
+                                "asmr" => want == "voice",
+                                "feed" => want == "article",
+                                "game" | "onlineGame" => want == "game",
+                                "tavern" => want == "tavern",
+                                _ => false,
+                            }
+                        })
+                        .unwrap_or(true);
                     s["enabled"] == true
                         && s["manifest"]["capabilities"]["search"] == true
                         && s["manifest"]["account"]["required"] != true
@@ -957,6 +996,7 @@ async fn search_works(
                             .as_deref()
                             .map(|c| s["manifest"]["category"].as_str() == Some(c))
                             .unwrap_or(true)
+                        && media_ok
                 })
                 .take(8)
                 .filter_map(|s| s["source"].as_str().map(str::to_string))
@@ -1055,6 +1095,303 @@ async fn search_works(
         "page": { "limit": limit, "nextCursor": Value::Null },
         "requestId": state.req_id(),
     })))
+}
+
+async fn source_favorite_folders(
+    State(state): State<Arc<AppState>>,
+    Path(key): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let st = state.clone();
+    let out = tokio::task::spawn_blocking(move || -> Result<Value, ApiError> {
+        let manifest = st.manifest_value(&key)?;
+        if manifest["capabilities"]["favorites"].as_bool() != Some(true) {
+            return Err(ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "UNSUPPORTED",
+            ));
+        }
+        let supports_folders = manifest["capabilities"]["favoriteFolders"].as_bool() == Some(true);
+        if !supports_folders {
+            return Ok(json!({
+                "items": [],
+                "supportedFolders": false,
+                "requestId": st.req_id(),
+            }));
+        }
+        let raw = st.browse_value(&key, BrowseMethod::FavoriteFolders, json!([]))?;
+        let arr = if let Some(list) = raw.as_array() {
+            list.clone()
+        } else {
+            extract_items(&raw)
+        };
+        let mut items = Vec::with_capacity(arr.len());
+        let mut seen = std::collections::HashSet::new();
+        for row in arr {
+            let id = row["id"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .or_else(|| row["id"].as_i64().map(|n| n.to_string()));
+            let Some(id) = id else { continue };
+            if !seen.insert(id.clone()) {
+                continue;
+            }
+            let name = row["name"]
+                .as_str()
+                .or_else(|| row["label"].as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&id)
+                .to_string();
+            let mut obj = json!({ "id": id, "name": name });
+            if let Some(count) = row["count"].as_u64() {
+                obj["count"] = json!(count);
+            }
+            items.push(obj);
+        }
+        Ok(json!({
+            "items": items,
+            "supportedFolders": true,
+            "requestId": st.req_id(),
+        }))
+    })
+    .await
+    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    Ok(Json(out))
+}
+
+async fn source_favorites(
+    State(state): State<Arc<AppState>>,
+    Path(key): Path<String>,
+    Query(q): Query<HashMap<String, String>>,
+) -> Result<Json<Value>, ApiError> {
+    let folder = q.get("folder").cloned().filter(|s| !s.trim().is_empty());
+    let cursor = q.get("cursor").cloned().filter(|s| !s.trim().is_empty());
+    let limit: usize = q
+        .get("limit")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(50)
+        .clamp(1, 200);
+    let st = state.clone();
+    let out = tokio::task::spawn_blocking(move || -> Result<Value, ApiError> {
+        let manifest = st.manifest_value(&key)?;
+        if manifest["capabilities"]["favorites"].as_bool() != Some(true) {
+            return Err(ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "UNSUPPORTED",
+            ));
+        }
+        let mut params = serde_json::Map::new();
+        apply_cursor_to_params(cursor.as_deref(), &mut params);
+        if let Some(ref f) = folder {
+            params.insert("folder".into(), json!(f));
+        }
+        let raw = st.browse_value(&key, BrowseMethod::Favorites, json!([Value::Object(params)]))?;
+        let items: Vec<Value> = extract_items(&raw)
+            .iter()
+            .map(|w| normalize_work(&st, &key, &manifest, w))
+            .collect();
+        let next_cursor = compute_next_cursor(&raw, cursor.as_deref(), !items.is_empty());
+        Ok(json!({
+            "items": items,
+            "page": { "limit": limit, "nextCursor": next_cursor },
+            "requestId": st.req_id(),
+        }))
+    })
+    .await
+    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    Ok(Json(out))
+}
+
+async fn import_source_favorites_page(
+    State(state): State<Arc<AppState>>,
+    Path(key): Path<String>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    let folder = body["folder"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let folder_name = body["folderName"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let cursor = body["cursor"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let create_cat = body
+        .get("createCategoryByFolder")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let explicit_cat_ids: Vec<i64> = body
+        .get("categoryIds")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_i64().or_else(|| v.as_str()?.parse().ok()))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let st = state.clone();
+    let src = key.clone();
+    let (resp, created_cat) = tokio::task::spawn_blocking(move || -> Result<(Value, Option<Value>), ApiError> {
+        let manifest = st.manifest_value(&src)?;
+        if manifest["capabilities"]["favorites"].as_bool() != Some(true) {
+            return Err(ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "UNSUPPORTED",
+            ));
+        }
+
+        let mut params = serde_json::Map::new();
+        apply_cursor_to_params(cursor.as_deref(), &mut params);
+        if let Some(ref f) = folder {
+            params.insert("folder".into(), json!(f));
+        }
+        let raw = st.browse_value(&src, BrowseMethod::Favorites, json!([Value::Object(params)]))?;
+        let raw_items = extract_items(&raw);
+        let next_cursor = compute_next_cursor(&raw, cursor.as_deref(), !raw_items.is_empty());
+
+        let mut cats = st.store.library_categories(None, None).unwrap_or_default();
+        let mut name_to_id: HashMap<String, i64> =
+            cats.iter().map(|c| (c.name.clone(), c.id)).collect();
+        let mut target_cat_ids: Vec<i64> = explicit_cat_ids;
+        let mut created_cat_evt: Option<Value> = None;
+        let mut mapped_cat_id: Option<i64> = None;
+        let mut mapped_cat_name: Option<String> = None;
+
+        if create_cat {
+            if let Some(ref fname) = folder_name {
+                if let Some(&cid) = name_to_id.get(fname) {
+                    mapped_cat_id = Some(cid);
+                    mapped_cat_name = Some(fname.clone());
+                    if !target_cat_ids.contains(&cid) {
+                        target_cat_ids.push(cid);
+                    }
+                } else {
+                    st.store.name_category(None, fname.clone())?;
+                    cats = st.store.library_categories(None, None).unwrap_or_default();
+                    name_to_id = cats.iter().map(|c| (c.name.clone(), c.id)).collect();
+                    if let Some(&cid) = name_to_id.get(fname) {
+                        mapped_cat_id = Some(cid);
+                        mapped_cat_name = Some(fname.clone());
+                        if !target_cat_ids.contains(&cid) {
+                            target_cat_ids.push(cid);
+                        }
+                        created_cat_evt = Some(json!({
+                            "id": cid.to_string(),
+                            "name": fname,
+                            "count": 0,
+                        }));
+                    }
+                }
+            }
+        }
+
+        // Snapshot existing library entries for this source so we merge categories cleanly without clobbering.
+        let existing_works = st.store.library_works().unwrap_or_default();
+        let mut existing_map: HashMap<String, (bool, Vec<i64>)> = HashMap::new();
+        for w in existing_works {
+            if w.source != src {
+                continue;
+            }
+            let cids: Vec<i64> = w
+                .category_names
+                .iter()
+                .filter_map(|n| name_to_id.get(n).copied())
+                .collect();
+            existing_map.insert(w.work_id, (w.favorite, cids));
+        }
+
+        let mut added: usize = 0;
+        let mut existing: usize = 0;
+        let mut fetched: usize = 0;
+
+        for raw_item in &raw_items {
+            let norm = normalize_work(&st, &src, &manifest, raw_item);
+            let work_id = norm["workId"].as_str().unwrap_or("").trim().to_string();
+            if work_id.is_empty() {
+                continue;
+            }
+            fetched += 1;
+
+            let mut summary = json!({
+                "id": work_id,
+                "title": norm["title"].as_str().unwrap_or(&work_id),
+                "url": norm["sourceUrl"].as_str().unwrap_or(""),
+                "mediaKind": norm["mediaKind"].as_str().unwrap_or("comic"),
+                "contentDomain": norm["category"].as_str().unwrap_or("other"),
+            });
+            if let Some(cover) = norm["cover"].as_str().filter(|s| !s.is_empty()) {
+                summary["cover"] = json!(cover);
+            }
+            for extra_key in ["tags", "authors", "pages", "subtitle", "presentation"] {
+                if let Some(v) = norm.get(extra_key).filter(|v| !v.is_null()) {
+                    summary[extra_key] = v.clone();
+                }
+            }
+            let summary_json = summary.to_string();
+
+            let (was_fav, prev_cats) = existing_map
+                .get(&work_id)
+                .cloned()
+                .unwrap_or((false, Vec::new()));
+            if was_fav {
+                existing += 1;
+            } else {
+                added += 1;
+            }
+
+            let mut merged_cats = prev_cats;
+            for cid in &target_cat_ids {
+                if !merged_cats.contains(cid) {
+                    merged_cats.push(*cid);
+                }
+            }
+
+            let _ = st
+                .store
+                .save_work_summary(src.clone(), summary_json.clone(), Some(true));
+            if !merged_cats.is_empty() {
+                let _ = st.store.favorite_with_categories(
+                    src.clone(),
+                    summary_json,
+                    merged_cats.clone(),
+                );
+            } else {
+                let _ = st
+                    .store
+                    .set_stored_favorite(src.clone(), work_id.clone(), true);
+            }
+            existing_map.insert(work_id, (true, merged_cats));
+        }
+
+        let payload = json!({
+            "fetched": fetched,
+            "added": added,
+            "existing": existing,
+            "categoryId": mapped_cat_id.map(|id| id.to_string()),
+            "categoryName": mapped_cat_name,
+            "nextCursor": next_cursor,
+            "hasNext": next_cursor.is_some(),
+            "requestId": st.req_id(),
+        });
+        Ok((payload, created_cat_evt))
+    })
+    .await
+    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+
+    if let Some(cat_evt) = created_cat {
+        state.emit_event("category.updated", cat_evt);
+    }
+    state.emit_event("collection.changed", json!({ "source": key }));
+    Ok(Json(resp))
 }
 
 async fn ranking_options(

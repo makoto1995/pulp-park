@@ -146,7 +146,7 @@ Park.register({
       "Danbooru 帖子没有可用原图": "لا تتوفر صورة أصلية لهذا المنشور في Danbooru"
     }
   },
-  key: 'danbooru', name: 'Danbooru', version: '0.0.11', minAppVersion: '0.10.5', apiVersion: 2,
+  key: 'danbooru', name: 'Danbooru', version: '0.0.12', minAppVersion: '0.10.5', apiVersion: 2,
   type: 'comic', category: 'illustration', color: '#3B73AF',
   homepage: DAN_API, description: '二次元图片图集，保留站内安全、擦边与 R18 分级',
   domains: ['donmai.us'], imageHeaders: {'User-Agent': DAN_UA},
@@ -258,6 +258,40 @@ Park.register({
     }
     return {items, page: pageOf(page), hasNext: data.length >= 20,
       ...(joined && data.length >= 20 ? {cursor: 'joined:' + (pageOf(page) + 1)} : {})};
+  },
+  async requireFavoriteUser() {
+    const st = await this.account.status.call(this);
+    if (!st.loggedIn || !st.name) throw Park.error('LOGIN_REQUIRED', '请先登录');
+    return st.name;
+  },
+  async favoriteFolders() {
+    const user = await this.requireFavoriteUser();
+    const folders = [{ id: 'all', name: '全部收藏' }];
+    try {
+      const rows = await this.http.json(DAN_API + '/favorite_groups.json', {
+        params: { 'search[creator_name]': user, limit: 100 },
+        headers: this.authHeaders(),
+      });
+      if (Array.isArray(rows)) {
+        for (const row of rows) {
+          if (!row?.id || !row?.name) continue;
+          folders.push({
+            id: 'favgroup:' + String(row.id),
+            name: String(row.name).replace(/_/g, ' '),
+            ...(Array.isArray(row.post_ids) ? { count: row.post_ids.length } : {}),
+          });
+        }
+      }
+    } catch (_) {}
+    return folders;
+  },
+  async favorites({ folder = 'all', page = 1 } = {}) {
+    const user = await this.requireFavoriteUser();
+    const spec = String(folder || 'all');
+    const tags = spec.startsWith('favgroup:')
+      ? 'favgroup:' + spec.slice(9).replace(/\s+/g, '_')
+      : 'ordfav:' + user.replace(/\s+/g, '_');
+    return this.listing('/posts.json', { tags }, page);
   },
   async feed(key, req) {
     if (key === 'category') return this.listing('/posts.json', {tags: filterTags('', {sort: 'date', ...req.options}, req.common)}, req.page);

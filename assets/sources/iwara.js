@@ -177,7 +177,7 @@ Park.register({
       "相关度": "الصلة",
     },
   },
-  key: 'iwara', name: 'Iwara', version: '0.0.8', minAppVersion: '0.13.6', type: 'video', category: 'anime', language: 'en', color: '#f06b8d',
+  key: 'iwara', name: 'Iwara', version: '0.0.9', minAppVersion: '0.13.6', type: 'video', category: 'anime', language: 'en', color: '#f06b8d',
   homepage: 'https://www.iwara.tv/', description: '动画与创作视频，支持账号登录、关注动态、搜索、分级与多清晰度播放', domains: ['iwara.tv'],
   network: {mode: 'browser', origin: 'https://www.iwara.tv', vpnHint: true}, media: {mode: 'native', origin: 'https://www.iwara.tv', scope: 'session'},
   imageNetwork: {mode: 'browser', origin: 'https://www.iwara.tv', domains: ['iwara.tv']}, imageHeaders: {Referer: 'https://www.iwara.tv/'},
@@ -550,6 +550,53 @@ Park.register({
     const total = Number(d?.count);
     const hasNext = Number.isFinite(total) ? (page * this.PAGE_SIZE < total && rows.length > 0) : rows.length >= this.PAGE_SIZE;
     return {items: rows.map(x => this.item(x)).filter(Boolean), page, hasNext};
+  },
+
+  async favoriteFolders() {
+    const token = await this.getAccessToken(false);
+    if (!token) throw Park.error('LOGIN_REQUIRED', '请先登录 Iwara 后查看收藏');
+    let account = this.store.get('account');
+    if (!account?.id) {
+      account = await this.fetchUserProfile(token);
+      this.store.set('account', account);
+    }
+    const folders = [{id: 'favorites', name: '我的收藏'}];
+    try {
+      const data = await this.api('/playlists', {user: account.id, page: 0, limit: 50}, {requireAuth: true});
+      const rows = Array.isArray(data?.results) ? data.results : [];
+      for (const row of rows) {
+        const pid = String(row?.id || '').trim();
+        const title = String(row?.title || '').trim();
+        if (!pid || !title) continue;
+        folders.push({
+          id: 'playlist:' + pid,
+          name: title,
+          ...(Number.isFinite(Number(row?.numVideos)) ? {count: Number(row.numVideos)} : {}),
+        });
+      }
+    } catch (e) {
+      if (e?.code === 'LOGIN_REQUIRED') throw e;
+    }
+    return folders;
+  },
+
+  async favorites({folder, page = 1} = {}) {
+    const p = Math.max(1, Math.floor(Number(page) || 1));
+    const spec = String(folder || 'favorites');
+    if (spec.startsWith('playlist:')) {
+      const pid = spec.slice(9).trim();
+      if (!/^[A-Za-z0-9_-]{4,64}$/.test(pid)) throw Park.error('CONFIG', '播放列表编号无效');
+      const d = await this.api('/playlist/' + encodeURIComponent(pid), {page: p - 1, limit: this.PAGE_SIZE}, {requireAuth: true});
+      const rows = Array.isArray(d?.results) ? d.results : [];
+      const total = Number(d?.count);
+      const hasNext = Number.isFinite(total) ? (p * this.PAGE_SIZE < total && rows.length > 0) : rows.length >= this.PAGE_SIZE;
+      return {items: rows.map(x => this.item(x?.video || x)).filter(Boolean), page: p, hasNext};
+    }
+    const d = await this.api('/favorites/videos', {page: p - 1, limit: this.PAGE_SIZE}, {requireAuth: true});
+    const rows = Array.isArray(d?.results) ? d.results : [];
+    const total = Number(d?.count);
+    const hasNext = Number.isFinite(total) ? (p * this.PAGE_SIZE < total && rows.length > 0) : rows.length >= this.PAGE_SIZE;
+    return {items: rows.map(x => this.item(x?.video || x)).filter(Boolean), page: p, hasNext};
   },
 
   async feed(key, req = {}) {

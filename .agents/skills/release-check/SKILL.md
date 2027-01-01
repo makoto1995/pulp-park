@@ -17,11 +17,15 @@ description: PulpPark 发布前的检查清单（Windows / Linux / Android 统�
 
 ```powershell
 .\tools\check.ps1
+pnpm --dir clients/web run typecheck
+pnpm --dir clients/web run verify:structure
 pnpm --dir clients/web run build:frontend
 cargo check --manifest-path clients/web/src-tauri/Cargo.toml
 ```
 
 必须全部通过：八语言文案校验、官方插件离线校验、前端生产构建与 Tauri Rust 编译检查；涉及契约变更时先执行 `pnpm --dir clients/web run contract:generate`。
+- 若改动涉及 Android Kotlin 代码（`clients/web/src-tauri/gen/android/`），发布前必须在本地跑通 `.\gradlew.bat :app:compileArm64DebugKotlin -x rustBuildArm64Debug`。
+- 若改动涉及核心交互、导入或站点解析，发布前必须先通过本地单元测试 / Playwright 实景验证或真机冒烟，禁止仅凭编译通过直接发包。
 
 ## 3. 插件
 
@@ -34,6 +38,7 @@ cargo check --manifest-path clients/web/src-tauri/Cargo.toml
 - 版本号只在用户要求时修改；核对四处版本与发布标签同步：`pubspec.yaml`、`clients/web/package.json`、`clients/web/src-tauri/Cargo.toml`、`clients/web/src-tauri/tauri.conf.json`（含 `bundle.android.versionCode` 递增），并同步更新 `docs/RELEASE_NOTES.md` 与八语 `README.md` 的当前版本链接。
 - 若改动涉及 Windows 原生代码，确认未引入 `rundll32`、`reg` 等子进程 LOLBin 调用，且 PE 元数据字段完整。
 - 正式三端构建推荐通过 `.github/workflows/release.yml`（推送 `v*` 标签或手动 `workflow_dispatch`）由云端统一产出 Windows `.exe`、Linux `.AppImage`、Android `arm64-v8a` / `universal` 正式签名 APK 与 `.sha256` 校验文件；本地构建 Android APK 需配置被忽略的 `clients/web/src-tauri/gen/android/key.properties` 并运行 `.\clients\web\scripts\build-tauri-android.ps1`。
+- 推送发布标签时必须显式单推目标标签（`git push origin vX.Y.Z`），**严禁使用 `git push --follow-tags`**，避免误推历史或无关标签触发冗余/错误 CI。
 - Windows 本机开启代理执行 `git push` 或 `gh` 命令时，注意同步设置 `HTTP_PROXY` / `HTTPS_PROXY` 环境变量，避免 `gh` 凭据刷新因直连超时失败。
 - 在真机或桌面覆盖安装旧版本，确认书库、进度、Cookie 登录、下载、备份恢复都还在（旧数据完整可读）。
 - 更新产品演示素材或横幅时，检查各语言 README 中的图片与下载链接。

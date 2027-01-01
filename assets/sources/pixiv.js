@@ -231,7 +231,7 @@
         "Pixiv Cookie 格式无效":"تنسيق Cookie الخاص بـ Pixiv غير صالح","Pixiv 作品编号无效":"معرّف عمل Pixiv غير صالح","Pixiv 动图暂不支持，请在站点查看":"رسوم Pixiv المتحركة غير مدعومة حالياً. شاهدها في الموقع","Pixiv 筛选参数无效":"معلمات تصفية Pixiv غير صالحة","Pixiv 请求失败，请检查网络后重试":"فشل طلب Pixiv. تحقّق من الشبكة وحاول مجدداً","Pixiv 账号":"حساب Pixiv","Pixiv 返回的数据无效，请稍后重试":"أعاد Pixiv بيانات غير صالحة. حاول لاحقاً","作品类型":"نوع العمل","内容分级":"تصنيف المحتوى","匹配方式":"طريقة المطابقة","插画":"رسوم","小说":"رواية","插画与漫画":"رسوم ومانغا","关注新作":"أحدث المتابَعين","关注小说":"روايات المتابَعين","插画、漫画与小说社区，支持关注新作、个性化推荐、排行、搜索与原图/正文阅读":"مجتمع للرسوم والمانغا والروايات مع جديد المتابَعين والتوصيات والترتيب والبحث والقراءة","标签完全匹配":"مطابقة تامة للوسم","标签部分匹配":"مطابقة جزئية للوسم","标题与简介":"العنوان والوصف","每日":"يومي","站点默认":"الإعداد الافتراضي للموقع","粘贴 Pixiv 的 PHPSESSID 值":"الصق قيمة PHPSESSID من Pixiv","请登录 Pixiv；Cookie 可能已过期，R-18 内容还需在站点开启显示权限":"سجّل الدخول إلى Pixiv. قد تكون صلاحية Cookie انتهت؛ يجب أيضاً تفعيل عرض R-18 في الموقع","输入关键词或标签，可筛选漫画、插画、小说与 R-18 内容":"أدخل كلمات أو وسوماً؛ صفِّ النتائج حسب المانغا والرسوم والروايات وR-18","默认作品类型":"نوع العمل الافتراضي","登录可查看关注新作、个性化推荐、点赞与收藏；R-18 内容需开启显示权限。Cookie 仅保存在本机。":"سجّل الدخول لمشاهدة جديد المتابَعين والتوصيات والإعجابات والمفضلة. فعّل عرض R-18 في الإعدادات. تُحفظ ملفات Cookie على الجهاز فقط.","作者其他作品":"أعمال أخرى للمبدع","原站不支持取消点赞":"لا يدعم الموقع إلغاء الإعجاب"
       },
     },
-    key: 'pixiv', name: 'Pixiv', version: '0.0.19', minAppVersion: '0.9.2', type: 'comic', category: 'other',
+    key: 'pixiv', name: 'Pixiv', version: '0.0.20', minAppVersion: '0.9.2', type: 'comic', category: 'other',
     color: '#0096FA', icon: 'https://www.pixiv.net/favicon.ico',
     description: '插画、漫画与小说社区，支持关注新作、个性化推荐、排行、搜索与原图/正文阅读',
     homepage: HOME, domains: ['pixiv.net'], language: 'multi',
@@ -355,6 +355,69 @@
       if (!/^\d+_[A-Za-z0-9_-]+$/.test(cookies.PHPSESSID || '')) throw Park.error('LOGIN_REQUIRED', LOGIN);
       const extra = await this.request('/ajax/user/extra', { lang: 'zh' }, { auth: true });
       if (!extra || typeof extra.following !== 'number' || !Number.isFinite(extra.following)) throw Park.error('LOGIN_REQUIRED', LOGIN);
+      return cookies.PHPSESSID.split('_')[0];
+    },
+
+    async favoriteFolders() {
+      const userId = await this.requireLogin();
+      const folders = [
+        { id: 'illust:show', name: '插画与漫画（公开）' },
+        { id: 'illust:hide', name: '插画与漫画（非公开）' },
+        { id: 'novel:show', name: '小说（公开）' },
+        { id: 'novel:hide', name: '小说（非公开）' },
+      ];
+      try {
+        const tagData = await this.request(`/ajax/user/${userId}/illusts/bookmark/tags`, { lang: 'zh' }, { auth: true });
+        for (const rest of ['public', 'private']) {
+          const rows = Array.isArray(tagData?.[rest]) ? tagData[rest] : [];
+          for (const row of rows) {
+            const tag = String(row?.tag || '').trim();
+            if (!tag) continue;
+            const id = `illust:${rest === 'private' ? 'hide' : 'show'}:${tag}`;
+            if (!folders.some((f) => f.id === id)) {
+              folders.push({
+                id,
+                name: rest === 'private' ? `${tag}（非公开）` : tag,
+                ...(Number.isFinite(Number(row?.cnt)) ? { count: Number(row.cnt) } : {}),
+              });
+            }
+          }
+        }
+      } catch (_) {
+        /* Custom bookmark tags are optional; default public/private folders always work. */
+      }
+      return folders;
+    },
+
+    async favorites({ folder = 'illust:show', page = 1 } = {}) {
+      const userId = await this.requireLogin();
+      const p = Math.max(1, Math.floor(Number(page) || 1));
+      const limit = 48;
+      const offset = (p - 1) * limit;
+      const spec = String(folder || 'illust:show');
+      const parts = spec.split(':');
+      const kind = parts[0] === 'novel' ? 'novel' : 'illust';
+      const rest = parts[1] === 'hide' ? 'hide' : 'show';
+      const tag = parts.length > 2 ? parts.slice(2).join(':') : '';
+      const endpoint = kind === 'novel'
+        ? `/ajax/user/${userId}/novels/bookmarks`
+        : `/ajax/user/${userId}/illusts/bookmarks`;
+      const data = await this.request(
+        endpoint,
+        { tag, offset, limit, rest, lang: 'zh' },
+        { auth: true, headers: { Referer: `${HOME}/users/${userId}/bookmarks/${kind === 'novel' ? 'novels' : 'artworks'}` } },
+      );
+      const rawWorks = Array.isArray(data?.works) ? data.works : [];
+      const items = kind === 'novel'
+        ? rawWorks.filter(isVisibleNovel).map(toNovelItem)
+        : rawWorks.filter((w) => isVisible(w, 'all')).map((w) => toItem(w));
+      const total = Number(data?.total) || 0;
+      return {
+        items,
+        page: p,
+        total,
+        hasNext: total > 0 ? offset + limit < total : rawWorks.length >= limit,
+      };
     },
 
     async searchSuggestions(keyword) {

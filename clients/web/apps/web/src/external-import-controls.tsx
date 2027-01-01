@@ -498,9 +498,16 @@ function groupBrowserPickedFiles(picked: FileList): BrowserFolderWork[] {
   return [...works.values()].filter((w) => w.imageCount > 0);
 }
 
-export function ExternalDirectoryImportPanel({ onDone }: { onDone?: () => void }) {
+export function ExternalDirectoryImportPanel({
+  onDone,
+  ehMissingTagsCount = 0,
+}: {
+  onDone?: () => void;
+  ehMissingTagsCount?: number;
+}) {
   const { items: categories } = useContext(CategoryCatalog);
   const folderInputRef = useRef<HTMLInputElement>(null);
+  const dbInputRef = useRef<HTMLInputElement>(null);
   const android = isAndroidTauri();
   const useAndroidSaf = android && hasAndroidDirectoryPicker();
   const [dirPath, setDirPath] = useState('');
@@ -510,6 +517,9 @@ export function ExternalDirectoryImportPanel({ onDone }: { onDone?: () => void }
   const [selectedPaths, setSelectedPaths] = useState<string[]>([]);
   const [safSessionId, setSafSessionId] = useState('');
   const [safRootName, setSafRootName] = useState('');
+  const [uploadedDbLabels, setUploadedDbLabels] = useState<Record<string, string>>({});
+  const [uploadedDbName, setUploadedDbName] = useState('');
+  const [dbLoading, setDbLoading] = useState(false);
 
   const [labelMode, setLabelMode] = useState<'auto' | 'fixed' | 'none'>('auto');
   const [fixedLabel, setFixedLabel] = useState('');
@@ -629,6 +639,30 @@ export function ExternalDirectoryImportPanel({ onDone }: { onDone?: () => void }
     setError('');
   };
 
+  const handleDbFileSelected = async (file: File | undefined) => {
+    if (!file || dbLoading || importing) return;
+    if (file.size > 64 * 1024 * 1024) {
+      setError(t('数据库文件不能超过 64 MiB。'));
+      return;
+    }
+    setDbLoading(true);
+    setError('');
+    try {
+      const resp = await api.parseEhViewerDb(file);
+      setUploadedDbLabels(resp.labels ?? {});
+      setUploadedDbName(file.name);
+      if ((resp.count ?? 0) === 0) {
+        setError(t('该数据库文件中未读取到 EhViewer 下载分类记录。'));
+      } else {
+        showToast(t('已从 EhViewer 数据库读取 {count} 条分类', { count: resp.count }), 'success');
+      }
+    } catch (reason) {
+      setError(msg(reason));
+    } finally {
+      setDbLoading(false);
+    }
+  };
+
   const runAndroidPickFolder = () => {
     if (scanning || importing) return;
     resetSource();
@@ -659,11 +693,27 @@ export function ExternalDirectoryImportPanel({ onDone }: { onDone?: () => void }
     }
   };
 
+  const buildLabelOverrides = (): Record<string, string> | undefined => {
+    if (labelMode !== 'auto') return undefined;
+    const out: Record<string, string> = {};
+    if (scanResult) {
+      for (const item of scanResult.items) {
+        const lbl = item.gid ? uploadedDbLabels[item.gid] : undefined;
+        if (lbl) {
+          out[item.path] = lbl;
+          if (item.gid) out[item.gid] = lbl;
+        }
+      }
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
+  };
+
   const runDirectoryImport = async () => {
     if (!scanResult || !selectedPaths.length || importing) return;
     setImporting(true);
     setError('');
     setImportResult(undefined);
+    const labelOverrides = buildLabelOverrides();
     if (safSessionId) {
       const started = importAndroidPickedDirectory({
         sessionId: safSessionId,
@@ -671,6 +721,7 @@ export function ExternalDirectoryImportPanel({ onDone }: { onDone?: () => void }
         format,
         labelMode,
         downloadLabel: labelMode === 'fixed' ? fixedLabel.trim() || undefined : undefined,
+        labelOverrides,
         favorite,
         categoryIds: favorite ? selectedCategories : [],
       });
@@ -687,6 +738,7 @@ export function ExternalDirectoryImportPanel({ onDone }: { onDone?: () => void }
         selectedPaths,
         labelMode,
         downloadLabel: labelMode === 'fixed' ? fixedLabel.trim() || undefined : undefined,
+        labelOverrides,
         favorite,
         categoryIds: favorite ? selectedCategories : [],
       });
@@ -715,12 +767,13 @@ export function ExternalDirectoryImportPanel({ onDone }: { onDone?: () => void }
       for (let i = 0; i < folderWorks.length; i++) {
         const w = folderWorks[i]!;
         setImportProgress(`${i + 1} / ${folderWorks.length} · ${w.title}`);
+        const dbLbl = w.gid ? uploadedDbLabels[w.gid] : undefined;
         const lbl =
           labelMode === 'none'
             ? undefined
             : labelMode === 'fixed'
               ? fixedLabel.trim() || undefined
-              : w.suggestedLabel || fixedLabel.trim() || undefined;
+              : dbLbl || w.suggestedLabel || undefined;
         try {
           const resp = await api.importComicFolderFiles(
             {
@@ -771,9 +824,33 @@ export function ExternalDirectoryImportPanel({ onDone }: { onDone?: () => void }
   const hasScanned = Boolean(scanResult || folderWorks.length > 0);
   const canImport = Boolean((scanResult && selectedPaths.length > 0) || folderWorks.length > 0);
   const activeSourceLabel = safRootName || scanResult?.rootPath || t('已选本地文件夹');
+  const hasEhWorks = Boolean(
+    scanResult?.items.some((i) => i.detectedFormat === 'ehviewer') ||
+      folderWorks.some((w) => w.format === 'ehviewer'),
+  );
+  const resolvedScanLabel = (gid?: string | null, suggested?: string | null) =>
+    (gid ? uploadedDbLabels[gid] : undefined) ?? suggested ?? undefined;
+  const matchedUploadedCount = scanResult
+    ? scanResult.items.filter((i) => Boolean(i.gid && uploadedDbLabels[i.gid])).length
+    : folderWorks.filter((w) => Boolean(w.gid && uploadedDbLabels[w.gid])).length;
+  const anyAutoLabelDetected = scanResult
+    ? scanResult.items.some((i) => Boolean(resolvedScanLabel(i.gid, i.suggestedLabel)))
+    : folderWorks.some((w) => Boolean(resolvedScanLabel(w.gid, w.suggestedLabel)));
 
   return (
     <div className="dl-import-panel">
+      <input
+        ref={dbInputRef}
+        type="file"
+        accept={android ? '*/*' : '.db,.sqlite,.sqlite3,application/x-sqlite3'}
+        hidden
+        disabled={dbLoading || importing}
+        onChange={(event) => {
+          const f = event.target.files?.[0];
+          void handleDbFileSelected(f);
+          event.target.value = '';
+        }}
+      />
       {!android ? (
         <input
           ref={folderInputRef}
@@ -988,6 +1065,30 @@ export function ExternalDirectoryImportPanel({ onDone }: { onDone?: () => void }
             </button>
           </div>
 
+          {hasEhWorks ? (
+            <div className="dl-db-attach-row">
+              <div className="dl-db-attach-copy">
+                {uploadedDbName ? (
+                  <span className="tabular-num">
+                    {t('已从 {name} 匹配 {count} 部作品分类', { name: uploadedDbName, count: matchedUploadedCount })}
+                  </span>
+                ) : (
+                  <span className="muted">
+                    {t('平铺目录不含自定义分类，可加载 EhViewer 导出的 .db 备份还原')}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                className="chip"
+                disabled={dbLoading || importing}
+                onClick={() => dbInputRef.current?.click()}
+              >
+                {dbLoading ? t('正在读取…') : uploadedDbName ? t('更换 .db 备份') : t('加载 .db 备份')}
+              </button>
+            </div>
+          ) : null}
+
           {scanResult ? (
             <div className="dl-import-preview">
               <div className="dl-import-list-head">
@@ -1026,31 +1127,34 @@ export function ExternalDirectoryImportPanel({ onDone }: { onDone?: () => void }
 
               {scanResult.items.length > 0 ? (
                 <ul className="ext-scan-list">
-                  {scanResult.items.map((item) => (
-                    <li key={item.path} className={item.alreadyImported ? 'is-imported' : undefined}>
-                      <label className="ext-scan-item">
-                        <input
-                          type="checkbox"
-                          checked={selectedPaths.includes(item.path)}
-                          disabled={importing}
-                          onChange={() => togglePath(item.path)}
-                        />
-                        <span className="ext-scan-main">
-                          <strong>{item.title}</strong>
-                          <small className="muted tabular-num">
-                            {item.detectedFormat === 'ehviewer' ? 'EhViewer' : 'Tachiyomi'} · {item.chapterCount}{' '}
-                            {t('章节')}
-                            {item.pageCount > 0 ? ` · ${item.pageCount} ${t('页')}` : ''}
-                            {item.bytes > 0 ? ` · ${formatSize(item.bytes)}` : ''}
-                            {item.suggestedLabel ? (
-                              <span className="download-label-tag">{item.suggestedLabel}</span>
-                            ) : null}
-                            {item.alreadyImported ? ` · ${t('已导入')}` : ''}
-                          </small>
-                        </span>
-                      </label>
-                    </li>
-                  ))}
+                  {scanResult.items.map((item) => {
+                    const effectivePreviewLabel = resolvedScanLabel(item.gid, item.suggestedLabel);
+                    return (
+                      <li key={item.path} className={item.alreadyImported ? 'is-imported' : undefined}>
+                        <label className="ext-scan-item">
+                          <input
+                            type="checkbox"
+                            checked={selectedPaths.includes(item.path)}
+                            disabled={importing}
+                            onChange={() => togglePath(item.path)}
+                          />
+                          <span className="ext-scan-main">
+                            <strong>{item.title}</strong>
+                            <small className="muted tabular-num">
+                              {item.detectedFormat === 'ehviewer' ? 'EhViewer' : 'Tachiyomi'} · {item.chapterCount}{' '}
+                              {t('章节')}
+                              {item.pageCount > 0 ? ` · ${item.pageCount} ${t('页')}` : ''}
+                              {item.bytes > 0 ? ` · ${formatSize(item.bytes)}` : ''}
+                              {effectivePreviewLabel ? (
+                                <span className="download-label-tag">{effectivePreviewLabel}</span>
+                              ) : null}
+                              {item.alreadyImported ? ` · ${t('已导入')}` : ''}
+                            </small>
+                          </span>
+                        </label>
+                      </li>
+                    );
+                  })}
                 </ul>
               ) : (
                 <p className="muted dl-import-empty-note">
@@ -1068,17 +1172,20 @@ export function ExternalDirectoryImportPanel({ onDone }: { onDone?: () => void }
                 </strong>
               </div>
               <ul className="ext-scan-list">
-                {folderWorks.map((w) => (
-                  <li key={w.key} className="ext-scan-item">
-                    <span className="ext-scan-main">
-                      <strong>{w.title}</strong>
-                      <small className="muted tabular-num">
-                        {w.format === 'ehviewer' ? 'EhViewer' : 'Tachiyomi'} · {w.imageCount} {t('页')}
-                        {w.suggestedLabel ? <span className="download-label-tag">{w.suggestedLabel}</span> : null}
-                      </small>
-                    </span>
-                  </li>
-                ))}
+                {folderWorks.map((w) => {
+                  const effectivePreviewLabel = resolvedScanLabel(w.gid, w.suggestedLabel);
+                  return (
+                    <li key={w.key} className="ext-scan-item">
+                      <span className="ext-scan-main">
+                        <strong>{w.title}</strong>
+                        <small className="muted tabular-num">
+                          {w.format === 'ehviewer' ? 'EhViewer' : 'Tachiyomi'} · {w.imageCount} {t('页')}
+                          {effectivePreviewLabel ? <span className="download-label-tag">{effectivePreviewLabel}</span> : null}
+                        </small>
+                      </span>
+                    </li>
+                  );
+                })}
               </ul>
             </div>
           ) : null}
@@ -1109,6 +1216,11 @@ export function ExternalDirectoryImportPanel({ onDone }: { onDone?: () => void }
                       </button>
                     ))}
                   </div>
+                  {labelMode === 'auto' && !anyAutoLabelDetected ? (
+                    <span className="dl-option-hint muted">
+                      {t('当前未检测到分类信息，未匹配的作品将导入为未分类')}
+                    </span>
+                  ) : null}
                 </div>
 
                 {labelMode === 'fixed' ? (
@@ -1234,6 +1346,86 @@ export function ExternalDirectoryImportPanel({ onDone }: { onDone?: () => void }
             </ul>
           ) : null}
         </div>
+      ) : null}
+      {ehMissingTagsCount > 0 ? (
+        <EhViewerEnrichSection missingCount={ehMissingTagsCount} onEnriched={onDone} />
+      ) : null}
+    </div>
+  );
+}
+
+export function EhViewerEnrichSection({
+  missingCount,
+  onEnriched,
+}: {
+  missingCount: number;
+  onEnriched?: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [applyCategoryAsLabel, setApplyCategoryAsLabel] = useState(false);
+  const [summaryText, setSummaryText] = useState('');
+  const [error, setError] = useState('');
+
+  const runEnrich = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    setSummaryText('');
+    try {
+      const resp = await api.enrichEhViewerMetadata({ force: false, applyCategoryAsLabel });
+      const r = resp.result;
+      setSummaryText(
+        t('已补全 {enriched} 部作品的标签与作者（缺 Token 跳过 {skipped}，失败 {failed}）', {
+          enriched: r.enriched,
+          skipped: r.skippedNoToken,
+          failed: r.failed,
+        }),
+      );
+      if (r.enriched > 0) {
+        invalidate();
+        showToast(t('标签与元数据已补全'), 'success');
+        onEnriched?.();
+      }
+    } catch (reason) {
+      setError(msg(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="dl-enrich-section">
+      <div className="dl-enrich-head">
+        <div className="dl-enrich-copy">
+          <strong>{t('补全 EhViewer 标签')}</strong>
+          <span className="muted tabular-num">
+            {t('当前有 {count} 部本地 EhViewer 作品缺少标签，联网拉取后可在下载页按 Tag 搜索', {
+              count: missingCount,
+            })}
+          </span>
+        </div>
+        <button type="button" className="chip" disabled={busy} onClick={() => void runEnrich()}>
+          {busy ? t('正在补全…') : t('补全标签')}
+        </button>
+      </div>
+      <label className="dl-toggle-row dl-enrich-opt">
+        <input
+          type="checkbox"
+          checked={applyCategoryAsLabel}
+          disabled={busy}
+          onChange={(e) => setApplyCategoryAsLabel(e.target.checked)}
+        />
+        <span>{t('同时将未分类作品按原站类别（如 Doujinshi / Manga）归类')}</span>
+      </label>
+      {summaryText ? (
+        <p role="status" className="dl-import-status muted tabular-num">
+          {summaryText}
+        </p>
+      ) : null}
+      {error ? (
+        <StatusMessage tone="danger" title={t('操作未完成，请重试。')}>
+          {error}
+        </StatusMessage>
       ) : null}
     </div>
   );

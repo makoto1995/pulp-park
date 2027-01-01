@@ -447,6 +447,46 @@ export function buildApp(db = new AppDatabase(), media = new MediaProxy(), optio
  const result=await catalog.reverseSearch(body,sessions.id(request),signal(request));if(body.cursor===undefined&&readSetting('incognito')!==true){const items=(result.items as Row[]).map(item=>Object.fromEntries(['source','title','keyword','url','description','similarity','uncertain','episode','from','to'].flatMap<[string,unknown]>(key=>{const value=key==='url'?stableContentUrl(item[key]):item[key];return value===undefined?[]:[[key,value]];})));const encoded=JSON.stringify(items);if(Buffer.byteLength(encoded)<=256000){db.db.prepare('INSERT INTO reverse_search_history(id,source,created_at,results_json) VALUES(?,?,?,?)').run(randomUUID(),String(body.source),new Date().toISOString(),encoded);db.db.exec('DELETE FROM reverse_search_history WHERE id NOT IN(SELECT id FROM reverse_search_history ORDER BY created_at DESC LIMIT 20)');}}return {...result,requestId:request.id};
 });
         router.get('/sources/:key/rankings/:board/options',async(request)=>{if(!catalog)throw unavailable('catalog unavailable');const params=request.params as Query;return {...await catalog.rankingOptions(sourceKey(params.key),stringValue(params.board,'board',128),signal(request)),requestId:request.id};});
+        router.get('/sources/:key/favorites/folders',async(request)=>{if(!catalog)throw unavailable('catalog unavailable');const params=request.params as Query;return {...await catalog.favoriteFolders(sourceKey(params.key),signal(request)),requestId:request.id};});
+        router.get('/sources/:key/favorites',async(request)=>{if(!catalog)throw unavailable('catalog unavailable');const params=request.params as Query,query=queryObject(request);const src=sourceKey(params.key);const res=await catalog.favorites({source:src,folder:query.folder===undefined?undefined:stringValue(query.folder,'folder',256),cursor:query.cursor===undefined?undefined:stringValue(query.cursor,'cursor',256),limit:query.limit===undefined?50:integer(query.limit,'limit',1,200)},signal(request));return {...res,items:presentWorks(request,visible(res.items)),requestId:request.id};});
+        router.post('/sources/:key/favorites/import-page',async(request)=>{
+          if(!catalog)throw unavailable('catalog unavailable');
+          const params=request.params as Query,body=bodyObject(request.body),src=sourceKey(params.key);
+          const folder=body.folder===undefined?undefined:stringValue(body.folder,'folder',256);
+          const folderName=body.folderName===undefined?undefined:stringValue(body.folderName,'folderName',256).trim();
+          const cursor=body.cursor===undefined?undefined:stringValue(body.cursor,'cursor',256);
+          const createCat=body.createCategoryByFolder!==false;
+          const explicitCatIds=Array.isArray(body.categoryIds)?body.categoryIds.map(v=>String(v)).filter(Boolean):[];
+          const res=await catalog.favorites({source:src,folder,cursor,limit:200},signal(request));
+          let mappedCatId:string|null=null,mappedCatName:string|null=null;
+          const targetCatIds=[...explicitCatIds];
+          const now=new Date().toISOString();
+          if(createCat&&folderName){
+            let cat=db.db.prepare('SELECT id,name FROM categories WHERE name=? LIMIT 1').get(folderName) as {id?:string;name?:string}|undefined;
+            if(!cat){
+              const id=randomUUID();
+              const maxSort=(db.db.prepare('SELECT COALESCE(MAX(sort),0) AS s FROM categories').get() as {s?:number}|undefined)?.s??0;
+              db.db.prepare('INSERT INTO categories(id,name,sort,version,updated_at) VALUES(?,?,?,1,?)').run(id,folderName,Number(maxSort)+1,now);
+              cat={id,name:folderName};
+              appendEvent(db,'collection.changed','collection',id,{id,name:folderName});
+            }
+            if(cat.id){mappedCatId=String(cat.id);mappedCatName=folderName;if(!targetCatIds.includes(mappedCatId))targetCatIds.push(mappedCatId);}
+          }
+          let added=0,existing=0;
+          for(const item of res.items){
+            const workId=String(item.workId??'');
+            if(!workId)continue;
+            const prev=db.db.prepare('SELECT favorite,favorited_at,category_ids_json,version FROM work_collections WHERE source=? AND work_id=?').get(src,workId) as {favorite?:number;favorited_at?:string|null;category_ids_json?:string;version?:number}|undefined;
+            const prevCats:string[]=prev?.category_ids_json?JSON.parse(String(prev.category_ids_json)):[];
+            const merged=[...new Set([...prevCats,...targetCatIds])];
+            if(prev?.favorite===1)existing++;else added++;
+            const rkey=workCollectionResourceKey({source:src,id:workId});
+            const favoritedAt=prev?.favorite===1&&prev.favorited_at?prev.favorited_at:now;
+            db.db.prepare('INSERT INTO work_collections(source,work_id,favorite,favorited_at,category_ids_json,updated_at,resource_key) VALUES(?,?,?,?,?,?,?) ON CONFLICT(source,work_id) DO UPDATE SET favorite=1,favorited_at=excluded.favorited_at,category_ids_json=excluded.category_ids_json,updated_at=excluded.updated_at,version=work_collections.version+1').run(src,workId,1,favoritedAt,JSON.stringify(merged),now,rkey);
+          }
+          appendEvent(db,'collection.changed','collection',src,{source:src});
+          return {fetched:res.items.length,added,existing,categoryId:mappedCatId,categoryName:mappedCatName,nextCursor:res.page.nextCursor,hasNext:Boolean(res.page.nextCursor),requestId:request.id};
+        });
         router.get('/albums/:source',async request=>{if(!catalog)throw unavailable('source host unavailable');const p=request.params as Query,q=queryObject(request);let scope;try{scope=JSON.parse(stringValue(q.scope,'scope',16384));}catch{throw bad('invalid album scope');}const result=await catalog.album({source:sourceKey(p.source),scope,cursor:q.cursor===undefined?undefined:stringValue(q.cursor,'cursor',256)},sessions.id(request),signal(request));return {...result,items:(result.items as Row[]).map(row=>({...row,blocked:isBlocked(row),media:(row.media as Row[]).map(item=>({...item,hiddenByPreferences:readSetting('hidePreviews')===true&&item.previewOnly===true}))})),requestId:request.id};});
         router.get('/rankings',async(request)=>{if(!catalog)throw unavailable('catalog unavailable');const query=queryObject(request);let options:Record<string,unknown>|undefined;if(query.options!==undefined){try{options=JSON.parse(stringValue(query.options,'options',16384));if(!options||typeof options!=='object'||Array.isArray(options))throw new Error();}catch{throw bad('options must be an object');}}const src=sourceKey(query.source);const res=await catalog.rankings({source:src,board:stringValue(query.board,'board',128),options,cursor:query.cursor===undefined?undefined:stringValue(query.cursor,'cursor',256),limit:query.limit===undefined?24:integer(query.limit,'limit',1,200)},signal(request));return {...res,items:catalog.presentRankingItems(src,res.items,sessions.id(request)),requestId:request.id};});
         router.get('/works', async (request) => {
@@ -673,11 +713,35 @@ export function buildApp(db = new AppDatabase(), media = new MediaProxy(), optio
           const sid = sessions.id(request);
           const items = rows.map(row => {
             const meta = storedObject(row.metadata_json) ?? {};
+            const tags: string[] = [];
+            if (Array.isArray(meta.tags)) {
+              for (const item of meta.tags as unknown[]) {
+                if (typeof item === 'string' && item.trim()) {
+                  tags.push(item.trim());
+                } else if (item && typeof item === 'object') {
+                  const rec = item as Row;
+                  const ns = typeof rec.namespace === 'string' && rec.namespace.trim() && !['tag', 'other'].includes(rec.namespace.trim()) ? rec.namespace.trim() : '';
+                  if (Array.isArray(rec.tags)) {
+                    for (const sub of rec.tags as unknown[]) {
+                      const raw = typeof sub === 'string' ? sub.trim() : sub && typeof sub === 'object' ? String((sub as Row).name ?? (sub as Row).label ?? (sub as Row).keyword ?? '').trim() : '';
+                      if (raw) tags.push(ns && !raw.includes(':') ? `${ns}:${raw}` : raw);
+                    }
+                  } else {
+                    const raw = String(rec.label ?? rec.name ?? rec.keyword ?? '').trim();
+                    if (raw) tags.push(ns && !raw.includes(':') ? `${ns}:${raw}` : raw);
+                  }
+                }
+              }
+            }
+            const authors: string[] = Array.isArray(meta.authors)
+              ? (meta.authors as unknown[]).map((a) => typeof a === 'string' ? a.trim() : a && typeof a === 'object' ? String((a as Row).name ?? (a as Row).label ?? '').trim() : '').filter(Boolean)
+              : [];
             const work = catalog && row.work_title ? catalog.presentWork({
               source:row.source, workId:row.work_id, cover:row.cover, coverAvailable:meta.coverAvailable,
               presentation:meta.presentation,
             }, sid) : {};
             return {...mapDownload(row), coverAuthorization:(work as Row).coverAuthorization,
+              tags: [...new Set(tags)], authors: [...new Set(authors)],
               lastReadAt:row.last_read_at, chapterSort:row.chapter_sort};
           });
           return {items, page:{limit, nextCursor:nextCursor(offset, rows.length, limit)}, requestId:request.id};

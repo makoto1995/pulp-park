@@ -450,7 +450,7 @@ Park.register({
   },
   key: 'e621',
   name: 'e621',
-  version: '0.0.2',
+  version: '0.0.3',
   minAppVersion: '0.13.6',
   apiVersion: 2,
   type: 'comic',
@@ -567,6 +567,45 @@ Park.register({
       items.push(postItem(post));
     }
     return { items, page: p, hasNext: rows.length >= 20 };
+  },
+
+  async requireFavoriteUser() {
+    const st = await this.account.status.call(this);
+    if (!st.loggedIn || !st.name) throw Park.error('LOGIN_REQUIRED', '请先登录');
+    return st.name;
+  },
+
+  async favoriteFolders() {
+    const user = await this.requireFavoriteUser();
+    const folders = [{ id: 'all', name: '全部收藏' }];
+    try {
+      const rows = await this.http.json(E621_API + '/post_sets.json', {
+        params: { 'search[creator_name]': user, limit: 100 },
+        headers: this.authHeaders(),
+      });
+      if (Array.isArray(rows)) {
+        for (const row of rows) {
+          const shortname = String(row?.shortname || '').trim();
+          const name = String(row?.name || shortname).trim();
+          if (!shortname || !name) continue;
+          folders.push({
+            id: 'set:' + shortname,
+            name,
+            ...(Number.isFinite(Number(row?.post_count)) ? { count: Number(row.post_count) } : {}),
+          });
+        }
+      }
+    } catch (_) {}
+    return folders;
+  },
+
+  async favorites({ folder = 'all', page = 1 } = {}) {
+    const user = await this.requireFavoriteUser();
+    const spec = String(folder || 'all');
+    const tags = spec.startsWith('set:')
+      ? 'set:' + spec.slice(4).replace(/\s+/g, '_')
+      : 'fav:' + user.replace(/\s+/g, '_');
+    return this.listing('/posts.json', { tags }, page);
   },
 
   async feed(key, req = {}) {

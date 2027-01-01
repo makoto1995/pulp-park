@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { EmptyState, StatusMessage } from '@hentai-park/design-system';
+import { AdaptiveSheet, EmptyState, StatusMessage } from '@hentai-park/design-system';
 import { api, type AlbumItem } from '../api.js';
 import { navigateClick } from '../app/app-context.js';
 import { CoverImage } from '../cover-image.js';
 import { PostDownloads } from '../extended-pages.js';
 import { t } from '../i18n.js';
+import { useBackDismissable } from '../native.js';
 import { PageHeader, StateView, errorMessage, useAsync, useServerVersion } from '../page-ui.js';
 import { usePreferences } from '../preferences.js';
 import { MediaLightboxModal, type LightboxMediaItem } from '../shared/media-lightbox.js';
@@ -100,6 +101,8 @@ export function AlbumPage({
   }, [cacheKey, entryId, kind, from, to]);
 
   const [showBlocked, setShowBlocked] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  useBackDismissable(optionsOpen, () => setOptionsOpen(false));
   const filtered = items
     .filter((row) => showBlocked || !row.blocked)
     .filter((row) => {
@@ -130,6 +133,18 @@ export function AlbumPage({
   return (
     <>
       <PageHeader title={t('相册')}>
+        <button
+          type="button"
+          className={`chip ${kind !== 'all' || from || to ? 'active' : ''}`}
+          aria-haspopup="dialog"
+          aria-expanded={optionsOpen}
+          onClick={() => setOptionsOpen(true)}
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+            <path d="M4 6h16M7 12h10M10 18h4" />
+          </svg>
+          <span>{t('筛选')}</span>
+        </button>
         <a
           className="chip"
           href={'/source/' + encodeURIComponent(source)}
@@ -143,9 +158,8 @@ export function AlbumPage({
           <EmptyState title={t('此站点暂无可浏览的相册。')} detail="" />
         ) : (
           <>
-            <details className="album-options" open={!scope}>
-              <summary>{t('相册范围与筛选')}</summary>
-              <div className="action-row">
+            {feeds.length > 0 ? (
+              <div className="search-scope-rail" style={{ marginBottom: 12 }} role="navigation" aria-label={t('相册')}>
                 {feeds.map((feed) => {
                   const href =
                     '/album/' +
@@ -155,88 +169,198 @@ export function AlbumPage({
                   return (
                     <a className="chip" key={feed.key} href={href} onClick={(event) => navigateClick(event, navigate, href, true)}>
                       {feed.label}
-                      {t('相册')}
                     </a>
                   );
                 })}
               </div>
-              {caps.subscription ? (
-                <form
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    navigate(
-                      '/album/' +
-                        encodeURIComponent(source) +
-                        '?scope=' +
-                        encodeURIComponent(JSON.stringify({ target: target.trim() })),
-                      true,
-                    );
-                  }}
-                >
-                  <label>
-                    {t('频道或用户目标')}
-                    <input aria-label={t('相册目标')} required value={target} onChange={(event) => setTarget(event.target.value)} />
-                  </label>
-                  <button className={scope ? 'secondary-link' : 'primary-link'}>{t('打开目标相册')}</button>
-                </form>
-              ) : null}
-              {!scope ? <p role="status">{t('选择目录，或从站内搜索/筛选打开相册。')}</p> : null}
-              <div className="reader-controls album-filters">
-                <label>
-                  {t('每行数量')}
-                  <select
-                    value={Number(prefs.settings.albumColumns)}
-                    disabled={prefs.busy}
-                    onChange={(event) => void prefs.save({ albumColumns: Number(event.target.value) })}
-                  >
-                    {[1, 2, 3, 4, 5, 6].map((value) => (
-                      <option key={value} value={value}>
-                        {value}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={Boolean(prefs.settings.albumCollapsed)}
-                    onChange={(event) => {
-                      setExpanded([]);
-                      void prefs.save({ albumCollapsed: event.target.checked });
-                    }}
-                  />
-                  {t('默认收起媒体')}
-                </label>
-                <label>
-                  {t('媒体类型')}
-                  <select value={kind} onChange={(event) => setKind(event.target.value)}>
-                    <option value="all">{t('全部')}</option>
-                    <option value="image">{t('图片')}</option>
-                    <option value="video">{t('视频')}</option>
-                  </select>
-                </label>
-                <button type="button" className="chip tabular-num" aria-expanded={!!dateDraft} onClick={() => setDateDraft(dateDraft ? undefined : { from, to })}>
-                  {t('日期范围')}{(from || to) ? ` (${[from, to].filter(Boolean).join(' – ')})` : ''}
-                </button>
-                {(from || to) && <button className="chip" onClick={() => { setFrom(''); setTo(''); setDateDraft(undefined); }}>{t('清除日期')}</button>}
-              </div>
-              {dateDraft && (
-                <form className="reader-controls" onSubmit={(event) => {
+            ) : null}
+
+            {!scope && caps.subscription ? (
+              <form
+                className="album-target-inline"
+                onSubmit={(event) => {
                   event.preventDefault();
-                  setFrom(dateDraft.from); setTo(dateDraft.to); setDateDraft(undefined);
-                }} onKeyDown={(event) => { if (event.key === 'Escape') setDateDraft(undefined); }}>
-                  <label>{t('起始日期')}
-                    <input type="date" value={dateDraft.from} max={dateDraft.to || undefined} onChange={(e) => setDateDraft({ ...dateDraft, from: e.target.value })} />
+                  if (!target.trim()) return;
+                  navigate(
+                    '/album/' +
+                      encodeURIComponent(source) +
+                      '?scope=' +
+                      encodeURIComponent(JSON.stringify({ target: target.trim() })),
+                    true,
+                  );
+                }}
+              >
+                <input
+                  aria-label={t('相册目标')}
+                  placeholder={t('频道或用户目标')}
+                  required
+                  value={target}
+                  onChange={(event) => setTarget(event.target.value)}
+                />
+                <button className="primary-link" type="submit" disabled={!target.trim()}>
+                  {t('打开目标相册')}
+                </button>
+              </form>
+            ) : null}
+
+            {!scope ? (
+              <EmptyState title={t('相册')} detail={t('选择目录，或从站内搜索/筛选打开相册。')} />
+            ) : null}
+
+            <AdaptiveSheet
+              open={optionsOpen}
+              title={t('相册范围与筛选')}
+              closeLabel={t('关闭')}
+              onClose={() => setOptionsOpen(false)}
+            >
+              <div className="search-scope-sheet">
+                {caps.subscription ? (
+                  <section className="scope-sheet-section">
+                    <h3>{t('频道或用户目标')}</h3>
+                    <form
+                      className="album-target-inline"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        if (!target.trim()) return;
+                        setOptionsOpen(false);
+                        navigate(
+                          '/album/' +
+                            encodeURIComponent(source) +
+                            '?scope=' +
+                            encodeURIComponent(JSON.stringify({ target: target.trim() })),
+                          true,
+                        );
+                      }}
+                    >
+                      <input
+                        aria-label={t('相册目标')}
+                        placeholder={t('频道或用户目标')}
+                        required
+                        value={target}
+                        onChange={(event) => setTarget(event.target.value)}
+                      />
+                      <button className="primary-link" type="submit" disabled={!target.trim()}>
+                        {t('打开目标相册')}
+                      </button>
+                    </form>
+                  </section>
+                ) : null}
+
+                <section className="scope-sheet-section">
+                  <h3>{t('每行数量')}</h3>
+                  <div className="search-scope-rail" role="group" aria-label={t('每行数量')}>
+                    {[1, 2, 3, 4, 5, 6].map((value) => {
+                      const activeCol = (Number(prefs.settings.albumColumns) || 3) === value;
+                      return (
+                        <button
+                          key={value}
+                          type="button"
+                          className={`chip tabular-num ${activeCol ? 'active' : ''}`}
+                          aria-pressed={activeCol}
+                          disabled={prefs.busy}
+                          onClick={() => void prefs.save({ albumColumns: value })}
+                        >
+                          {value}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                <section className="scope-sheet-section">
+                  <h3>{t('媒体类型')}</h3>
+                  <div className="search-scope-rail" role="group" aria-label={t('媒体类型')}>
+                    {(
+                      [
+                        ['all', '全部'],
+                        ['image', '图片'],
+                        ['video', '视频'],
+                      ] as const
+                    ).map(([val, label]) => (
+                      <button
+                        key={val}
+                        type="button"
+                        className={`chip ${kind === val ? 'active' : ''}`}
+                        aria-pressed={kind === val}
+                        onClick={() => setKind(val)}
+                      >
+                        {t(label)}
+                      </button>
+                    ))}
+                  </div>
+                </section>
+
+                <section className="scope-sheet-section">
+                  <label className="settings-inline-check">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(prefs.settings.albumCollapsed)}
+                      onChange={(event) => {
+                        setExpanded([]);
+                        void prefs.save({ albumCollapsed: event.target.checked });
+                      }}
+                    />
+                    <span>{t('默认收起媒体')}</span>
                   </label>
-                  <label>{t('结束日期')}
-                    <input type="date" value={dateDraft.to} min={dateDraft.from || undefined} onChange={(e) => setDateDraft({ ...dateDraft, to: e.target.value })} />
-                  </label>
-                  <button className="chip" type="button" onClick={() => setDateDraft(undefined)}>{t('取消')}</button>
-                  <button className="chip" type="submit">{t('应用')}</button>
-                </form>
-              )}
-              {scope ? <button className="chip" disabled={loading} onClick={() => void load()}>{t('重新加载相册')}</button> : null}
-            </details>
+                </section>
+
+                <section className="scope-sheet-section">
+                  <h3>{t('日期范围')}</h3>
+                  <div className="search-scope-selects">
+                    <label className="settings-stacked-field">
+                      {t('起始日期')}
+                      <input
+                        type="date"
+                        value={dateDraft?.from ?? from}
+                        max={(dateDraft?.to ?? to) || undefined}
+                        onChange={(e) => {
+                          setFrom(e.target.value);
+                          setDateDraft(undefined);
+                        }}
+                      />
+                    </label>
+                    <label className="settings-stacked-field">
+                      {t('结束日期')}
+                      <input
+                        type="date"
+                        value={dateDraft?.to ?? to}
+                        min={(dateDraft?.from ?? from) || undefined}
+                        onChange={(e) => {
+                          setTo(e.target.value);
+                          setDateDraft(undefined);
+                        }}
+                      />
+                    </label>
+                  </div>
+                  {(from || to) ? (
+                    <div className="action-row" style={{ margin: '8px 0 0' }}>
+                      <button type="button" className="chip ghost-button" onClick={() => { setFrom(''); setTo(''); setDateDraft(undefined); }}>
+                        {t('清除日期')}
+                      </button>
+                    </div>
+                  ) : null}
+                </section>
+
+                <div className="search-scope-sheet-footer" style={{ justifyContent: 'space-between' }}>
+                  {scope ? (
+                    <button
+                      type="button"
+                      className="chip"
+                      disabled={loading}
+                      onClick={() => {
+                        setOptionsOpen(false);
+                        void load();
+                      }}
+                    >
+                      {t('重新加载相册')}
+                    </button>
+                  ) : <span />}
+                  <button type="button" className="primary-link" onClick={() => setOptionsOpen(false)}>
+                    {t('完成')}
+                  </button>
+                </div>
+              </div>
+            </AdaptiveSheet>
 
             {error ? (
               <StatusMessage tone="danger" title={t('相册加载失败')}>

@@ -115,6 +115,35 @@ export function RankingsPage({ search, navigate }: { search: string; navigate: (
     return draftCategory ? list.filter((b) => !b.category || b.category === draftCategory) : list;
   };
 
+  const openRanking = (
+    nextSource: string,
+    nextBoard: string,
+    nextCategory: string,
+    nextOptions: Record<string, unknown> = {},
+  ) => {
+    if (!nextSource || !nextBoard) return;
+    navigate(
+      '/rankings?source=' +
+        encodeURIComponent(nextSource) +
+        '&board=' +
+        encodeURIComponent(nextBoard) +
+        (nextCategory ? '&category=' + encodeURIComponent(nextCategory) : '') +
+        (Object.keys(nextOptions).length ? '&options=' + encodeURIComponent(JSON.stringify(nextOptions)) : ''),
+      true,
+    );
+  };
+
+  // Auto-select the first eligible source & board when entering /rankings without explicit selection.
+  useEffect(() => {
+    if (source && board) return;
+    if (!eligible.length) return;
+    const pickedSource = (source && eligible.some((item) => item.source === source) ? source : eligible[0]!.source);
+    const pickedBoard = declarations(pickedSource)[0]?.key ?? '';
+    if (pickedSource && pickedBoard) {
+      openRanking(pickedSource, pickedBoard, draftCategory);
+    }
+  }, [source, board, eligible.length, draftCategory]);
+
   const activeSourceManifest = allEligible.find((item) => item.source === source)?.manifest ?? {};
   const activeBoard = (Array.isArray(activeSourceManifest.rankings) ? activeSourceManifest.rankings as Array<{key:string;label:string;metric?:string;category?:string}> : []).find(item=>item.key===board);
   const prefs = usePreferences();
@@ -170,11 +199,24 @@ export function RankingsPage({ search, navigate }: { search: string; navigate: (
       ) : null}
 
       {availableCategories.length > 1 ? (
-        <div className="filter-row" style={{ marginBottom: 14 }}>
+        <div className="search-scope-rail" style={{ marginBottom: 10 }} role="tablist" aria-label={t('内容分类')}>
           <button
             type="button"
+            role="tab"
+            aria-selected={!draftCategory}
             className={`chip ${!draftCategory ? 'active' : ''}`}
-            onClick={() => setDraftCategory('')}
+            onClick={() => {
+              setDraftCategory('');
+              const firstSrc = allEligible[0];
+              if (firstSrc) {
+                const bds = (firstSrc.manifest?.rankings as Array<{ key: string }> | undefined) ?? [];
+                const nextBoard = bds[0]?.key ?? '';
+                setDraftSource(firstSrc.source);
+                setDraftBoard(nextBoard);
+                setDraftOptions({});
+                openRanking(firstSrc.source, nextBoard, '');
+              }
+            }}
           >
             {t('全部')}
           </button>
@@ -182,6 +224,8 @@ export function RankingsPage({ search, navigate }: { search: string; navigate: (
             <button
               key={cat}
               type="button"
+              role="tab"
+              aria-selected={draftCategory === cat}
               className={`chip ${draftCategory === cat ? 'active' : ''}`}
               onClick={() => {
                 setDraftCategory(cat);
@@ -196,6 +240,7 @@ export function RankingsPage({ search, navigate }: { search: string; navigate: (
                   const nextBoard = (bds.find((b) => !b.category || b.category === cat) ?? bds[0])?.key ?? '';
                   if (draftSource !== firstSrc.source || draftBoard !== nextBoard) setDraftOptions({});
                   setDraftBoard(nextBoard);
+                  openRanking(firstSrc.source, nextBoard, cat);
                 }
               }}
             >
@@ -205,104 +250,93 @@ export function RankingsPage({ search, navigate }: { search: string; navigate: (
         </div>
       ) : null}
 
-      <form
-        className="settings-panel"
-        aria-label={t('榜单条件')}
-        onSubmit={(event) => {
-          event.preventDefault();
-          const selected = { ...draftOptions };
-          for (const item of optionState.data?.items ?? []) {
-            if (selected[item.key] === undefined && item.default !== undefined) selected[item.key] = item.default;
-          }
-          navigate(
-            '/rankings?source=' +
-              encodeURIComponent(draftSource) +
-              '&board=' +
-              encodeURIComponent(draftBoard) +
-              (draftCategory ? '&category=' + encodeURIComponent(draftCategory) : '') +
-              (Object.keys(selected).length ? '&options=' + encodeURIComponent(JSON.stringify(selected)) : ''),
-            true,
-          );
-        }}
-      >
-        <label>
-          {t('榜单站点')}
-          <select
-            aria-label={t('榜单站点')}
-            value={draftSource}
-            onChange={(event) => {
-              setDraftSource(event.target.value);
-              setDraftBoard(declarations(event.target.value)[0]?.key ?? '');
-              setDraftOptions({});
-            }}
-          >
-            <option value="">{t('选择站点')}</option>
-            {eligible.map((item) => (
-              <option key={item.source} value={item.source}>
-                {pluginText(item.manifest ?? {}, String(item.manifest?.name ?? item.source))}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          {t('榜单')}
-          <select
-            aria-label={t('榜单')}
-            value={draftBoard}
-            onChange={(event) => {
-              setDraftBoard(event.target.value);
-              setDraftOptions({});
-            }}
-          >
-            <option value="">{t('选择榜单')}</option>
-            {declarations(draftSource).map((item) => (
-              <option key={item.key} value={item.key}>
-                {item.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        {optionState.loading && draftBoard ? <p role="status">{t('正在加载榜单选项')}</p> : null}
-        {optionState.error ? (
-          <StatusMessage tone="danger" title={t('榜单选项读取失败')}>
-            {message(optionState.error)}
-            <button className="chip" type="button" onClick={optionState.retry}>
-              {t('重试榜单选项')}
-            </button>
-          </StatusMessage>
-        ) : null}
-        {(optionState.data?.items ?? []).map((item) => (
-          <label key={item.key}>
-            {item.label}
-            <select
-              aria-label={t('榜单选项：') + item.label}
-              value={String(draftOptions[item.key] ?? item.default ?? '')}
-              onChange={(event) => {
-                const selected = item.values.find((value) => String(value.value) === event.target.value);
-                setDraftOptions((current) => {
-                  const next = { ...current };
-                  if (selected) next[item.key] = selected.value;
-                  else delete next[item.key];
-                  return next;
-                });
-              }}
-            >
-              <option value="">{t('来源默认')}</option>
-              {item.values.map((value) => (
-                <option key={String(value.value)} value={String(value.value)}>
-                  {value.label}
-                </option>
+      {eligible.length > 0 ? (
+        <div className="rankings-filter-bar" aria-label={t('榜单条件')}>
+          <div className="search-scope-rail" role="group" aria-label={t('榜单站点')}>
+            {eligible.map((item) => {
+              const active = draftSource === item.source;
+              return (
+                <button
+                  key={item.source}
+                  type="button"
+                  className={`chip ${active ? 'active' : ''}`}
+                  aria-pressed={active}
+                  onClick={() => {
+                    const nextBoard = declarations(item.source)[0]?.key ?? '';
+                    setDraftSource(item.source);
+                    setDraftBoard(nextBoard);
+                    setDraftOptions({});
+                    openRanking(item.source, nextBoard, draftCategory);
+                  }}
+                >
+                  {pluginText(item.manifest ?? {}, String(item.manifest?.name ?? item.source))}
+                </button>
+              );
+            })}
+          </div>
+
+          {declarations(draftSource).length > 1 ? (
+            <div className="search-scope-rail" role="group" aria-label={t('榜单')}>
+              {declarations(draftSource).map((item) => {
+                const active = draftBoard === item.key;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    className={`chip ${active ? 'active' : ''}`}
+                    aria-pressed={active}
+                    onClick={() => {
+                      setDraftBoard(item.key);
+                      setDraftOptions({});
+                      openRanking(draftSource, item.key, draftCategory);
+                    }}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+
+          {optionState.loading && draftBoard ? <p role="status" className="muted" style={{ margin: 0 }}>{t('正在加载榜单选项')}</p> : null}
+          {optionState.error ? (
+            <StatusMessage tone="danger" title={t('榜单选项读取失败')}>
+              {message(optionState.error)}
+              <button className="chip" type="button" onClick={optionState.retry}>
+                {t('重试榜单选项')}
+              </button>
+            </StatusMessage>
+          ) : null}
+          {(optionState.data?.items ?? []).length > 0 ? (
+            <div className="rankings-dynamic-options">
+              {(optionState.data?.items ?? []).map((item) => (
+                <label key={item.key} className="rankings-option-field">
+                  <span>{item.label}</span>
+                  <select
+                    aria-label={t('榜单选项：') + item.label}
+                    value={String(draftOptions[item.key] ?? item.default ?? '')}
+                    onChange={(event) => {
+                      const selected = item.values.find((value) => String(value.value) === event.target.value);
+                      const nextOpts = { ...draftOptions };
+                      if (selected) nextOpts[item.key] = selected.value;
+                      else delete nextOpts[item.key];
+                      setDraftOptions(nextOpts);
+                      openRanking(draftSource, draftBoard, draftCategory, nextOpts);
+                    }}
+                  >
+                    <option value="">{t('来源默认')}</option>
+                    {item.values.map((value) => (
+                      <option key={String(value.value)} value={String(value.value)}>
+                        {value.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               ))}
-            </select>
-          </label>
-        ))}
-        <button
-          className="primary-link"
-          disabled={!draftSource || !draftBoard || optionState.loading || Boolean(optionState.error)}
-        >
-          {t('查看榜单')}
-        </button>
-      </form>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       {optionError ? (
         <StatusMessage tone="danger" title={t('榜单条件无效')}>

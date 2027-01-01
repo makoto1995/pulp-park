@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { categoryLabels } from './browse-ui.js';
+import { categoryLabels, domainOrder } from './browse-ui.js';
 import { t } from './i18n.js';
 
 export function categoryTitle(id: string) {
@@ -18,6 +18,10 @@ export function useSiteFilters<T>(
   const term = query.trim().toLowerCase();
   const categories = new Set(rows.map(categoryOf));
   if (category) categories.add(category);
+  const orderedCategories = [
+    ...domainOrder.filter((id) => categories.has(id)),
+    ...Array.from(categories).filter((id) => !domainOrder.includes(id)).sort(),
+  ];
   const visible = rows.filter((row) => {
     const id = categoryOf(row);
     return (
@@ -37,40 +41,75 @@ export function useSiteFilters<T>(
   };
   const active = Boolean(category || term);
   const controls = (
-    <div className="form-row site-filters">
-      <input
-        type="search"
-        placeholder={t('搜索站点')}
-        aria-label={t('搜索站点')}
-        disabled={disabled}
-        value={query}
-        onChange={(event) => {
-          setQuery(event.target.value);
-          onChange?.();
-        }}
-      />
-      <select
-        aria-label={t('全部分类')}
-        value={category}
-        disabled={disabled}
-        onChange={(event) => {
-          setCategory(event.target.value);
-          onChange?.();
-        }}
-      >
-        <option value="">{t('全部分类')}</option>
-        {Array.from(categories, (id) => (
-          <option key={id} value={id}>
-            {categoryTitle(id)}
-          </option>
-        ))}
-      </select>
-      {active && (
-        <button type="button" className="chip" disabled={disabled} onClick={reset}>
-          {t('清除筛选')}
-        </button>
-      )}
-      <span role="status">{visible.length ? visible.length + ' / ' + rows.length : t('没有找到')}</span>
+    <div className="site-filters-stack">
+      <div className="site-filters-search-row">
+        <div className="search-scope-filter-input site-filters-input-wrap">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" />
+          </svg>
+          <input
+            type="search"
+            placeholder={t('搜索站点')}
+            aria-label={t('搜索站点')}
+            disabled={disabled}
+            value={query}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              onChange?.();
+            }}
+          />
+          {query ? (
+            <button
+              type="button"
+              className="search-scope-clear-mini"
+              aria-label={t('清除输入')}
+              onClick={() => {
+                setQuery('');
+                onChange?.();
+              }}
+            >
+              ×
+            </button>
+          ) : null}
+        </div>
+        <span className="muted tabular-num site-filters-count" role="status">
+          {visible.length ? `${visible.length} / ${rows.length}` : t('没有找到')}
+        </span>
+      </div>
+      {orderedCategories.length > 1 ? (
+        <div className="search-scope-rail" role="tablist" aria-label={t('全部分类')}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={!category}
+            className={`chip ${!category ? 'active' : ''}`}
+            disabled={disabled}
+            onClick={() => {
+              setCategory('');
+              onChange?.();
+            }}
+          >
+            {t('全部分类')}
+          </button>
+          {orderedCategories.map((id) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={category === id}
+              className={`chip ${category === id ? 'active' : ''}`}
+              disabled={disabled}
+              onClick={() => {
+                setCategory(id);
+                onChange?.();
+              }}
+            >
+              {categoryTitle(id)}
+            </button>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
   return { visible, controls, active, reset };

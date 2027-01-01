@@ -20,27 +20,6 @@ function useContent<T>(path:string|undefined){const [data,setData]=useState<T>()
 export function ContentImage({authorization,alt,retry=true,openOnError=false}:{authorization:MediaTokenRequest;alt:string;retry?:boolean;openOnError?:boolean}){return <div className="content-image"><CoverImage authorization={authorization} alt={alt} scope="cards" openOnError={openOnError} retryLabel={retry?t("重试图片"):t("图片加载失败")}/></div>;}
 interface WorkDetailsProps {work:Row;source:string;workId:string;readHref?:string;navigate?:(href:string)=>void;hideAuthors?:boolean;}
 function dateText(value:unknown){const text=String(value);if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(text))return text;const date=new Date(text);return Number.isFinite(date.getTime())?date.toLocaleString():text;}
-export function WorkSummary({work}:{work:Row}) {
- const voice:Record<string,string>={audioOnly:t('纯音频'),videoOnly:t('带视频'),mixed:t('音画混合'),chineseSpoken:t('中文配音'),chineseSubtitled:t('中文字幕'),foreignOriginal:t('外语原版')};
- const rawParts = [
-   work.subtitle&&work.subtitle!==work.title&&work.subtitle!==work.summary&&work.category!=='doujin'?work.subtitle:undefined,
-   voice[String(work.voiceMediaForm)],
-   voice[String(work.voiceLanguageStatus)],
-   ...(Array.isArray(work.authors)?work.authors.map(author=>typeof author==='string'?author:String((author as Row).name??(author as Row).label??'')):[]),
-   work.workCode,
-   work.language,
-   ...(Array.isArray(work.editions)?work.editions:[]),
-   work.badge,
-   work.duration!==undefined?durationText(work.duration):'',
-   typeof work.pages==='number'&&work.pages>0?work.pages+' '+t('页'):'',
-   work.rating!==undefined?t('评分')+' '+work.rating:'',
-   work.likes!==undefined?t('点赞数')+' '+work.likes:'',
-   work.views!==undefined?t('观看次数')+' '+work.views:'',
-   work.uploaded?dateText(work.uploaded):'',
- ].filter(value=>value!==undefined&&value!==null&&String(value).trim()!=='');
- const unique = [...new Set(rawParts.map(String))];
- return unique.length?<ul className="work-summary work-summary-list">{unique.map((part,index)=><li key={index} className="work-summary-item tabular-num">{part}</li>)}</ul>:null;
-}
 function countText(value:unknown){if(typeof value==='number'&&Number.isFinite(value))return new Intl.NumberFormat().format(value);const text=String(value).trim();return /^\d+$/.test(text)?new Intl.NumberFormat().format(Number(text)):String(value);}
 export function WorkFacts({work}:{work:Row}){const facts:[string,string][]=[['releaseDate',t("发行日期")],['duration',t("时长")],['director',t("导演")],['studio',t("制作商")],['publisher',t("发行商")],['rating',t("评分")],['language',t("语言")],['pages',t('页数')],['likes',t('点赞数')],['views',t('观看次数')],['uploaded',t('上传时间')],['uploader',t('上传者')],['size',t('大小')],['comments',t('评论数')]];const rows=facts.filter(([key])=>work[key]!==undefined&&work[key]!==null&&work[key]!=='');return rows.length?<dl className="work-facts">{rows.map(([key,label])=><div key={key}><dt>{label}</dt><dd>{key==='duration'?durationText(work[key]):['releaseDate','uploaded'].includes(key)?dateText(work[key]):['views','likes','comments','pages'].includes(key)?countText(work[key]):String(work[key])}</dd></div>)}</dl>:null;}
 async function resolveContentAddress(source:string,address:string,signal:AbortSignal) {
@@ -102,8 +81,8 @@ export function WorkDetails({work,source,workId,navigate,readHref,hideAuthors=fa
    {typeof domain==='string'&&domain?<a className="chip navigation-link" href={searchEdition('category',domain)} onClick={e=>open(e.currentTarget.getAttribute('href')!,e)}>{t("跨站查找版本")}</a>:null}
  </div>:null}
  {images.loading&&caps.thumbnails?<section className="work-thumbnail-section work-thumbnail-loading" aria-busy="true"><PreviewGrid title={t("页面预览")} className="work-thumbnail-grid" loading>{Array.from({length:6},(_,index)=><div className="work-thumbnail-link work-preview-skeleton" key={index} aria-hidden="true"/>)}</PreviewGrid></section>:null}
- {images.loading?<section className="work-preview-section work-preview-loading" aria-busy="true"><PreviewGrid title={t("预览图")} className="work-preview-grid" loading>{Array.from({length:6},(_,index)=><div className="work-preview-button work-preview-skeleton" key={index} aria-hidden="true"/>)}</PreviewGrid><p role="status">{t("正在读取预览图")}</p></section>:images.error?<p role="status">{images.error}<button className="chip" onClick={images.retry}>{t("重试预览图")}</button></p>:images.data?.images.length?<section className="work-preview-section"><PreviewGrid title={t("预览图")} className="work-preview-grid">{images.data.images.map((entry,index)=><figure key={index}><button type="button" className="work-preview-button" aria-label={t("查看第")+(index+1)+t("张大图")} aria-haspopup="dialog" onClick={()=>setImage(index)}><ContentImage authorization={entry.thumbnailAuthorization} alt={t("作品预览 ")+(index+1)} retry={false}/></button></figure>)}</PreviewGrid><MediaLightboxModal open={image!==undefined} title={String(work.title??t("预览图"))} items={images.data.images.map((entry,idx)=>({id:String(idx),type:'image' as const,authorization:entry.mediaAuthorization}))} index={image??0} onIndexChange={setImage} onClose={()=>setImage(undefined)}/></section>:null}
- {caps.metadataMagnets?<section className="work-magnets-section"><h2>{t("磁链")}</h2>{magnets.loading?<p role="status">{t("正在读取磁链")}</p>:magnets.error?<p role="status">{magnets.error}<button className="chip" onClick={magnets.retry}>{t("重试磁链")}</button></p>:magnets.data?.items.length?<ul className="magnet-list">{magnets.data.items.map((item,index)=><li key={index} className="magnet-row"><div className="magnet-row-main"><a href={String(item.url)} rel="noreferrer">{String(item.name||t("磁链 ")+(index+1))}</a>{item.size?<span className="muted tabular-num">{String(item.size)}</span>:null}</div><button type="button" className="chip" disabled={!navigator.clipboard} onClick={()=>void navigator.clipboard.writeText(String(item.url)).then(()=>showToast(t('已复制'),'success')).catch(()=>undefined)}>{t("复制磁链")}</button></li>)}</ul>:<p>{t("暂无磁链。")}</p>}</section>:null}
+ {images.loading?<section className="work-preview-section work-preview-loading" aria-busy="true"><PreviewGrid title={t("预览图")} className="work-preview-grid" loading>{Array.from({length:6},(_,index)=><div className="work-preview-button work-preview-skeleton" key={index} aria-hidden="true"/>)}</PreviewGrid><p role="status">{t("正在读取预览图")}</p></section>:images.error?<p role="status">{images.error}<button className="chip" onClick={images.retry}>{t("重试预览图")}</button></p>:Array.isArray(images.data?.images)&&images.data.images.length?<section className="work-preview-section"><PreviewGrid title={t("预览图")} className="work-preview-grid">{images.data.images.map((entry,index)=><figure key={index}><button type="button" className="work-preview-button" aria-label={t("查看第")+(index+1)+t("张大图")} aria-haspopup="dialog" onClick={()=>setImage(index)}><ContentImage authorization={entry.thumbnailAuthorization} alt={t("作品预览 ")+(index+1)} retry={false}/></button></figure>)}</PreviewGrid><MediaLightboxModal open={image!==undefined} title={String(work.title??t("预览图"))} items={images.data.images.map((entry,idx)=>({id:String(idx),type:'image' as const,authorization:entry.mediaAuthorization}))} index={image??0} onIndexChange={setImage} onClose={()=>setImage(undefined)}/></section>:null}
+ {caps.metadataMagnets?<section className="work-magnets-section"><h2>{t("磁链")}</h2>{magnets.loading?<p role="status">{t("正在读取磁链")}</p>:magnets.error?<p role="status">{magnets.error}<button className="chip" onClick={magnets.retry}>{t("重试磁链")}</button></p>:Array.isArray(magnets.data?.items)&&magnets.data.items.length?<ul className="magnet-list">{magnets.data.items.map((item,index)=><li key={index} className="magnet-row"><div className="magnet-row-main"><a href={String(item.url)} rel="noreferrer">{String(item.name||t("磁链 ")+(index+1))}</a>{item.size?<span className="muted tabular-num">{String(item.size)}</span>:null}</div><button type="button" className="chip" disabled={!navigator.clipboard} onClick={()=>void navigator.clipboard.writeText(String(item.url)).then(()=>showToast(t('已复制'),'success')).catch(()=>undefined)}>{t("复制磁链")}</button></li>)}</ul>:<p>{t("暂无磁链。")}</p>}</section>:null}
  {caps.comments&&work.commentsAvailable!==false?<details key={base} className="detail-secondary" onToggle={e=>{if(e.currentTarget.open)setOpenedComments(base);}}>
  <summary>{t("评论")}</summary>{openedComments===base?<CommentsPanel source={source} workId={workId} context={commentContext}/>:null}</details>:null}
  {(caps.related||Array.isArray(work.related))?<RelatedPanel key={base+':'+Boolean(caps.related)} source={source} workId={workId} initial={work.related} remote={caps.related===true} navigate={navigate}/>:null}
@@ -173,12 +152,13 @@ function CommentLink({source,address,children}:{source:string;address:string;chi
   return <><a href={address} target="_blank" rel="noreferrer" onClick={open} onAuxClick={open}>{children}</a>{error?<span role="alert">{error}</span>:null}</>;
 }
 
-function CommentBody({blocks,source}:{blocks:Row[];source:string}){return <>{blocks.map((block,index)=>block.type==='image'?<ContentImage key={index} openOnError authorization={block.mediaAuthorization as MediaTokenRequest} alt={t("评论图片")}/>:block.type==='link'?<CommentLink key={index} source={source} address={String(block.url)}>{String(block.text)}</CommentLink>:block.type==='quote'?<blockquote key={index}>{String(block.text)}</blockquote>:<span key={index} style={{whiteSpace:'pre-wrap'}}>{String(block.text??'')}</span>)}</>;}
+function CommentBody({blocks,source}:{blocks:Row[];source:string}){const safeBlocks=Array.isArray(blocks)?blocks:[];return <>{safeBlocks.map((block,index)=>block.type==='image'?<ContentImage key={index} openOnError authorization={block.mediaAuthorization as MediaTokenRequest} alt={t("评论图片")}/>:block.type==='link'?<CommentLink key={index} source={source} address={String(block.url)}>{String(block.text)}</CommentLink>:block.type==='quote'?<blockquote key={index}>{String(block.text)}</blockquote>:<span key={index} style={{whiteSpace:'pre-wrap'}}>{String(block.text??'')}</span>)}</>;}
 function CommentText({blocks,source}:{blocks:Row[];source:string}) {
+ const safeBlocks=Array.isArray(blocks)?blocks:typeof blocks==='string'?[{type:'text',text:blocks}]:[];
  const [expanded,setExpanded]=useState(false);
  let remaining=800;
  const preview:Row[]=[];
- for(const block of blocks){
+ for(const block of safeBlocks){
    const text=String(block.text??'');
    if(remaining>0){
      let end=Math.min(text.length,remaining);
@@ -188,7 +168,7 @@ function CommentText({blocks,source}:{blocks:Row[];source:string}) {
    remaining-=text.length;
  }
  const long=remaining<0;
- return <><CommentBody source={source} blocks={long&&!expanded?preview:blocks}/>{long?<button type="button" className="chip" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>{t(expanded?'收起':'展开全文')}</button>:null}</>;
+ return <><CommentBody source={source} blocks={long&&!expanded?preview:safeBlocks}/>{long?<button type="button" className="chip" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>{t(expanded?'收起':'展开全文')}</button>:null}</>;
 }
 export function CommentsPanel({source,workId,context={}}:{source:string;workId:string;context?:Row}){
  const [sort,setSort]=useState('default'), [items,setItems]=useState<Row[]>([]);

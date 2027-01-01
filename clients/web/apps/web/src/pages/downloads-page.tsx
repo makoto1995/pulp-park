@@ -8,11 +8,13 @@ import { ImportComic } from '../data-controls.js';
 import { CoverImage } from '../cover-image.js';
 import {
   DownloadLabelManager,
+  EhViewerEnrichSection,
   ExternalDirectoryImportPanel,
   MoveDownloadLabelPanel,
   NovelImportPanel,
 } from '../external-import-controls.js';
 import { FileActionsDialog } from '../file-actions-dialog.js';
+import { lookupTagTranslation, useTagPacksMap } from '../language-tools.js';
 import { t } from '../i18n.js';
 import { usePreferences } from '../preferences.js';
 import { useBackDismissable, useDownloadTelemetry } from '../native.js';
@@ -236,9 +238,75 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
     navigate('/downloads' + (next.size ? '?' + next : ''), true);
   };
 
+  const tagPackSources = [
+    ...new Set([
+      ...items.map((item) => item.source),
+      ...(items.some((item) => item.source === 'local' || item.source === '_local') ? ['ehentai'] : []),
+    ]),
+  ];
+  const tagPacks = useTagPacksMap(tagPackSources);
+
+  const queryTokens = query
+    .trim()
+    .toLocaleLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+
+  const getMatchedTags = (item: DownloadTask): Array<{ raw: string; display: string }> => {
+    if (!queryTokens.length || !item.tags?.length) return [];
+    const matched: Array<{ raw: string; display: string }> = [];
+    for (const raw of item.tags) {
+      const lower = raw.toLocaleLowerCase();
+      const colon = lower.indexOf(':');
+      const bare = colon > 0 ? lower.slice(colon + 1) : lower;
+      const translated = lookupTagTranslation(tagPacks, item.source, raw);
+      const transLower = translated.toLocaleLowerCase();
+      if (queryTokens.some((tok) => lower.includes(tok) || bare.includes(tok) || (transLower && transLower.includes(tok)))) {
+        matched.push({ raw, display: translated || (colon > 0 ? raw.slice(colon + 1) : raw) });
+        if (matched.length >= 3) break;
+      }
+    }
+    return matched;
+  };
+
+  const ehMissingTagsCount = new Set(
+    items
+      .filter(
+        (item) =>
+          (item.source === 'local' || item.source === '_local') &&
+          (item.externalFormat === 'ehviewer' || item.workId.startsWith('eh-') || Boolean(item.ehGid)) &&
+          (!item.tags || item.tags.length === 0),
+      )
+      .map((item) => item.workId),
+  ).size;
+
+  const matchesQuery = (item: DownloadTask) => {
+    if (!queryTokens.length) return true;
+    const tagStrings: string[] = [];
+    if (item.tags?.length) {
+      for (const raw of item.tags) {
+        tagStrings.push(raw);
+        const translated = lookupTagTranslation(tagPacks, item.source, raw);
+        if (translated) tagStrings.push(translated);
+      }
+    }
+    const haystack = [
+      item.workTitle,
+      item.chapterTitle,
+      item.workId,
+      item.downloadLabel ?? '',
+      sourceLabel(item.source),
+      ...(item.authors ?? []),
+      ...tagStrings,
+    ]
+      .join(' ')
+      .toLocaleLowerCase();
+    return queryTokens.every((tok) => haystack.includes(tok));
+  };
+
   const visible = items.filter(
     (item) =>
-      (!query || [item.workTitle, item.chapterTitle, item.workId, item.downloadLabel ?? ''].join(' ').toLocaleLowerCase().includes(query.toLocaleLowerCase())) &&
+      matchesQuery(item) &&
       (!kind || item.mediaKind === kind) &&
       (!status || item.status === status) &&
       (!source || item.source === source) &&
@@ -607,8 +675,8 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
         <input
           type="search"
           className="dl-toolbar-search"
-          aria-label={t('搜索')}
-          placeholder={t('搜索')}
+          aria-label={t('搜索标题、标签、作者')}
+          placeholder={t('搜索标题、标签、作者')}
           value={query}
           onChange={(event) => filter('q', event.target.value)}
         />
@@ -731,6 +799,15 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
               </button>
             </div>
           ) : null}
+          {ehMissingTagsCount > 0 ? (
+            <EhViewerEnrichSection
+              missingCount={ehMissingTagsCount}
+              onEnriched={() => {
+                setLabelRevision((v) => v + 1);
+                retry();
+              }}
+            />
+          ) : null}
         </div>
       </AdaptiveSheet>
 
@@ -748,6 +825,7 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
           />
           {importTab === 'directory' ? (
             <ExternalDirectoryImportPanel
+              ehMissingTagsCount={ehMissingTagsCount}
               onDone={() => {
                 setLabelRevision((v) => v + 1);
                 retry();
@@ -1298,6 +1376,19 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
                         {head.downloadLabel ? <span className="download-label-tag">{head.downloadLabel}</span> : null}
                       </p>
 
+                      {(() => {
+                        const matchedTags = getMatchedTags(single);
+                        return matchedTags.length > 0 ? (
+                          <div className="dl-matched-tags" aria-label={t('命中标签')}>
+                            {matchedTags.map((mt) => (
+                              <span key={mt.raw} className="dl-matched-tag" title={mt.raw}>
+                                #{mt.display}
+                              </span>
+                            ))}
+                          </div>
+                        ) : null;
+                      })()}
+
                       {showMeter ? (
                         <div className="download-inline-meter" aria-label={t('下载进度')}>
                           <span className="download-inline-meter-track">
@@ -1463,6 +1554,18 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
                       {activeSpeed > 0 ? <span>· {size(activeSpeed)}/s</span> : null}
                       {head.downloadLabel ? <span className="download-label-tag">{head.downloadLabel}</span> : null}
                     </p>
+                    {(() => {
+                      const matchedTags = getMatchedTags(head);
+                      return matchedTags.length > 0 ? (
+                        <div className="dl-matched-tags" aria-label={t('命中标签')}>
+                          {matchedTags.map((mt) => (
+                            <span key={mt.raw} className="dl-matched-tag" title={mt.raw}>
+                              #{mt.display}
+                            </span>
+                          ))}
+                        </div>
+                      ) : null;
+                    })()}
                     {progressPct < 100 ? (
                       <div className="download-inline-meter" aria-label={t('下载进度')}>
                         <span className="download-inline-meter-track">

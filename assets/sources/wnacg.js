@@ -52,7 +52,7 @@
       "ru": {"3D漫画": "3D-комиксы", "AI图集": "Галереи ИИ", "CG画集": "Сборники CG-иллюстраций", "今年": "В этом году", "单行本": "Тома манги", "单行本（日文）": "Тома манги (японский)", "单行本（汉化）": "Тома манги (перевод на китайский)", "单行本（英文）": "Тома манги (английский)", "可搜索作品名、作者；支持 tag:标签 和 WNACG 编号直达。输入 tag:全彩 tag:原創 可同时匹配两个标签。": "Ищите по названию или автору; используйте tag:тег для поиска по тегу или ID WNACG для прямого открытия произведения. Введите tag:全彩 tag:原創 для поиска по обоим тегам.", "同人志（日文）": "Додзинси (японский)", "同人志（汉化）": "Додзинси (перевод на китайский)", "同人志（英文）": "Додзинси (английский)", "汉化漫画与图集，支持多话合集和自动切换线路": "Комиксы в переводе на китайский и галереи, сборники из нескольких глав и автоматическое переключение серверов", "短篇（日文）": "Короткие истории (японский)", "短篇（汉化）": "Короткие истории (перевод на китайский)", "短篇（英文）": "Короткие истории (английский)", "绅士漫画": "WNACG", "韩漫合集": "Сборники манхвы"},
       "ar": {"3D漫画": "قصص مصورة ثلاثية الأبعاد", "AI图集": "معارض صور بالذكاء الاصطناعي", "CG画集": "مجموعات رسومات CG", "今年": "هذا العام", "单行本": "مجلدات مانغا", "单行本（日文）": "مجلدات مانغا (اليابانية)", "单行本（汉化）": "مجلدات مانغا (مترجمة إلى الصينية)", "单行本（英文）": "مجلدات مانغا (الإنجليزية)", "可搜索作品名、作者；支持 tag:标签 和 WNACG 编号直达。输入 tag:全彩 tag:原創 可同时匹配两个标签。": "ابحث بالعنوان أو المؤلف؛ استخدم tag:وسم للبحث بالوسوم أو معرّف WNACG لفتح العمل مباشرة. اكتب ‎tag:全彩 tag:原創‎ لمطابقة الوسمين.", "同人志（日文）": "دوجينشي (اليابانية)", "同人志（汉化）": "دوجينشي (مترجم إلى الصينية)", "同人志（英文）": "دوجينشي (الإنجليزية)", "汉化漫画与图集，支持多话合集和自动切换线路": "قصص مصورة مترجمة إلى الصينية ومعارض صور، مع مجموعات متعددة الفصول وتبديل تلقائي للخوادم", "短篇（日文）": "قصص قصيرة (اليابانية)", "短篇（汉化）": "قصص قصيرة (مترجمة إلى الصينية)", "短篇（英文）": "قصص قصيرة (الإنجليزية)", "绅士漫画": "WNACG", "韩漫合集": "مجموعات مانهوا"},
     },
-    key: 'wnacg', name: '绅士漫画', version: '0.0.12', minAppVersion: '0.9.2', type: 'comic', category: 'doujin', color: '#E86F9C',
+    key: 'wnacg', name: '绅士漫画', version: '0.0.13', minAppVersion: '0.9.2', type: 'comic', category: 'doujin', color: '#E86F9C',
     description: '汉化漫画与图集，支持多话合集和自动切换线路',
     homepage: 'https://www.wnacg.com', language: 'multi',
     domains: ['wnacg.com', 'wnacg.ru', 'wn001.cfd', 'wn002.cfd', 'wn10.cfd', 'wnacg01.link', 'wnacg02.link'],
@@ -240,6 +240,59 @@
         });
       }
       return { items, ...pageInfo(doc, origin, page) };
+    },
+
+    async favoriteFolders() {
+      const st = await this.account.status.call(this);
+      if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+      const { doc } = await this.request('/users-users_fav.html', (html, origin) => {
+        if (/users-check_login|name=["']login_name["']/i.test(html)) throw Park.error('LOGIN_REQUIRED', '需要登录');
+        return { doc: Park.html.parse(html), origin };
+      });
+      const folders = [{ id: '0', name: '默认收藏夹' }];
+      const seen = new Set(['0']);
+      for (const el of doc.querySelectorAll('a[href*="users-users_fav"], select option')) {
+        const href = el.getAttribute('href') || '';
+        const id = el.tagName?.toLowerCase() === 'option'
+          ? (el.getAttribute('value') || '').trim()
+          : /users-users_fav(?:-page-\d+)?-c-(\d+)\.html/.exec(href)?.[1] || '';
+        if (!/^\d+$/.test(id) || seen.has(id)) continue;
+        const name = text(el);
+        if (!name) continue;
+        seen.add(id);
+        folders.push({ id, name });
+      }
+      return folders;
+    },
+
+    async favorites({ folder = '0', page = 1 } = {}) {
+      const st = await this.account.status.call(this);
+      if (!st.loggedIn) throw Park.error('LOGIN_REQUIRED', '需要登录');
+      const p = Math.max(1, Math.floor(Number(page) || 1));
+      const cid = /^\d+$/.test(String(folder || '0')) ? String(folder || '0') : '0';
+      const path = `/users-users_fav-page-${p}-c-${cid}.html`;
+      const { doc, origin } = await this.request(path, (html, origin) => {
+        if (/users-check_login|name=["']login_name["']/i.test(html)) throw Park.error('LOGIN_REQUIRED', '需要登录');
+        return { doc: Park.html.parse(html), origin };
+      });
+      const items = [];
+      const seen = new Set();
+      for (const card of doc.querySelectorAll('.gallary_item, .asTB, .fav_item, li')) {
+        const anchor = card.querySelector('a[href*="photos-index-aid-"]');
+        const id = /\/photos-index-aid-(\d+)\.html/.exec(anchor?.getAttribute('href') || '')?.[1];
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        const img = card.querySelector('img');
+        const title = text(card.querySelector('.title a, .l_title a, h3 a') || anchor) || id;
+        items.push({
+          id,
+          title,
+          cover: imageUrl(img?.getAttribute('data-original') || img?.getAttribute('src'), origin),
+          url: `${origin}/photos-index-aid-${id}.html`,
+        });
+      }
+      const info = pageInfo(doc, origin, p);
+      return { items, page: p, hasNext: Boolean(info.hasNext && items.length > 0) };
     },
 
     async feed(key, { page = 1, cursor, options = {} } = {}) {

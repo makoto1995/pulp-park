@@ -33,6 +33,9 @@ export function SearchBox({
   filters = '',
   historyCategory,
   onSearch,
+  onValueChange,
+  showTools = false,
+  showDropdownHistory = true,
 }: {
   navigate: (to: string) => void;
   initial?: string;
@@ -42,6 +45,9 @@ export function SearchBox({
   filters?: string;
   historyCategory?: string;
   onSearch?: (query: string) => void;
+  onValueChange?: (value: string) => void;
+  showTools?: boolean;
+  showDropdownHistory?: boolean;
 }) {
   const { incognito, allowSuggestions, recordInput } = useSearchInputPrivacy();
   const prefs = usePreferences();
@@ -54,28 +60,39 @@ export function SearchBox({
 
   useEffect(() => {
     setValue(initial);
+    onValueChange?.(initial);
   }, [initial, scope, source, view]);
 
   const [historyError, setHistoryError] = useState(false);
   const inSearch = location.pathname === '/search';
   const category = historyCategory ?? (inSearch ? new URLSearchParams(location.search).get('category') ?? '' : '');
-  const bucket = source ? ['source',source] : domainOrder.includes(category) ? ['domain',category] : ['all'];
+  const bucket = source ? ['source', source] : domainOrder.includes(category) ? ['domain', category] : ['all'];
   const buckets = useMemo(() => {
-    try { return keywordHistoryBuckets(prefs.settings.searchHistories, prefs.settings.searchHistory); }
-    catch { return undefined; } // Leave malformed legacy data alone; searching itself still works.
-  }, [prefs.settings.searchHistories,prefs.settings.searchHistory]);
+    try {
+      return keywordHistoryBuckets(prefs.settings.searchHistories, prefs.settings.searchHistory);
+    } catch {
+      return undefined;
+    } // Leave malformed legacy data alone; searching itself still works.
+  }, [prefs.settings.searchHistories, prefs.settings.searchHistory]);
   const canRemember = incognito === false && prefs.ready && Boolean(buckets);
   const historyItems = canRemember ? buckets?.[JSON.stringify(bucket)] ?? [] : [];
   const privateMode = useRef(incognito);
   privateMode.current = incognito;
-  const editHistory = async (operation: 'remember'|'remove'|'clear', word?: string) => {
+
+  const editHistory = async (operation: 'remember' | 'remove' | 'clear', word?: string) => {
     if (incognito === true || (operation !== 'remember' && !canRemember)) return false;
     setHistoryError(false);
     try {
-      const {saved} = await request<{saved:boolean}>('/api/v1/search/history/edit', {method:'POST',body:JSON.stringify({operation,word,bucket})});
+      const { saved } = await request<{ saved: boolean }>('/api/v1/search/history/edit', {
+        method: 'POST',
+        body: JSON.stringify({ operation, word, bucket }),
+      });
       if (saved) window.dispatchEvent(new Event('hp:invalidate'));
       return saved;
-    } catch { setHistoryError(true); return false; }
+    } catch {
+      setHistoryError(true);
+      return false;
+    }
   };
 
   const recordHistory = (term: string) => {
@@ -83,10 +100,13 @@ export function SearchBox({
     if (!clean || privateMode.current === true) return;
     // A fast first submit may precede preference hydration. Only the server knows
     // whether it is an ordinary search; never put an unconfirmed term on disk.
-    void editHistory('remember', clean).then(saved => {
+    void editHistory('remember', clean).then((saved) => {
       if (!saved || privateMode.current !== false) return;
-      try { sessionStorage.setItem('hp-last-search', JSON.stringify({ q: clean, scope, source, view, filters })); }
-      catch { /* Optional sessionStorage */ }
+      try {
+        sessionStorage.setItem('hp-last-search', JSON.stringify({ q: clean, scope, source, view, filters }));
+      } catch {
+        /* Optional sessionStorage */
+      }
     });
   };
 
@@ -104,7 +124,8 @@ export function SearchBox({
           '&source=' +
           encodeURIComponent(source) +
           '&view=' +
-          encodeURIComponent(view) + (inSearch ? searchSelectionQuery() : ''),
+          encodeURIComponent(view) +
+          (inSearch ? searchSelectionQuery() : ''),
       );
     }
   };
@@ -158,8 +179,9 @@ export function SearchBox({
     return () => document.removeEventListener('pointerdown', onPointerDown);
   }, []);
 
+  const showHistoryInDropdown = showDropdownHistory && !value.trim() && historyItems.length > 0;
   const showDropdown =
-    focused && !composing && (resolved.length > 0 || suggestions.length > 0 || (!value.trim() && historyItems.length > 0));
+    focused && !composing && (resolved.length > 0 || suggestions.length > 0 || showHistoryInDropdown);
 
   return (
     <div ref={wrapRef} className="search-combobox-wrap">
@@ -178,7 +200,11 @@ export function SearchBox({
           onFocus={() => setFocused(true)}
           onCompositionStart={() => setComposing(true)}
           onCompositionEnd={() => setComposing(false)}
-          onChange={(event) => { recordInput(); setValue(event.target.value); }}
+          onChange={(event) => {
+            recordInput();
+            setValue(event.target.value);
+            onValueChange?.(event.target.value);
+          }}
           placeholder={t('搜索作品、标签或番号')}
           aria-label={t('搜索关键词')}
           autoComplete="off"
@@ -186,10 +212,11 @@ export function SearchBox({
         {value ? (
           <button
             type="button"
-            className="chip ghost-button"
+            className="search-box-clear"
             aria-label={t('清除输入')}
             onClick={() => {
               setValue('');
+              onValueChange?.('');
               setSuggestions([]);
               setResolved([]);
             }}
@@ -201,28 +228,32 @@ export function SearchBox({
           {t('搜索')}
         </button>
       </form>
-      <SearchTools
-        requestSuggestions={false}
-        keyword={composing ? '' : value}
-        source={effectiveSource}
-        navigate={navigate}
-        search={(keyword, keywords) => {
-          recordHistory(keyword);
-          setFocused(false);
-          navigate(
-            '/search?q=' +
-              encodeURIComponent(keyword) +
-              '&scope=' +
-              encodeURIComponent(scope) +
-              '&source=' +
-              encodeURIComponent(source) +
-              '&filters=' +
-              encodeURIComponent(filters) +
-              (keywords ? '&keywords=' + encodeURIComponent(JSON.stringify(keywords)) : '') +
-              searchSelectionQuery(),
-          );
-        }}
-      />
+
+      {showTools ? (
+        <SearchTools
+          requestSuggestions={false}
+          keyword={composing ? '' : value}
+          source={effectiveSource}
+          navigate={navigate}
+          search={(keyword, keywords) => {
+            recordHistory(keyword);
+            setFocused(false);
+            navigate(
+              '/search?q=' +
+                encodeURIComponent(keyword) +
+                '&scope=' +
+                encodeURIComponent(scope) +
+                '&source=' +
+                encodeURIComponent(source) +
+                '&filters=' +
+                encodeURIComponent(filters) +
+                (keywords ? '&keywords=' + encodeURIComponent(JSON.stringify(keywords)) : '') +
+                searchSelectionQuery(),
+            );
+          }}
+        />
+      ) : null}
+
       {historyError ? <p role="alert">{t('请求失败，请稍后重试。')}</p> : null}
 
       {showDropdown ? (
@@ -252,7 +283,7 @@ export function SearchBox({
             ) : null,
           )}
 
-          {!value.trim() && historyItems.length > 0 ? (
+          {showHistoryInDropdown ? (
             <section>
               <div className="section-header" style={{ marginBottom: 8 }}>
                 <small className="muted">{t('最近搜索')}</small>
@@ -264,11 +295,20 @@ export function SearchBox({
                   {t('清空')}
                 </button>
               </div>
-              <div className="tag-row" style={{ margin: 0 }}>
+              <div className="search-history-list">
                 {historyItems.map((term) => (
-                  <span key={term}>
-                    <button type="button" className="chip" onClick={() => commitSearch(term)}>{term}</button>
-                    <button type="button" className="chip" aria-label={t('删除')+' '+term} onClick={() => void editHistory('remove', term)}>×</button>
+                  <span key={term} className="search-history-chip">
+                    <button type="button" className="search-history-term" onClick={() => commitSearch(term)}>
+                      {term}
+                    </button>
+                    <button
+                      type="button"
+                      className="search-history-remove"
+                      aria-label={t('删除') + ' ' + term}
+                      onClick={() => void editHistory('remove', term)}
+                    >
+                      ×
+                    </button>
                   </span>
                 ))}
               </div>

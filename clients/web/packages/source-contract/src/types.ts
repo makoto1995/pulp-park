@@ -28,6 +28,9 @@ export type CapabilityName =
   | 'metadataMagnets'
   | 'comments'
   | 'interaction'
+  | 'favorites'
+  | 'favoriteFolders'
+  | 'favoriteTarget'
   | 'related'
   | 'resolveLink'
   | 'textChapter'
@@ -68,6 +71,9 @@ export type PluginCapability =
   | { kind: 'metadataMagnets'; method: 'metadataMagnets'; metadataOnly: true }
   | { kind: 'comments'; method: 'comments' }
   | { kind: 'interaction'; method: 'interaction' }
+  | { kind: 'favorites'; method: 'favorites' }
+  | { kind: 'favoriteFolders'; method: 'favoriteFolders' }
+  | { kind: 'favoriteTarget'; method: 'interaction' }
   | { kind: 'related'; method: 'related' }
   | { kind: 'resolveLink'; method: 'resolveLink' }
   | { kind: 'textChapter'; method: 'textChapter' }
@@ -318,6 +324,9 @@ export const CAPABILITY_NAMES: readonly CapabilityName[] = [
   'metadataMagnets',
   'comments',
   'interaction',
+  'favorites',
+  'favoriteFolders',
+  'favoriteTarget',
   'related',
   'resolveLink',
   'textChapter',

@@ -18,11 +18,12 @@ export function StorageControls() {
     void api.storage().then(setStats).catch(() => undefined);
   }, []);
 
-  const size = (value: number) => {
-    if (value >= 1073741824) return (value / 1073741824).toFixed(1) + ' GiB';
-    if (value >= 1048576) return (value / 1048576).toFixed(1) + ' MiB';
-    if (value >= 1024) return (value / 1024).toFixed(1) + ' KiB';
-    return value + ' B';
+  const size = (value: number | undefined) => {
+    const num = typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0;
+    if (num >= 1073741824) return (num / 1073741824).toFixed(1) + ' GiB';
+    if (num >= 1048576) return (num / 1048576).toFixed(1) + ' MiB';
+    if (num >= 1024) return (num / 1024).toFixed(1) + ' KiB';
+    return num + ' B';
   };
 
   const siteName = (site: Source) => (typeof site.manifest?.name === 'string' ? site.manifest.name : site.source);
@@ -132,18 +133,22 @@ export function StorageControls() {
         </dl>
       ) : null}
 
-      <div className="action-row">
-        <button type="button" className="chip" disabled={busy} onClick={() => void clear(clearBrowserBrowseCache)}>
-          {t('清除主页数据缓存')}
+      <div className="settings-action-list">
+        <button type="button" className="settings-nav-row" disabled={busy} onClick={() => void clear(clearBrowserBrowseCache)}>
+          <span>{t('清除主页数据缓存')}</span>
+          <span className="settings-nav-row-meta">{t('清除')}</span>
         </button>
-        <button type="button" className="chip" disabled={busy} onClick={() => void clear(clearBrowserCoverCache)}>
-          {t('清除封面缓存')}
+        <button type="button" className="settings-nav-row" disabled={busy} onClick={() => void clear(clearBrowserCoverCache)}>
+          <span>{t('清除封面缓存')}</span>
+          <span className="settings-nav-row-meta">{t('清除')}</span>
         </button>
-        <button type="button" className="chip" disabled={busy} onClick={() => void chooseSite()}>
-          {t('清除某个站点的 Cookie')}
+        <button type="button" className="settings-nav-row" disabled={busy} onClick={() => void chooseSite()}>
+          <span>{t('清除某个站点的 Cookie')}</span>
+          <span className="settings-nav-row-meta" aria-hidden="true">›</span>
         </button>
-        <button type="button" className="chip danger-action" disabled={busy} onClick={() => void deleteRead()}>
-          {t('删除已读章节的下载')}
+        <button type="button" className="settings-nav-row is-danger" disabled={busy} onClick={() => void deleteRead()}>
+          <span>{t('删除已读章节的下载')}</span>
+          <span className="settings-nav-row-meta">{t('删除')}</span>
         </button>
       </div>
 

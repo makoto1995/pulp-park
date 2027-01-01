@@ -53,7 +53,7 @@ Park.register({
   },
   key: 'nhentai',
   name: 'nhentai',
-  version: '0.0.15', minAppVersion: '0.10.5',
+  version: '0.0.16', minAppVersion: '0.10.5',
   type: 'comic',
   category: 'doujin',
   color: '#ED2553',
@@ -237,6 +237,41 @@ Park.register({
     if (favorites.min !== undefined) clauses.push(`favorites:>=${favorites.min}`);
     if (favorites.max !== undefined) clauses.push(`favorites:<=${favorites.max}`);
     return clauses;
+  },
+
+  async favorites({ page = 1 } = {}) {
+    const p = Math.max(1, Math.floor(Number(page) || 1));
+    const cookies = await this.cookies.get('https://nhentai.net');
+    if (!cookies || !cookies.sessionid) throw Park.error('LOGIN_REQUIRED', '需要登录');
+    const res = await this.http.get('https://nhentai.net/favorites/', {
+      params: p > 1 ? { page: p } : {},
+      headers: { Accept: 'text/html' },
+    });
+    if (res.status === 401 || res.status === 403 || /\/login\//i.test(res.url || '')) {
+      throw Park.error('LOGIN_REQUIRED', '需要登录');
+    }
+    this.http.ensureOk(res);
+    const doc = Park.html.parse(res.body || '');
+    const items = [];
+    const seen = new Set();
+    for (const card of doc.querySelectorAll('.gallery')) {
+      const a = card.querySelector('a.cover[href], a[href*="/g/"]');
+      const m = /\/g\/(\d+)\/?/.exec(a?.getAttribute('href') || '');
+      if (!m || seen.has(m[1])) continue;
+      seen.add(m[1]);
+      const img = card.querySelector('img');
+      let cover = img?.getAttribute('data-src') || img?.getAttribute('src') || '';
+      if (cover.startsWith('//')) cover = 'https:' + cover;
+      const title = Park.html.text(card.querySelector('.caption')) || m[1];
+      items.push({
+        id: m[1],
+        title,
+        cover,
+        url: `https://nhentai.net/g/${m[1]}/`,
+      });
+    }
+    const hasNext = Boolean(doc.querySelector('.pagination a.next, a[rel="next"]'));
+    return { items, page: p, hasNext: hasNext && items.length > 0 };
   },
 
   async feed(key, req) {

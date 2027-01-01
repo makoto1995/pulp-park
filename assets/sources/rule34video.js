@@ -114,7 +114,7 @@ Park.register({
       "我的收藏": "المفضلة",
     },
   },
-  key: 'rule34video', name: 'Rule34Video', version: '0.0.15', minAppVersion: '0.13.6', type: 'video', category: 'anime',
+  key: 'rule34video', name: 'Rule34Video', version: '0.0.16', minAppVersion: '0.13.6', type: 'video', category: 'anime',
   language: 'en', color: '#88AA44', homepage: 'https://rule34video.com',
   description: '同人动画与游戏角色短片（R34Video），支持账号登录、收藏、评分榜、搜索和多清晰度 MP4',
   domains: ['rule34video.com'], network: {mode: 'native', vpnHint: true},
@@ -359,6 +359,48 @@ Park.register({
     }
     const result = await this.page(url), items = this.cards(result.doc), cursor = this.nextPage(result.doc, result.url, page + 1, keyword);
     return {items, page, hasNext: !!cursor, cursor};
+  },
+  async favoriteFolders() {
+    const cookies = await this.cookies.get(this.BASE + '/');
+    if (!Object.keys(cookies || {}).some(k => /^(?:PHPSESSID|kt_member)$/i.test(k) && cookies[k])) {
+      throw Park.error('LOGIN_REQUIRED', '请先登录 Rule34Video 后查看收藏');
+    }
+    const folders = [{id: 'favourites', name: '我的收藏'}];
+    try {
+      const {html, doc, url} = await this.page(this.BASE + '/my/playlists/');
+      if (this.isLoggedOutPage(url, html, doc)) {
+        throw Park.error('LOGIN_REQUIRED', '请先登录 Rule34Video 后查看收藏');
+      }
+      const seen = new Set(['favourites']);
+      for (const a of doc.querySelectorAll('a[href*="/playlists/"], a[href*="/my/playlists/"]')) {
+        const u = this.siteUrl(a.getAttribute('href'));
+        const m = u && /^\/(?:my\/)?playlists\/(\d+(?:\/[a-z0-9-]+)?)\/?$/i.exec(u.pathname);
+        if (!m) continue;
+        const id = 'playlist:' + u.pathname;
+        if (seen.has(id)) continue;
+        const name = Park.html.text(a.querySelector('.title, h2, h3, span') || a).replace(/\s+/g, ' ').trim();
+        if (!name) continue;
+        seen.add(id);
+        folders.push({id, name});
+      }
+    } catch (e) {
+      if (e?.code === 'LOGIN_REQUIRED') throw e;
+    }
+    return folders;
+  },
+  async favorites({folder, page = 1} = {}) {
+    const cookies = await this.cookies.get(this.BASE + '/');
+    if (!Object.keys(cookies || {}).some(k => /^(?:PHPSESSID|kt_member)$/i.test(k) && cookies[k])) {
+      throw Park.error('LOGIN_REQUIRED', '请先登录 Rule34Video 后查看收藏');
+    }
+    const spec = String(folder || 'favourites');
+    if (spec.startsWith('playlist:')) {
+      const path = spec.slice(9);
+      if (!/^\/(?:my\/)?playlists\/[a-z0-9/_-]+\/?$/i.test(path)) throw Park.error('CONFIG', '播放列表路径无效');
+      const normalized = path.endsWith('/') ? path : path + '/';
+      return this.pathFeed(normalized, {page}, true);
+    }
+    return this.pathFeed('/my/favourites/videos/', {page}, true);
   },
   async feed(key, req = {}) {
     if (key === 'latest') return this.pathFeed('/latest-updates/', req);
