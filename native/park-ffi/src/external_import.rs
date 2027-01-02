@@ -1152,7 +1152,98 @@ pub struct EhViewerDbRecord {
     pub category: Option<String>,
     pub uploader: Option<String>,
     pub label: Option<String>,
+    pub posted: Option<String>,
     pub tags: Vec<String>,
+}
+
+fn unix_secs_to_iso8601(secs: i64) -> Option<String> {
+    if !(946_684_800..=4_102_444_800).contains(&secs) {
+        return None;
+    }
+    let days = secs.div_euclid(86_400);
+    let rem = secs.rem_euclid(86_400);
+    let hour = rem / 3_600;
+    let minute = (rem % 3_600) / 60;
+    let second = rem % 60;
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = y + if m <= 2 { 1 } else { 0 };
+    Some(format!(
+        "{year:04}-{m:02}-{d:02}T{hour:02}:{minute:02}:{second:02}Z"
+    ))
+}
+
+/// Normalizes upload/release timestamps (Unix seconds/ms, `YYYY-MM-DD HH:MM`, `YYYY-MM-DD`, ISO 8601)
+/// into a comparable ISO-8601 string.
+pub fn normalize_uploaded_at(raw: &str) -> Option<String> {
+    let s = raw.trim();
+    if s.is_empty() {
+        return None;
+    }
+    if s.chars().all(|c| c.is_ascii_digit()) {
+        if let Ok(num) = s.parse::<i64>() {
+            let secs = if num > 100_000_000_000 { num / 1000 } else { num };
+            return unix_secs_to_iso8601(secs);
+        }
+    }
+    if s.len() >= 19
+        && s.as_bytes()[4] == b'-'
+        && s.as_bytes()[7] == b'-'
+        && (s.as_bytes()[10] == b'T' || s.as_bytes()[10] == b't')
+    {
+        return Some(s.to_owned());
+    }
+    if s.len() >= 16 && s.as_bytes()[4] == b'-' && s.as_bytes()[7] == b'-' && s.as_bytes()[10] == b' ' {
+        let date = &s[..10];
+        let time_part = s[11..].trim();
+        let hhmmss = if time_part.len() >= 8 {
+            &time_part[..8]
+        } else if time_part.len() == 5 {
+            return Some(format!("{date}T{time_part}:00Z"));
+        } else {
+            return Some(format!("{date}T00:00:00Z"));
+        };
+        return Some(format!("{date}T{hhmmss}Z"));
+    }
+    if s.len() >= 10
+        && (s.as_bytes()[4] == b'-' || s.as_bytes()[4] == b'/')
+        && (s.as_bytes()[7] == b'-' || s.as_bytes()[7] == b'/')
+        && s[..4].chars().all(|c| c.is_ascii_digit())
+        && s[5..7].chars().all(|c| c.is_ascii_digit())
+        && s[8..10].chars().all(|c| c.is_ascii_digit())
+    {
+        return Some(format!(
+            "{}-{}-{}T00:00:00Z",
+            &s[..4],
+            &s[5..7],
+            &s[8..10]
+        ));
+    }
+    None
+}
+
+fn extract_uploaded_at_from_value(val: &Value) -> Option<String> {
+    for key in ["uploadedAt", "uploaded", "posted", "releaseDate", "publishedAt", "date"] {
+        if let Some(v) = val.get(key) {
+            if let Some(s) = v.as_str().and_then(normalize_uploaded_at) {
+                return Some(s);
+            }
+            if let Some(n) = v.as_i64() {
+                let secs = if n > 100_000_000_000 { n / 1000 } else { n };
+                if let Some(iso) = unix_secs_to_iso8601(secs) {
+                    return Some(iso);
+                }
+            }
+        }
+    }
+    None
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -1256,12 +1347,14 @@ pub fn read_ehviewer_db_records_from_file(db_path: &Path) -> HashMap<String, EhV
         let uploader_col = find_col(&["uploader"]);
         let label_col = find_col(&["label", "download_label"]);
         let tags_col = find_col(&["simple_tags", "simpletags", "tags"]);
+        let posted_col = find_col(&["posted", "uploaded", "published_at", "date"]);
 
         if token_col.is_none()
             && label_col.is_none()
             && tags_col.is_none()
             && uploader_col.is_none()
             && cat_col.is_none()
+            && posted_col.is_none()
         {
             continue;
         }
@@ -1273,7 +1366,7 @@ pub fn read_ehviewer_db_records_from_file(db_path: &Path) -> HashMap<String, EhV
             }
         };
         let sql = format!(
-            "SELECT CAST(\"{}\" AS TEXT), {}, {}, {}, {}, {}, {}, {} FROM \"{}\"",
+            "SELECT CAST(\"{}\" AS TEXT), {}, {}, {}, {}, {}, {}, {}, {} FROM \"{}\"",
             gid_col.replace('"', "\"\""),
             col_expr(&token_col),
             col_expr(&title_col),
@@ -1282,6 +1375,7 @@ pub fn read_ehviewer_db_records_from_file(db_path: &Path) -> HashMap<String, EhV
             col_expr(&uploader_col),
             col_expr(&label_col),
             col_expr(&tags_col),
+            col_expr(&posted_col),
             safe_table,
         );
         let Ok(mut stmt) = conn.prepare(&sql) else {
@@ -1297,6 +1391,7 @@ pub fn read_ehviewer_db_records_from_file(db_path: &Path) -> HashMap<String, EhV
                 row.get::<_, Option<String>>(5)?,
                 row.get::<_, Option<String>>(6)?,
                 row.get::<_, Option<String>>(7)?,
+                row.get::<_, Option<String>>(8)?,
             ))
         }) else {
             continue;
@@ -1355,6 +1450,11 @@ pub fn read_ehviewer_db_records_from_file(db_path: &Path) -> HashMap<String, EhV
                     if !parsed.is_empty() {
                         entry.tags = parsed;
                     }
+                }
+            }
+            if entry.posted.is_none() {
+                if let Some(p) = row.8.as_deref().and_then(normalize_uploaded_at) {
+                    entry.posted = Some(p);
                 }
             }
         }
@@ -1594,6 +1694,7 @@ struct DiscoveredWork {
     suggested_label: Option<String>,
     gid: Option<String>,
     token: Option<String>,
+    uploaded_at: Option<String>,
     authors: Vec<String>,
     tags: Vec<String>,
     description: String,
@@ -1683,6 +1784,7 @@ fn inspect_ehviewer_gallery(
         suggested_label,
         gid: meta.gid,
         token: final_token,
+        uploaded_at: db_rec.and_then(|r| r.posted.clone()),
         authors,
         tags,
         description: String::new(),
@@ -1838,6 +1940,7 @@ fn inspect_tachiyomi_manga_dir(
         suggested_label: source_label,
         gid: None,
         token: None,
+        uploaded_at: None,
         authors,
         tags,
         description,
@@ -2020,6 +2123,7 @@ pub struct DownloadWorkMetadata {
     pub eh_token: Option<String>,
     pub external_format: Option<String>,
     pub eh_enriched: bool,
+    pub uploaded_at: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -2038,6 +2142,7 @@ pub struct EhViewerEnrichUpdate {
     pub tags: Vec<String>,
     pub authors: Vec<String>,
     pub category: Option<String>,
+    pub posted: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -2232,6 +2337,9 @@ fn write_comic_work_to_store(
     }
     if let Some(ref token) = work.token {
         item["ehToken"] = json!(token);
+    }
+    if let Some(ref uploaded) = work.uploaded_at {
+        item["uploadedAt"] = json!(uploaded);
     }
     if let Some(ref cov) = first_cover_file {
         if let Ok(u) = url::Url::from_file_path(cov) {
@@ -2456,6 +2564,7 @@ impl ProgressStore {
                 meta.eh_token = item["ehToken"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
                 meta.external_format = item["externalFormat"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
                 meta.eh_enriched = item["ehEnrichedAt"].as_i64().is_some();
+                meta.uploaded_at = extract_uploaded_at_from_value(item);
             }
             if let Some(w_raw) = work_raw {
                 if let Ok(w_val) = serde_json::from_str::<Value>(&w_raw) {
@@ -2472,6 +2581,9 @@ impl ProgressStore {
                     }
                     if !meta.eh_enriched && w_val["ehEnrichedAt"].as_i64().is_some() {
                         meta.eh_enriched = true;
+                    }
+                    if meta.uploaded_at.is_none() {
+                        meta.uploaded_at = extract_uploaded_at_from_value(&w_val);
                     }
                 }
             }
@@ -2590,6 +2702,11 @@ impl ProgressStore {
                 if let Some(ref cat) = upd.category {
                     if !cat.trim().is_empty() {
                         item.insert("ehCategory".into(), json!(cat.trim()));
+                    }
+                }
+                if let Some(ref posted) = upd.posted {
+                    if let Some(norm) = normalize_uploaded_at(posted) {
+                        item.insert("uploadedAt".into(), json!(norm));
                     }
                 }
                 item.insert("ehEnrichedAt".into(), json!(now_ms()));
@@ -2731,6 +2848,18 @@ impl ProgressStore {
                         .is_empty()
                     {
                         item.insert("ehCategory".into(), json!(cat));
+                        changed = true;
+                    }
+                }
+                if let Some(ref posted) = rec.posted {
+                    if item
+                        .get("uploadedAt")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .unwrap_or("")
+                        .is_empty()
+                    {
+                        item.insert("uploadedAt".into(), json!(posted));
                         changed = true;
                     }
                 }
@@ -3781,6 +3910,7 @@ mod tests {
                     tags: vec!["language:chinese".into(), "female:stockings".into()],
                     authors: vec!["AuthorX".into()],
                     category: Some("Doujinshi".into()),
+                    posted: Some("1723456789".into()),
                 }],
                 true,
             )
@@ -3792,6 +3922,7 @@ mod tests {
         assert_eq!(m.eh_token.as_deref(), Some("0439fa3666"));
         assert_eq!(m.tags, vec!["language:chinese", "female:stockings"]);
         assert_eq!(m.authors, vec!["AuthorX"]);
+        assert_eq!(m.uploaded_at.as_deref(), Some("2024-08-12T09:59:49Z"));
         assert!(m.eh_enriched);
 
         // Case D: zero-tag gallery enrichment still marks ehEnrichedAt so it won't re-queue
@@ -3802,6 +3933,7 @@ mod tests {
                     tags: vec![],
                     authors: vec![],
                     category: Some("Misc".into()),
+                    posted: None,
                 }],
                 false,
             )

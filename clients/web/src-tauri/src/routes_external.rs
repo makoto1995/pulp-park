@@ -1289,11 +1289,19 @@ async fn enrich_ehviewer_metadata(
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(str::to_owned);
+            let posted = m["posted"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .or_else(|| m["posted"].as_i64().map(|n| n.to_string()))
+                .and_then(|raw| park_ffi::normalize_uploaded_at(&raw));
             updates.push(EhViewerEnrichUpdate {
                 work_id: cand.work_id.clone(),
                 tags,
                 authors,
                 category,
+                posted,
             });
         }
     }

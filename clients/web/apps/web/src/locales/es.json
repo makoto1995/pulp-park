@@ -2609,5 +2609,12 @@
   "从 .db 同步": "Sincronizar .db",
   "正在同步 .db…": "Sincronizando .db…",
   "已从数据库匹配 {matched} 部（修正 Token {tokens}，补全标签 {tags}，同步分类 {labels}）": "Coincidencias en BD: {matched} ({tokens} tokens, {tags} etiquetas, {labels} categorías)",
-  "已从 EhViewer 数据库同步配置": "Metadatos sincronizados desde la BD de EhViewer"
+  "已从 EhViewer 数据库同步配置": "Metadatos sincronizados desde la BD de EhViewer",
+  "下载时间": "Fecha de descarga",
+  "原上传时间": "Fecha de subida original",
+  "书库名": "Título",
+  "选中全部": "Seleccionar todo",
+  "取消全部": "Deseleccionar todo",
+  "筛选分类": "Filtrar categorías",
+  "未找到匹配的分类": "No se encontraron categorías"
 }

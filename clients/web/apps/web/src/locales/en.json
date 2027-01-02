@@ -2609,5 +2609,12 @@
   "从 .db 同步": "Sync from .db",
   "正在同步 .db…": "Syncing .db…",
   "已从数据库匹配 {matched} 部（修正 Token {tokens}，补全标签 {tags}，同步分类 {labels}）": "Matched {matched} works from DB ({tokens} tokens fixed, {tags} tags filled, {labels} labels synced)",
-  "已从 EhViewer 数据库同步配置": "Synced metadata from EhViewer DB"
+  "已从 EhViewer 数据库同步配置": "Synced metadata from EhViewer DB",
+  "下载时间": "Download time",
+  "原上传时间": "Original upload time",
+  "书库名": "Title",
+  "选中全部": "Select all",
+  "取消全部": "Deselect all",
+  "筛选分类": "Filter categories",
+  "未找到匹配的分类": "No matching categories"
 }

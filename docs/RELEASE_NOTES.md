@@ -1,19 +1,15 @@
 ## 中文
 
 ### 新增与改进
-- 新增 EhViewer `.db` 数据库权威元数据同步：在「导入本地内容」的补全区块及扫描导入流程中可直接读取 EhViewer 导出的 SQLite `.db` 文件，优先提取真实的画廊 Token、标题、上传者、下载分类与本地标签，一次性修复旧 `.ehviewer` 启发式解析错误导致的 `Key missing, or incorrect key provided.` 补全失败问题。
-- 重构作品详情页「游戏资源」与冷门特殊页面排版：将游戏资源调整为独立通栏区块并统一设计系统卡片样式、去除多余说明文案与嵌套按钮行，解析后的网盘外链统一支持 Android / 桌面端系统浏览器拉起。
-
-### 修复
-- 修复移动端作品详情页中「游戏资源」及演员行等模块因 CSS Grid 白名单遗漏而跌入左侧 108px 封面窄列的问题，并从根因改为默认通栏、仅保留顶部标题栏在封面右侧，同时隔离主操作区按钮网格，避免污染嵌套子面板。
-- 修复移动端资料页（`.detail-metadata`）未纳入单列全宽封面布局、酒馆角色卡内嵌世界书条目意外居中对齐、角色卡资源库（`/tavern`）窄屏按钮无法换行溢出，以及游戏下载恢复页裸链接触发硬刷新的问题。
+- 下载列表改为整行点击直接离线打开：移除已完成作品下方重复的深色「离线打开」按钮，单章节、多章节及展开后的子章节行均可整行点击直达离线阅读；多章节作品改为在行首左侧提供独立的次级展开箭头按钮，大幅提升列表呼吸感与单屏信息量。
+- 下载标题自动清理漫展名前缀并新增三维度排序：自动剥离本子开头半角/全角圆括号内的发售漫展名（如 `(C102)`、`(FF41)`、`（ＣＯＭＩＣ１☆２３）`、`（例大祭20）` 等，完整保留 `[社团]` 等方括号内容及原标题检索）；在「筛选与排序」弹窗新增按「下载时间」「原上传时间」「书库名（清理后）」及升序/降序排序，并打通 EhViewer `.db`、E-Hentai `gdata` 与站内缓存作品的 `uploadedAt` 时间字段。
+- 新增多分类网格选择器：针对 20+ 下载分类场景，在顶部分类条右侧新增「全部分类」网格弹窗，支持多列平铺一览、快速筛选分类及点选后顶部条自动居中滚动，同时保留一键进入管理分类入口。
+- 完善批量多选操作栏：下载清单与作品详情页批量选择章节下载的底部浮动栏均同时提供清晰的「选中全部」与「取消全部」按钮。
 
 ## English
 
 ### Added & Improved
-- Authoritative EhViewer `.db` metadata sync: directly read exported EhViewer SQLite `.db` databases during local scan/import or via the new "Sync from .db" action in the Local Import sheet to extract exact gallery tokens, titles, uploaders, download labels, and tags—resolving `Key missing, or incorrect key provided.` errors caused by heuristic `.ehviewer` token parsing.
-- Redesigned the Work Detail "Game Resources" section as a full-width section matching the unified design system, removing boilerplate prose and nested action rows, and routing resolved external mirror links through native browser opening on Android and desktop.
-
-### Fixes
-- Fixed mobile Work Detail sections such as "Game Resources" and actor rows collapsing into the 108px left cover column by inverting the fragile CSS Grid whitelist into a default full-width layout (placing only the heading beside the cover) and scoping the 2-column action grid strictly to the primary overview bar.
-- Fixed mobile metadata-only detail layouts (`.detail-metadata`) falling back to legacy float rules, tavern lorebook entries centering unexpectedly, `/tavern` saved-asset rows overflowing narrow screens without wrapping, and raw links on the game download recovery page triggering full page reloads.
+- Full-row offline opening & left secondary chapter toggle: removed repetitive dark "Open offline" CTA buttons on completed downloads so single-chapter items, multi-chapter groups, and expanded chapter rows all open offline directly on row click; multi-chapter groups now use a compact left-side expand button to toggle their chapter tree without navigating.
+- Automatic convention-prefix cleanup & 3-way download sorting: strips leading half-width/full-width parenthesized convention prefixes (such as `(C102)`, `(FF41)`, `（ＣＯＭＩＣ１☆２３）`, and `（例大祭20）`) while preserving `[Circle]` brackets and full original-title search; added Download Time, Original Upload Time, and Cleaned Title sorting (ascending/descending) in the Filter & Sort sheet, backed by normalized `uploadedAt` metadata from EhViewer `.db`, E-Hentai `gdata`, and cached work metadata.
+- Grid category picker for large label collections: added an "All categories" multi-column grid sheet with instant keyword filtering and active-pill auto-scroll for libraries with 20+ download categories, plus quick access to category management.
+- Explicit Select All & Deselect All controls: both the Downloads batch-selection toolbar and the Work Detail chapter-download floating bar now display dedicated "Select all" and "Deselect all" actions side by side.

@@ -555,6 +555,22 @@ export function ChapterDownloads({
               ? `${submitted}/${total}`
               : t('已选 {value0}', { value0: chosen.length })}
           </span>
+          <button
+            type="button"
+            className="chip"
+            disabled={busy || !eligible.length || allChosen}
+            onClick={() => setSelected(new Set(eligibleIds))}
+          >
+            {t('选中全部')}
+          </button>
+          <button
+            type="button"
+            className="chip"
+            disabled={busy || !chosen.length}
+            onClick={() => setSelected(new Set())}
+          >
+            {t('取消全部')}
+          </button>
           {allowDownload ? (
             <button
               type="button"

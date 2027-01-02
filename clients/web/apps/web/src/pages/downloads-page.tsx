@@ -140,6 +140,100 @@ type ActionMenuTarget =
 
 const sizeFormatter = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
 
+type DownloadSortBy = 'downloaded' | 'uploaded' | 'title';
+type DownloadSortOrder = 'desc' | 'asc';
+
+const DOWNLOAD_SORT_STORAGE_KEY = 'hp:downloads-sort';
+
+const CONVENTION_PREFIX_RE =
+  /^(?:C\d{2,3}[a-z]?|FF\d{1,3}|PF\d{1,3}|CWT[- ]?\d+|COMIC\s*1(?:\b|[☆★\s\d-]).*|COMITIA\s*\d*.*|SC\d{2,4}.*|サンクリ.*|Sunshine\s*Creation.*|(?:春季|秋季)?例大祭.*|紅楼夢.*|コミケ.*|コミックマーケット.*|コミトレ.*|こみトレ.*|エアコミケ.*|Air\s*Comiket.*|砲雷撃戦.*|歌姫庭園.*|僕ラブ.*|ふたけっと.*|ガタケット.*|芸カ.*|ISF\d+.*|M3[- ]?\d+.*|ぱんっあ.*|同人誌.*|成年コミック|一般コミック|商業誌|同人CG集|CG集|Reitaisai.*|Kouroumu.*|Comiket.*|Comic\s*Market.*)$/i;
+
+function matchLeadingParenGroup(text: string): { inner: string; rest: string } | null {
+  if (!text || (text[0] !== '(' && text[0] !== '（')) return null;
+  let depth = 0;
+  let end = -1;
+  const maxScan = Math.min(text.length, 64);
+  for (let i = 0; i < maxScan; i++) {
+    const ch = text[i]!;
+    if (ch === '(' || ch === '（') depth++;
+    else if (ch === ')' || ch === '）') {
+      depth--;
+      if (depth === 0) {
+        end = i;
+        break;
+      }
+    }
+  }
+  if (end <= 1) return null;
+  return {
+    inner: text.slice(1, end).trim(),
+    rest: text.slice(end + 1).trim(),
+  };
+}
+
+export function cleanDownloadTitle(raw: string): string {
+  const original = raw.trim();
+  if (!original) return original;
+  let current = original;
+  for (let i = 0; i < 3; i++) {
+    const group = matchLeadingParenGroup(current);
+    if (!group || !group.rest) break;
+    const normalizedInner = group.inner.normalize('NFKC').trim();
+    // Standard doujinshi format: one or more leading (...) / （...） event tags before [Circle/Author] / 【...】
+    let probe = group.rest;
+    while (probe.startsWith('(') || probe.startsWith('（')) {
+      const nextGroup = matchLeadingParenGroup(probe);
+      if (!nextGroup || !nextGroup.rest) break;
+      probe = nextGroup.rest;
+    }
+    const followedByBracket = probe.startsWith('[') || probe.startsWith('【') || probe.startsWith('［');
+    if (followedByBracket || CONVENTION_PREFIX_RE.test(normalizedInner)) {
+      current = group.rest;
+      continue;
+    }
+    break;
+  }
+  return current || original;
+}
+
+function readStoredDownloadSort(): { sortBy: DownloadSortBy; sortOrder: DownloadSortOrder } {
+  try {
+    const raw = localStorage.getItem(DOWNLOAD_SORT_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { sortBy?: string; sortOrder?: string };
+      const sortBy: DownloadSortBy =
+        parsed.sortBy === 'uploaded' || parsed.sortBy === 'title' ? parsed.sortBy : 'downloaded';
+      const sortOrder: DownloadSortOrder =
+        parsed.sortOrder === 'asc' || parsed.sortOrder === 'desc'
+          ? parsed.sortOrder
+          : sortBy === 'title'
+            ? 'asc'
+            : 'desc';
+      return { sortBy, sortOrder };
+    }
+  } catch {
+    // Ignore storage read failure.
+  }
+  return { sortBy: 'downloaded', sortOrder: 'desc' };
+}
+
+function parseTimestampMs(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const ms = Date.parse(trimmed);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function formatShortDate(value: string | null | undefined): string {
+  if (!value) return '';
+  const m = /^(\d{4}-\d{2}-\d{2})/.exec(value.trim());
+  if (m) return m[1]!;
+  const ms = parseTimestampMs(value);
+  if (ms === null) return '';
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
 export function DownloadsPage({
   navigate,
   active,
@@ -172,9 +266,13 @@ export function DownloadsPage({
   const [batchBusy, setBatchBusy] = useState(false);
   const [batchProgress, setBatchProgress] = useState<{ action: 'delete' | 'pause' | 'resume'; done: number; total: number } | null>(null);
   const [filterOpen, setFilterOpen] = useState(false);
+  const [storedSort, setStoredSort] = useState(readStoredDownloadSort);
   const [importOpen, setImportOpen] = useState(false);
   const [importTab, setImportTab] = useState<'directory' | 'novel' | 'cbz'>('directory');
+  const [labelPickerOpen, setLabelPickerOpen] = useState(false);
+  const [labelPickerQuery, setLabelPickerQuery] = useState('');
   const [labelManagerOpen, setLabelManagerOpen] = useState(false);
+  const labelScrollRef = useRef<HTMLDivElement>(null);
   const [moveLabelTarget, setMoveLabelTarget] = useState<{
     works: Array<{ source: string; workId: string; title?: string }>;
     currentLabel?: string | null;
@@ -195,6 +293,7 @@ export function DownloadsPage({
   useBackDismissable(active && selecting && !moveLabelTarget, exitSelection);
   useBackDismissable(active && filterOpen, () => setFilterOpen(false));
   useBackDismissable(active && importOpen, () => setImportOpen(false));
+  useBackDismissable(active && labelPickerOpen, () => setLabelPickerOpen(false));
   useBackDismissable(active && labelManagerOpen, () => setLabelManagerOpen(false));
   useBackDismissable(active && Boolean(moveLabelTarget), () => setMoveLabelTarget(undefined));
   useBackDismissable(active && Boolean(actionMenu), () => setActionMenu(undefined));
@@ -245,6 +344,38 @@ export function DownloadsPage({
   const status = params.get('status') ?? '';
   const source = params.get('source') ?? '';
   const activeLabel = params.get('label') ?? '';
+  const sortParam = params.get('sort');
+  const orderParam = params.get('order');
+  const sortBy: DownloadSortBy =
+    sortParam === 'downloaded' || sortParam === 'uploaded' || sortParam === 'title'
+      ? sortParam
+      : storedSort.sortBy;
+  const sortOrder: DownloadSortOrder =
+    orderParam === 'asc' || orderParam === 'desc'
+      ? orderParam
+      : sortParam
+        ? sortParam === 'title'
+          ? 'asc'
+          : 'desc'
+        : storedSort.sortOrder;
+
+  const updateSort = (nextBy: DownloadSortBy, nextOrder?: DownloadSortOrder) => {
+    const resolvedOrder: DownloadSortOrder =
+      nextOrder ?? (nextBy === sortBy ? sortOrder : nextBy === 'title' ? 'asc' : 'desc');
+    setStoredSort({ sortBy: nextBy, sortOrder: resolvedOrder });
+    try {
+      localStorage.setItem(
+        DOWNLOAD_SORT_STORAGE_KEY,
+        JSON.stringify({ sortBy: nextBy, sortOrder: resolvedOrder }),
+      );
+    } catch {
+      // Ignore storage write failure.
+    }
+    const next = new URLSearchParams(window.location.search);
+    next.set('sort', nextBy);
+    next.set('order', resolvedOrder);
+    navigate('/downloads?' + next, true);
+  };
   function exportUrl(site: string, work: string, format: 'pdf' | 'cbz', split?: string | null) {
     const url = new URL(api.workExportUrl(site, work, format), window.location.origin);
     for (const key of ['status', 'kind', 'q', 'source']) {
@@ -263,6 +394,13 @@ export function DownloadsPage({
     setSelectionMode(false);
     setSelectedTasks([]);
   }, [query, kind, status, source, activeLabel]);
+
+  useEffect(() => {
+    const scroller = labelScrollRef.current;
+    if (!scroller) return;
+    const activePill = scroller.querySelector<HTMLElement>('.dl-label-pill.active');
+    activePill?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+  }, [activeLabel, labelsState.data?.labels?.length]);
 
   const filter = (name: string, value: string) => {
     const next = new URLSearchParams(window.location.search);
@@ -374,12 +512,12 @@ export function DownloadsPage({
     }
     longPressOrigin.current = null;
   };
-  const longPressHandlers = (ids: string[]) => ({
+  const longPressHandlers = (ids: string[], openHref?: string) => ({
     onPointerDown: (event: ReactPointerEvent) => {
       if (batchBusy || selecting) return;
       if (event.pointerType === 'mouse' && event.button !== 0) return;
       const target = event.target as HTMLElement | null;
-      if (target?.closest('button, a, input, select, textarea')) return;
+      if (target?.closest('button, input, select, textarea, label, .download-chapter-tree')) return;
       cancelLongPress();
       longPressOrigin.current = { x: event.clientX, y: event.clientY };
       longPressTimer.current = window.setTimeout(() => {
@@ -414,17 +552,23 @@ export function DownloadsPage({
         event.preventDefault();
       }
     },
-    onClick: (event: { target: EventTarget | null; preventDefault: () => void }) => {
+    onClick: (event: React.MouseEvent) => {
       if (suppressNextClick.current) {
         suppressNextClick.current = false;
         event.preventDefault();
         return;
       }
-      if (!selecting) return;
       const target = event.target as HTMLElement | null;
-      if (target?.closest('input[type="checkbox"]')) return;
-      event.preventDefault();
-      toggleTaskIds(ids);
+      if (selecting) {
+        if (target?.closest('input[type="checkbox"], .dl-expand-btn, .download-chapter-tree')) return;
+        event.preventDefault();
+        toggleTaskIds(ids);
+        return;
+      }
+      if (!openHref) return;
+      if (target?.closest('a, button, input, select, label, summary, .download-chapter-tree')) return;
+      if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      navigate(openHref);
     },
   });
   for (const item of visible) {
@@ -434,6 +578,34 @@ export function DownloadsPage({
     if (list) list.push(item);
     else grouped.set(key, [item]);
   }
+  const sortedGroupedEntries = [...grouped.entries()].sort(([, groupA], [, groupB]) => {
+    const headA = groupA[0]!;
+    const headB = groupB[0]!;
+    const titleA = cleanDownloadTitle(headA.workTitle || headA.workId);
+    const titleB = cleanDownloadTitle(headB.workTitle || headB.workId);
+    const dir = sortOrder === 'asc' ? 1 : -1;
+    if (sortBy === 'title') {
+      const cmp = titleA.localeCompare(titleB, undefined, { numeric: true, sensitivity: 'base' });
+      if (cmp !== 0) return cmp * dir;
+    } else if (sortBy === 'uploaded') {
+      const upA = groupA.reduce<number | null>((best, row) => {
+        const ms = parseTimestampMs(row.uploadedAt);
+        return ms === null ? best : best === null || ms > best ? ms : best;
+      }, null);
+      const upB = groupB.reduce<number | null>((best, row) => {
+        const ms = parseTimestampMs(row.uploadedAt);
+        return ms === null ? best : best === null || ms > best ? ms : best;
+      }, null);
+      if (upA !== null && upB !== null && upA !== upB) return (upA - upB) * dir;
+      if (upA !== null && upB === null) return -1;
+      if (upA === null && upB !== null) return 1;
+    } else {
+      const dlA = groupA.reduce<number>((best, row) => Math.max(best, parseTimestampMs(row.createdAt) ?? 0), 0);
+      const dlB = groupB.reduce<number>((best, row) => Math.max(best, parseTimestampMs(row.createdAt) ?? 0), 0);
+      if (dlA !== dlB) return (dlA - dlB) * dir;
+    }
+    return titleA.localeCompare(titleB, undefined, { numeric: true, sensitivity: 'base' });
+  });
 
   const size = (bytes: number) => {
     const value = Math.max(0, Number.isFinite(bytes) ? bytes : 0);
@@ -734,9 +906,9 @@ export function DownloadsPage({
         ]}
       />
 
-      {/* Single-line horizontally scrollable label strip with pinned manage trigger */}
+      {/* Single-line horizontally scrollable label strip with pinned all-labels grid picker & manage triggers */}
       <div className="dl-label-strip" role="region" aria-label={t('下载分类')}>
-        <div className="dl-label-scroll">
+        <div className="dl-label-scroll" ref={labelScrollRef}>
           <button
             type="button"
             className={`chip dl-label-pill${!activeLabel ? ' active' : ''}`}
@@ -775,19 +947,45 @@ export function DownloadsPage({
             </button>
           ))}
         </div>
-        <button
-          type="button"
-          className="dl-label-manage-trigger"
-          aria-label={t('管理下载分类')}
-          title={t('管理下载分类')}
-          onClick={() => setLabelManagerOpen(true)}
-        >
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M4 6h16M4 12h16M4 18h10" />
-            <circle cx="18" cy="18" r="2.2" />
-          </svg>
-          <span className="dl-label-manage-text">{t('管理分类')}</span>
-        </button>
+        <div className="dl-label-strip-actions">
+          {(labelsState.data?.labels?.length ?? 0) > 0 ? (
+            <button
+              type="button"
+              className={`dl-label-manage-trigger${labelPickerOpen ? ' active' : ''}`}
+              aria-label={t('全部分类')}
+              title={t('全部分类')}
+              aria-haspopup="dialog"
+              aria-expanded={labelPickerOpen}
+              onClick={() => {
+                setLabelPickerQuery('');
+                setLabelPickerOpen(true);
+              }}
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="7" height="7" rx="1.2" />
+                <rect x="14" y="3" width="7" height="7" rx="1.2" />
+                <rect x="3" y="14" width="7" height="7" rx="1.2" />
+                <rect x="14" y="14" width="7" height="7" rx="1.2" />
+              </svg>
+              <span className="dl-label-manage-text tabular-num">
+                {t('全部分类')} ({labelsState.data?.labels?.length ?? 0})
+              </span>
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="dl-label-manage-trigger"
+            aria-label={t('管理下载分类')}
+            title={t('管理下载分类')}
+            onClick={() => setLabelManagerOpen(true)}
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M4 6h16M4 12h16M4 18h10" />
+              <circle cx="18" cy="18" r="2.2" />
+            </svg>
+            <span className="dl-label-manage-text">{t('管理分类')}</span>
+          </button>
+        </div>
       </div>
 
       <GameDownloadList active={active} />
@@ -803,12 +1001,12 @@ export function DownloadsPage({
         />
         <button
           type="button"
-          className={`chip ${activeDlFilterCount > 0 ? 'active' : ''}`}
+          className={`chip ${activeDlFilterCount > 0 || sortBy !== 'downloaded' || sortOrder !== 'desc' ? 'active' : ''}`}
           aria-haspopup="dialog"
           aria-expanded={filterOpen}
           onClick={() => setFilterOpen(true)}
         >
-          <span>{t('筛选')}</span>
+          <span>{t('筛选与排序')}</span>
           {activeDlFilterCount > 0 ? (
             <span className="filter-count-dot" aria-hidden="true">{activeDlFilterCount}</span>
           ) : null}
@@ -869,8 +1067,52 @@ export function DownloadsPage({
         </div>
       ) : null}
 
-      <AdaptiveSheet open={filterOpen} title={t('筛选')} closeLabel={t('关闭')} onClose={() => setFilterOpen(false)}>
+      <AdaptiveSheet open={filterOpen} title={t('筛选与排序')} closeLabel={t('关闭')} onClose={() => setFilterOpen(false)}>
         <div className="library-sheet-body">
+          <div className="dl-sort-section">
+            <div className="dl-sort-head">
+              <span className="dl-sort-label">{t('排序')}</span>
+              <div className="dl-sort-order-toggle" role="group" aria-label={t('排序')}>
+                <button
+                  type="button"
+                  className={`chip ${sortOrder === 'desc' ? 'active' : ''}`}
+                  aria-pressed={sortOrder === 'desc'}
+                  onClick={() => updateSort(sortBy, 'desc')}
+                >
+                  {t('降序')}
+                </button>
+                <button
+                  type="button"
+                  className={`chip ${sortOrder === 'asc' ? 'active' : ''}`}
+                  aria-pressed={sortOrder === 'asc'}
+                  onClick={() => updateSort(sortBy, 'asc')}
+                >
+                  {t('升序')}
+                </button>
+              </div>
+            </div>
+            <div className="dl-sort-options" role="radiogroup" aria-label={t('排序')}>
+              {(
+                [
+                  ['downloaded', t('下载时间')],
+                  ['uploaded', t('原上传时间')],
+                  ['title', t('书库名')],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={sortBy === value}
+                  className={`chip ${sortBy === value ? 'active' : ''}`}
+                  onClick={() => updateSort(value)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div className="history-primary-filters">
             <label>
               {t('媒体类型')}
@@ -970,6 +1212,104 @@ export function DownloadsPage({
             />
           )}
         </div>
+      </AdaptiveSheet>
+
+      <AdaptiveSheet
+        open={labelPickerOpen}
+        title={t('下载分类')}
+        closeLabel={t('关闭')}
+        onClose={() => setLabelPickerOpen(false)}
+      >
+        {(() => {
+          const allLabels = labelsState.data?.labels ?? [];
+          const q = labelPickerQuery.trim().toLocaleLowerCase();
+          const filteredLabels = q
+            ? allLabels.filter((lbl) => lbl.name.toLocaleLowerCase().includes(q))
+            : allLabels;
+          const pickLabel = (value: string) => {
+            filter('label', value);
+            setLabelPickerOpen(false);
+          };
+          return (
+            <div className="dl-label-picker-body">
+              {allLabels.length >= 6 ? (
+                <input
+                  type="search"
+                  className="dl-label-picker-search"
+                  aria-label={t('筛选分类')}
+                  placeholder={t('筛选分类')}
+                  value={labelPickerQuery}
+                  onChange={(event) => setLabelPickerQuery(event.target.value)}
+                />
+              ) : null}
+              <div className="dl-label-picker-grid" role="listbox" aria-label={t('下载分类')}>
+                {!q ? (
+                  <>
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={!activeLabel}
+                      className={`dl-label-picker-item${!activeLabel ? ' active' : ''}`}
+                      onClick={() => pickLabel('')}
+                    >
+                      <span className="dl-label-picker-name">{t('全部')}</span>
+                      {labelsState.data ? (
+                        <span className="dl-label-picker-count tabular-num">{labelsState.data.totalCount}</span>
+                      ) : null}
+                    </button>
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={activeLabel === '__uncategorized__'}
+                      className={`dl-label-picker-item${activeLabel === '__uncategorized__' ? ' active' : ''}`}
+                      onClick={() => pickLabel('__uncategorized__')}
+                    >
+                      <span className="dl-label-picker-name">{t('未分类')}</span>
+                      {labelsState.data ? (
+                        <span className="dl-label-picker-count tabular-num">{labelsState.data.uncategorizedCount}</span>
+                      ) : null}
+                    </button>
+                  </>
+                ) : null}
+                {filteredLabels.map((lbl) => (
+                  <button
+                    key={lbl.name}
+                    type="button"
+                    role="option"
+                    aria-selected={activeLabel === lbl.name}
+                    className={`dl-label-picker-item${activeLabel === lbl.name ? ' active' : ''}`}
+                    onClick={() => pickLabel(lbl.name)}
+                  >
+                    <span className="dl-label-picker-name">
+                      {lbl.isDefault ? (
+                        <svg className="inline-ui-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                          <path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9z" />
+                        </svg>
+                      ) : null}
+                      <span>{lbl.name}</span>
+                    </span>
+                    <span className="dl-label-picker-count tabular-num">{lbl.count}</span>
+                  </button>
+                ))}
+              </div>
+              {q && !filteredLabels.length ? (
+                <p className="muted dl-label-picker-empty">{t('未找到匹配的分类')}</p>
+              ) : null}
+              <div className="dl-label-picker-footer">
+                <button
+                  type="button"
+                  className="chip"
+                  onClick={() => {
+                    setLabelPickerOpen(false);
+                    setLabelManagerOpen(true);
+                  }}
+                >
+                  {t('管理下载分类')}
+                </button>
+              </div>
+            </div>
+          );
+        })()}
       </AdaptiveSheet>
 
       <AdaptiveSheet
@@ -1353,9 +1693,18 @@ export function DownloadsPage({
         ))}
 
         <div className={grid ? 'downloads-grid' : 'downloads-list'}>
-          {[...grouped].map(([key, group]) => {
+          {sortedGroupedEntries.map(([key, group]) => {
             const head = group[0]!;
             const isSingle = group.length === 1;
+            const rawWorkTitle = head.workTitle || head.workId;
+            const displayWorkTitle = cleanDownloadTitle(rawWorkTitle);
+            const groupUploadedAt = group.reduce<string | null>((best, row) => {
+              const ms = parseTimestampMs(row.uploadedAt);
+              if (ms === null) return best;
+              const bestMs = parseTimestampMs(best);
+              return bestMs === null || ms > bestMs ? (row.uploadedAt ?? null) : best;
+            }, null);
+            const uploadedDateLabel = sortBy === 'uploaded' ? formatShortDate(groupUploadedAt) : '';
             const totalFiles = group.reduce((acc, row) => acc + Math.max(1, row.totalCount || 1), 0);
             const doneFiles = group.reduce(
               (acc, row) => acc + (row.status === 'completed' ? Math.max(1, row.totalCount || 1) : row.completedCount || 0),
@@ -1378,24 +1727,18 @@ export function DownloadsPage({
               )[0];
             const readerHref =
               saved && '/offline/' + encodeURIComponent(saved.taskId) + (saved.status === 'completed' ? '' : '?incomplete=1');
-            const coverHref = (grid && readerHref) || workHref;
-            const titleHref = (!grid && readerHref) || workHref;
+            const primaryHref = readerHref || workHref;
+            const coverHref = primaryHref;
+            const titleHref = primaryHref;
 
             const renderQuickAction = (item: DownloadTask) => {
               const id = item.taskId;
               const canOpenPartial = item.completedCount > 0 && item.status !== 'completed';
               const offlineHref = '/offline/' + encodeURIComponent(id) + (canOpenPartial ? '?incomplete=1' : '');
 
+              // Completed items open directly via full-row click; no repetitive dark CTA button needed.
               if (item.status === 'completed') {
-                return (
-                  <a
-                    className="chip download-primary-chip navigation-link"
-                    href={offlineHref}
-                    onClick={(e) => navigateClick(e, navigate, offlineHref)}
-                  >
-                    {t('离线打开')}
-                  </a>
-                );
+                return null;
               }
               if (item.status === 'failed' && item.recoverable !== false) {
                 return (
@@ -1455,18 +1798,26 @@ export function DownloadsPage({
               const showMeter = single.status !== 'completed' && single.status !== 'failed' && singleTotal > 0;
               const showStatusPill = single.status !== 'completed';
               const isSelected = selectedSet.has(single.taskId);
+              const hasStopRecording = Boolean(
+                single.recording &&
+                  (['queued', 'running', 'paused'].includes(single.status) || (single.status === 'failed' && single.bytes > 0)),
+              );
+              const quickAction = renderQuickAction(single);
+              const needsAuthAction = single.status === 'failed' && needsSiteAuth(single.failureCode);
+              const hasSecondaryActions = !selecting && (hasStopRecording || Boolean(quickAction) || needsAuthAction);
+              const rowOpenHref = readerHref || undefined;
               return (
                 <section
-                  className={`download-work-card download-work-card-single${selecting ? ' is-selectable' : ''}${isSelected ? ' is-selected' : ''}`}
+                  className={`download-work-card download-work-card-single${selecting ? ' is-selectable' : rowOpenHref ? ' is-clickable' : ''}${isSelected ? ' is-selected' : ''}`}
                   key={key}
-                  {...longPressHandlers([single.taskId])}
+                  {...longPressHandlers([single.taskId], rowOpenHref)}
                 >
                   <div className={`download-work-header download-work-header-single${selecting ? ' has-check' : ''}`}>
                     {selecting ? (
                       <label className="download-check-target">
                         <input
                           type="checkbox"
-                          aria-label={t('选择下载任务') + ' ' + (single.workTitle || single.chapterTitle || single.chapterId)}
+                          aria-label={t('选择下载任务') + ' ' + displayWorkTitle}
                           checked={isSelected}
                           disabled={batchBusy}
                           onChange={() => toggleTaskIds([single.taskId])}
@@ -1483,7 +1834,7 @@ export function DownloadsPage({
                       <a
                         className="download-cover-target"
                         href={coverHref}
-                        aria-label={(grid && readerHref ? t('开始阅读') : t('作品详情')) + ' · ' + (head.workTitle || head.workId)}
+                        aria-label={(readerHref ? t('离线打开') : t('作品详情')) + ' · ' + displayWorkTitle}
                         onClick={(e) => {
                           if (selecting) {
                             e.preventDefault();
@@ -1496,7 +1847,7 @@ export function DownloadsPage({
 
                     <div className="download-work-info">
                       <div className="download-work-title-row">
-                        <h2 className="download-work-title">
+                        <h2 className="download-work-title" title={rawWorkTitle}>
                           <a
                             href={titleHref}
                             onClick={(e) => {
@@ -1507,7 +1858,7 @@ export function DownloadsPage({
                               navigateClick(e, navigate, titleHref);
                             }}
                           >
-                            {head.workTitle || head.workId}
+                            {displayWorkTitle}
                           </a>
                         </h2>
                         {showStatusPill ? (
@@ -1519,6 +1870,7 @@ export function DownloadsPage({
 
                       <p className="chapter-state download-work-meta tabular-num">
                         <span>{sourceLabel(head.source)}</span>
+                        {uploadedDateLabel ? <span>· {uploadedDateLabel}</span> : null}
                         {totalBytes > 0 ? <span>· {size(totalBytes)}</span> : null}
                         {single.status !== 'completed' && singleTotal > 0 ? (
                           <span>· {single.completedCount ?? 0}/{singleTotal}</span>
@@ -1549,11 +1901,11 @@ export function DownloadsPage({
                         </div>
                       ) : null}
 
-                      {!selecting ? (
+                      {hasSecondaryActions ? (
                         <div className="dl-card-actions">
                           <StopRecording task={single} />
-                          {renderQuickAction(single)}
-                          {single.status === 'failed' && needsSiteAuth(single.failureCode) ? (
+                          {quickAction}
+                          {needsAuthAction ? (
                             <a
                               className="chip"
                               href={sourceHref}
@@ -1562,21 +1914,24 @@ export function DownloadsPage({
                               {t('前往站点登录或验证')}
                             </a>
                           ) : null}
-                          <button
-                            type="button"
-                            className="dl-icon-btn dl-card-more-btn"
-                            aria-label={t('更多操作')}
-                            title={t('更多操作')}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setActionMenu({ kind: 'single', task: single });
-                            }}
-                          >
-                            {moreIcon}
-                          </button>
                         </div>
                       ) : null}
                     </div>
+
+                    {!selecting ? (
+                      <button
+                        type="button"
+                        className="dl-icon-btn dl-card-more-btn"
+                        aria-label={t('更多操作')}
+                        title={t('更多操作')}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setActionMenu({ kind: 'single', task: single });
+                        }}
+                      >
+                        {moreIcon}
+                      </button>
+                    ) : null}
                   </div>
 
                   {single.status === 'failed' && single.failureCode ? (
@@ -1637,18 +1992,21 @@ export function DownloadsPage({
             const toggleExpand = () =>
               setExpandedWorks((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
 
+            const groupOpenHref = readerHref || undefined;
+            const expandLabel = `${isOpen ? t('收起章节') : t('展开章节')} (${sortedGroup.length})`;
+
             return (
               <section
-                className={`download-work-card download-work-group${isOpen ? ' is-expanded' : ''}${selecting ? ' is-selectable' : ''}${groupAllSelected ? ' is-selected' : ''}`}
+                className={`download-work-card download-work-group${isOpen ? ' is-expanded' : ''}${selecting ? ' is-selectable' : groupOpenHref ? ' is-clickable' : ''}${groupAllSelected ? ' is-selected' : ''}`}
                 key={key}
-                {...longPressHandlers(groupIds)}
+                {...longPressHandlers(groupIds, groupOpenHref)}
               >
-                <div className={`download-work-header download-work-header-single${selecting ? ' has-check' : ''}`}>
+                <div className={`download-work-header download-work-header-single has-expand${selecting ? ' has-check' : ''}`}>
                   {selecting ? (
                     <label className="download-check-target">
                       <input
                         type="checkbox"
-                        aria-label={t('选择下载任务') + ' ' + (head.workTitle || head.workId)}
+                        aria-label={t('选择下载任务') + ' ' + displayWorkTitle}
                         checked={groupAllSelected}
                         ref={(el) => {
                           if (el) el.indeterminate = groupSomeSelected;
@@ -1658,6 +2016,21 @@ export function DownloadsPage({
                       />
                     </label>
                   ) : null}
+                  <button
+                    type="button"
+                    className={`dl-expand-btn${isOpen ? ' is-open' : ''}`}
+                    aria-expanded={isOpen}
+                    aria-label={expandLabel}
+                    title={expandLabel}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      toggleExpand();
+                    }}
+                  >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="m9 18 6-6-6-6" />
+                    </svg>
+                  </button>
                   <div className="download-work-thumb">
                     {head.coverAuthorization ? (
                       <CoverImage authorization={head.coverAuthorization} alt="" scope="cards" />
@@ -1667,7 +2040,7 @@ export function DownloadsPage({
                     <a
                       className="download-cover-target"
                       href={coverHref}
-                      aria-label={(grid && readerHref ? t('开始阅读') : t('作品详情')) + ' · ' + (head.workTitle || head.workId)}
+                      aria-label={(readerHref ? t('离线打开') : t('作品详情')) + ' · ' + displayWorkTitle}
                       onClick={(e) => {
                         if (selecting) {
                           e.preventDefault();
@@ -1680,7 +2053,7 @@ export function DownloadsPage({
 
                   <div className="download-work-info">
                     <div className="download-work-title-row">
-                      <h2 className="download-work-title">
+                      <h2 className="download-work-title" title={rawWorkTitle}>
                         <a
                           href={titleHref}
                           onClick={(e) => {
@@ -1691,7 +2064,7 @@ export function DownloadsPage({
                             navigateClick(e, navigate, titleHref);
                           }}
                         >
-                          {head.workTitle || head.workId}
+                          {displayWorkTitle}
                         </a>
                       </h2>
                       {!groupAllDone ? (
@@ -1700,6 +2073,7 @@ export function DownloadsPage({
                     </div>
                     <p className="chapter-state download-work-meta tabular-num">
                       <span>{sourceLabel(head.source)}</span>
+                      {uploadedDateLabel ? <span>· {uploadedDateLabel}</span> : null}
                       <span>· {completedChapters}/{sortedGroup.length} {t('章节')}</span>
                       <span>· {size(totalBytes)}</span>
                       {activeSpeed > 0 ? <span>· {size(activeSpeed)}/s</span> : null}
@@ -1725,45 +2099,23 @@ export function DownloadsPage({
                         <span className="download-inline-meter-pct">{progressPct}%</span>
                       </div>
                     ) : null}
+                    {!selecting && resumableFailed.length > 0 ? (
+                      <div className="dl-card-actions">
+                        <button
+                          type="button"
+                          className="chip"
+                          disabled={batchBusy}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void batch('resume', resumableFailed);
+                          }}
+                        >
+                          {t('重试失败')} ({resumableFailed.length})
+                        </button>
+                      </div>
+                    ) : null}
                   </div>
-                </div>
 
-                <div className="dl-card-actions dl-card-actions-full">
-                  {!selecting && readerHref ? (
-                    <a
-                      className="chip download-primary-chip"
-                      href={readerHref}
-                      onClick={(e) => navigateClick(e, navigate, readerHref)}
-                    >
-                      {saved?.status === 'completed' ? t('离线打开') : t('边下边读')}
-                    </a>
-                  ) : null}
-                  <button
-                    type="button"
-                    className={`chip download-expand-toggle${isOpen ? ' is-open' : ''}`}
-                    aria-expanded={isOpen}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      toggleExpand();
-                    }}
-                  >
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="m9 18 6-6-6-6" />
-                    </svg>
-                    <span className="tabular-num">
-                      {isOpen ? t('收起章节') : t('展开章节')} ({sortedGroup.length})
-                    </span>
-                  </button>
-                  {!selecting && resumableFailed.length > 0 ? (
-                    <button
-                      type="button"
-                      className="chip"
-                      disabled={batchBusy}
-                      onClick={() => void batch('resume', resumableFailed)}
-                    >
-                      {t('重试失败')} ({resumableFailed.length})
-                    </button>
-                  ) : null}
                   {!selecting ? (
                     <button
                       type="button"
@@ -1840,14 +2192,21 @@ export function DownloadsPage({
                         return (
                           <li
                             key={id}
-                            className={`download-chapter-row${selecting ? ' is-selectable' : ''}${itemSelected ? ' is-selected' : ''}`}
+                            className={`download-chapter-row${selecting ? ' is-selectable' : canOpen ? ' is-clickable' : ''}${itemSelected ? ' is-selected' : ''}`}
                             onClick={(event) => {
-                              if (!selecting) return;
                               const target = event.target as HTMLElement | null;
-                              if (target?.closest('input[type="checkbox"]')) return;
+                              if (selecting) {
+                                if (target?.closest('input[type="checkbox"]')) return;
+                                event.stopPropagation();
+                                event.preventDefault();
+                                toggleTaskIds([id]);
+                                return;
+                              }
+                              if (!canOpen) return;
+                              if (target?.closest('a, button, input, label')) return;
+                              if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
                               event.stopPropagation();
-                              event.preventDefault();
-                              toggleTaskIds([id]);
+                              navigate(offlineHref);
                             }}
                           >
                             <div className="download-chapter-row-main">
@@ -2000,14 +2359,18 @@ export function DownloadsPage({
           <button
             type="button"
             className="chip"
-            disabled={batchBusy || !selectableVisible.length}
-            onClick={() => {
-              const allIds = selectableVisible.map((task) => task.taskId);
-              const allChecked = allIds.length > 0 && allIds.every((id) => selectedSet.has(id));
-              setSelectedTasks(allChecked ? [] : allIds);
-            }}
+            disabled={batchBusy || !selectableVisible.length || selected.length === selectableVisible.length}
+            onClick={() => setSelectedTasks(selectableVisible.map((task) => task.taskId))}
           >
-            {t('全选')}
+            {t('选中全部')}
+          </button>
+          <button
+            type="button"
+            className="chip"
+            disabled={batchBusy || !selected.length}
+            onClick={() => setSelectedTasks([])}
+          >
+            {t('取消全部')}
           </button>
           <button
             type="button"

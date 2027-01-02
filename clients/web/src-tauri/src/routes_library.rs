@@ -1075,8 +1075,21 @@ async fn list_downloads(
             let work_meta = meta_map.get(&(e.source.clone(), e.work_id.clone()));
             let mut effective_tags: Vec<String> = work_meta.map(|m| m.tags.clone()).unwrap_or_default();
             let mut effective_authors: Vec<String> = work_meta.map(|m| m.authors.clone()).unwrap_or_default();
-            if effective_tags.is_empty() || effective_authors.is_empty() {
+            let mut effective_uploaded_at: Option<String> =
+                work_meta.and_then(|m| m.uploaded_at.clone());
+            if effective_tags.is_empty() || effective_authors.is_empty() || effective_uploaded_at.is_none() {
                 if let Some(cached) = st.get_cached_work(&e.source, &e.work_id) {
+                    if effective_uploaded_at.is_none() {
+                        for key in ["uploadedAt", "uploaded", "posted", "releaseDate", "publishedAt", "date"] {
+                            if let Some(v) = cached.get(key) {
+                                let raw = v.as_str().map(str::to_owned).or_else(|| v.as_i64().map(|n| n.to_string()));
+                                if let Some(iso) = raw.as_deref().and_then(park_ffi::normalize_uploaded_at) {
+                                    effective_uploaded_at = Some(iso);
+                                    break;
+                                }
+                            }
+                        }
+                    }
                     if effective_tags.is_empty() {
                         if let Some(arr) = cached.get("tags").and_then(Value::as_array) {
                             for item in arr {
@@ -1165,6 +1178,7 @@ async fn list_downloads(
                     "mediaKind": display_media,
                     "speed": Value::Null,
                     "createdAt": created_at,
+                    "uploadedAt": effective_uploaded_at,
                     "lastReadAt": last_read_at,
                     "status": ch_status,
                     "completedCount": ch_done,

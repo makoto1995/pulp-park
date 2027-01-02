@@ -327,6 +327,7 @@ export type DownloadTask = {
   chapterTitle: string;
   speed: number | null;
   createdAt: string;
+  uploadedAt?: string | null;
   status: DownloadTaskStatus;
   completedCount: number;
   totalCount: number;
