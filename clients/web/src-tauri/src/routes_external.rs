@@ -14,7 +14,7 @@ use park_ffi::{
 use park_net::Purpose;
 use serde_json::{json, Value};
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     path::PathBuf,
     sync::Arc,
     time::Duration,
@@ -902,12 +902,60 @@ async fn parse_ehviewer_db(
     })))
 }
 
+fn format_transport_error(err: &park_net::Error) -> String {
+    match err {
+        park_net::Error::Timeout => "请求 E-Hentai 接口超时，请检查网络或代理设置".to_owned(),
+        park_net::Error::Proxy => "代理连接失败，请检查代理配置".to_owned(),
+        park_net::Error::Blocked => "请求被网络安全策略拦截".to_owned(),
+        park_net::Error::FirewallBlocked => "请求被站点防火墙或地区策略拦截，请尝试更换节点".to_owned(),
+        park_net::Error::Tls => "与 api.e-hentai.org 建立 TLS 连接失败，请检查网络或代理".to_owned(),
+        park_net::Error::Dns | park_net::Error::Connection | park_net::Error::Network => {
+            "无法连接到 api.e-hentai.org，请检查网络或代理设置".to_owned()
+        }
+        park_net::Error::Cancelled => "请求已取消".to_owned(),
+        other => format!("E-Hentai 接口请求失败: {other}"),
+    }
+}
+
+fn push_unique_error(errors: &mut Vec<String>, msg: String) {
+    let trimmed = msg.trim();
+    if trimmed.is_empty() || errors.len() >= 8 {
+        return;
+    }
+    if !errors.iter().any(|existing| existing == trimmed) {
+        errors.push(trimmed.to_owned());
+    }
+}
+
+fn looks_like_eh_rate_limit(status: StatusCode, body_preview: &str) -> bool {
+    if status == StatusCode::TOO_MANY_REQUESTS || status == StatusCode::FORBIDDEN {
+        return true;
+    }
+    let lower = body_preview.to_ascii_lowercase();
+    lower.contains("temporarily banned")
+        || lower.contains("excessive pageloads")
+        || lower.contains("ip address has been")
+        || lower.contains("rate limit")
+}
+
 async fn enrich_ehviewer_metadata(
     State(state): State<Arc<AppState>>,
     Json(body): Json<Value>,
 ) -> Result<Json<Value>, ApiError> {
     let force = body["force"].as_bool().unwrap_or(false);
     let apply_category_as_label = body["applyCategoryAsLabel"].as_bool().unwrap_or(false);
+    let batch_limit = body["limit"]
+        .as_u64()
+        .map(|n| (n as usize).clamp(1, 100))
+        .unwrap_or(50);
+    let exclude_work_ids: HashSet<String> = body["excludeWorkIds"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
 
     let st_read = state.clone();
     let candidates = tokio::task::spawn_blocking(move || {
@@ -921,7 +969,9 @@ async fn enrich_ehviewer_metadata(
     let mut queryable = Vec::new();
     for c in candidates {
         if let (Ok(gid_num), Some(token)) = (c.gid.parse::<u64>(), c.token.clone()) {
-            queryable.push((c, gid_num, token));
+            if !exclude_work_ids.contains(&c.work_id) {
+                queryable.push((c, gid_num, token));
+            }
         } else {
             skipped_no_token += 1;
         }
@@ -931,9 +981,13 @@ async fn enrich_ehviewer_metadata(
         return Ok(Json(json!({
             "result": {
                 "totalCandidates": total_candidates,
+                "processed": 0,
+                "remaining": 0,
                 "enriched": 0,
                 "skippedNoToken": skipped_no_token,
                 "failed": 0,
+                "failedWorkIds": [],
+                "rateLimited": false,
                 "createdLabels": [],
                 "errors": [],
             },
@@ -941,20 +995,29 @@ async fn enrich_ehviewer_metadata(
         })));
     }
 
+    let total_queryable = queryable.len();
+    let batch_len = total_queryable.min(batch_limit);
+    let batch = &queryable[..batch_len];
+
     let session = state
         .sessions
         .partition("ehentai", Purpose::Source)
         .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))?;
     let api_url = Url::parse("https://api.e-hentai.org/api.php")
         .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))?;
+    let allowed_domains = vec!["e-hentai.org".to_owned(), "exhentai.org".to_owned()];
 
     let mut updates: Vec<EhViewerEnrichUpdate> = Vec::new();
+    let mut processed = 0usize;
     let mut failed = 0usize;
+    let mut failed_work_ids: Vec<String> = Vec::new();
     let mut errors: Vec<String> = Vec::new();
+    let mut rate_limited = false;
+    let mut stop_batch = false;
 
-    for (chunk_idx, chunk) in queryable.chunks(25).enumerate() {
+    for (chunk_idx, chunk) in batch.chunks(25).enumerate() {
         if chunk_idx > 0 {
-            tokio::time::sleep(Duration::from_millis(600)).await;
+            tokio::time::sleep(Duration::from_millis(1500)).await;
         }
         let gidlist: Vec<Value> = chunk
             .iter()
@@ -987,7 +1050,7 @@ async fn enrich_ehviewer_metadata(
             .transport
             .execute(
                 &session,
-                &[],
+                &allowed_domains,
                 req,
                 4 * 1024 * 1024,
                 Duration::from_secs(20),
@@ -998,31 +1061,83 @@ async fn enrich_ehviewer_metadata(
             Ok(r) => r,
             Err(err) => {
                 failed += chunk.len();
-                errors.push(format!("E-Hentai API request failed: {err:?}"));
-                continue;
+                for (cand, _, _) in chunk {
+                    failed_work_ids.push(cand.work_id.clone());
+                }
+                processed += chunk.len();
+                push_unique_error(&mut errors, format_transport_error(&err));
+                stop_batch = true;
+                break;
             }
         };
 
+        let body_text = String::from_utf8_lossy(&resp.body);
+        let body_preview: String = body_text
+            .chars()
+            .filter(|c| !c.is_control() || *c == ' ')
+            .take(160)
+            .collect();
+
+        if looks_like_eh_rate_limit(resp.status, &body_preview) {
+            rate_limited = true;
+            push_unique_error(
+                &mut errors,
+                format!(
+                    "E-Hentai 接口触发限流或临时封禁（HTTP {}），已保存当前进度，请稍后再继续补全",
+                    resp.status.as_u16()
+                ),
+            );
+            stop_batch = true;
+            break;
+        }
+
         if !resp.status.is_success() {
             failed += chunk.len();
-            errors.push(format!("E-Hentai API HTTP {}", resp.status.as_u16()));
-            continue;
+            for (cand, _, _) in chunk {
+                failed_work_ids.push(cand.work_id.clone());
+            }
+            processed += chunk.len();
+            push_unique_error(
+                &mut errors,
+                format!("E-Hentai 接口返回 HTTP {}", resp.status.as_u16()),
+            );
+            stop_batch = true;
+            break;
         }
 
         let Ok(parsed) = serde_json::from_slice::<Value>(&resp.body) else {
             failed += chunk.len();
-            errors.push("Invalid JSON from E-Hentai gdata API".to_owned());
-            continue;
+            for (cand, _, _) in chunk {
+                failed_work_ids.push(cand.work_id.clone());
+            }
+            processed += chunk.len();
+            let detail = if body_preview.trim().is_empty() {
+                "E-Hentai 接口返回了空响应".to_owned()
+            } else {
+                format!("E-Hentai 接口返回非 JSON 响应：{}", body_preview.trim())
+            };
+            push_unique_error(&mut errors, detail);
+            stop_batch = true;
+            break;
         };
         let Some(meta_list) = parsed["gmetadata"].as_array() else {
+            let api_err = parsed["error"]
+                .as_str()
+                .unwrap_or("E-Hentai 接口响应缺少 gmetadata 字段");
+            if looks_like_eh_rate_limit(resp.status, api_err) {
+                rate_limited = true;
+                push_unique_error(&mut errors, api_err.to_owned());
+                stop_batch = true;
+                break;
+            }
             failed += chunk.len();
-            errors.push(
-                parsed["error"]
-                    .as_str()
-                    .unwrap_or("Missing gmetadata from E-Hentai API")
-                    .to_owned(),
-            );
-            continue;
+            for (cand, _, _) in chunk {
+                failed_work_ids.push(cand.work_id.clone());
+            }
+            processed += chunk.len();
+            push_unique_error(&mut errors, api_err.to_owned());
+            stop_batch = true;
+            break;
         };
 
         let mut by_gid: HashMap<String, &Value> = HashMap::new();
@@ -1037,14 +1152,17 @@ async fn enrich_ehviewer_metadata(
         }
 
         for (cand, _, _) in chunk {
+            processed += 1;
             let Some(m) = by_gid.get(&cand.gid) else {
                 failed += 1;
+                failed_work_ids.push(cand.work_id.clone());
                 continue;
             };
             if m.get("error").is_some() {
                 failed += 1;
+                failed_work_ids.push(cand.work_id.clone());
                 if let Some(e) = m["error"].as_str() {
-                    errors.push(format!("{}: {e}", cand.title));
+                    push_unique_error(&mut errors, format!("{}: {e}", cand.title));
                 }
                 continue;
             }
@@ -1052,13 +1170,21 @@ async fn enrich_ehviewer_metadata(
                 .as_array()
                 .map(|arr| {
                     arr.iter()
-                        .filter_map(|v| v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned))
+                        .filter_map(|v| {
+                            v.as_str()
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                                .map(str::to_owned)
+                        })
                         .collect()
                 })
                 .unwrap_or_default();
             let mut authors: Vec<String> = Vec::new();
             for tag in &tags {
-                if let Some(name) = tag.strip_prefix("artist:").or_else(|| tag.strip_prefix("group:")) {
+                if let Some(name) = tag
+                    .strip_prefix("artist:")
+                    .or_else(|| tag.strip_prefix("group:"))
+                {
                     let clean = name.trim();
                     if !clean.is_empty() && !authors.iter().any(|x| x.eq_ignore_ascii_case(clean)) {
                         authors.push(clean.to_owned());
@@ -1066,7 +1192,11 @@ async fn enrich_ehviewer_metadata(
                 }
             }
             if authors.is_empty() {
-                if let Some(up) = m["uploader"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                if let Some(up) = m["uploader"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
                     authors.push(up.to_owned());
                 }
             }
@@ -1097,12 +1227,19 @@ async fn enrich_ehviewer_metadata(
     .await
     .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
 
+    let remaining = total_queryable.saturating_sub(processed);
+
     let payload = json!({
         "result": {
             "totalCandidates": total_candidates,
+            "processed": processed,
+            "remaining": remaining,
             "enriched": enriched,
             "skippedNoToken": skipped_no_token,
             "failed": failed,
+            "failedWorkIds": failed_work_ids,
+            "rateLimited": rate_limited,
+            "aborted": stop_batch,
             "createdLabels": created_labels,
             "errors": errors,
         },

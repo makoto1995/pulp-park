@@ -1,5 +1,46 @@
 // 启动 Web 应用并订阅实例事件。验证完成由发起页面重读，避免全局刷新取消重试。
 import './polyfills.js';
+
+// Anchor native [popover] overflow menus cleanly beneath their triggering button on every viewport / WebView.
+if (typeof document !== 'undefined') {
+  const positionNativePopover = (menu: HTMLElement) => {
+    if (!menu.id) return;
+    const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(menu.id) : menu.id;
+    const trigger = document.querySelector<HTMLElement>(`[popovertarget="${escaped}"]`);
+    if (!trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) return;
+    const margin = 8;
+    const gap = 6;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const mw = Math.min(Math.max(menu.offsetWidth || 184, 176), vw - margin * 2);
+    const mh = menu.offsetHeight || 160;
+    let left = rect.right - mw;
+    if (left < margin) left = Math.min(rect.left, vw - mw - margin);
+    left = Math.max(margin, Math.min(left, vw - mw - margin));
+    let top = rect.bottom + gap;
+    if (top + mh > vh - margin && rect.top - mh - gap >= margin) {
+      top = rect.top - mh - gap;
+    }
+    top = Math.max(margin, Math.min(top, vh - mh - margin));
+    menu.style.left = `${Math.round(left)}px`;
+    menu.style.top = `${Math.round(top)}px`;
+    menu.style.right = 'auto';
+    menu.style.bottom = 'auto';
+  };
+  const onPopoverToggle = (event: Event) => {
+    const target = event.target;
+    if (!(target instanceof HTMLElement) || !target.classList.contains('native-popover-menu')) return;
+    const state = (event as Event & { newState?: string }).newState;
+    if (state === 'open') {
+      positionNativePopover(target);
+      requestAnimationFrame(() => positionNativePopover(target));
+    }
+  };
+  document.addEventListener('beforetoggle', onPopoverToggle, true);
+  document.addEventListener('toggle', onPopoverToggle, true);
+}
 import { Component, StrictMode, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ConfirmProvider, StatusMessage, ToastHost, applySeedTheme } from '@hentai-park/design-system';

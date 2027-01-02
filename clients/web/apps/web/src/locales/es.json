@@ -2598,5 +2598,8 @@
   "已存在": "Existentes",
   "已停止同步": "Sincronización detenida",
   "停止同步": "Detener sincronización",
-  "开始同步": "Iniciar sincronización"
+  "开始同步": "Iniciar sincronización",
+  "停止补全": "Detener",
+  "正在补全 {done} / {total}（成功 {enriched}，失败 {failed}）…": "Completando {done} / {total} ({enriched} completados, {failed} fallidos)…",
+  "已停止补全（已保存 {enriched} 部，失败 {failed} 部）": "Detenido ({enriched} guardados, {failed} fallidos)"
 }

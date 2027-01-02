@@ -246,7 +246,7 @@ export type MediaChoiceItem = {
   mediaAuthorization: MediaTokenRequest;
   mirrorAuthorizations?: MediaTokenRequest[];
 };
-export type LocalPage = { index: number; url: string; transform?: ImageTransform };
+export type LocalPage = { index: number; url: string; transform?: ImageTransform; aspect?: number };
 export type OfflineContent = {
   source: string;
   workId: string;
@@ -254,6 +254,9 @@ export type OfflineContent = {
   title?: string;
   workTitle?: string;
   sourceUrl?: string;
+  originSource?: string;
+  originWorkId?: string;
+  originPresentation?: 'work' | 'post';
   mediaKind: MediaKind;
   content?: string;
   textOffset?: number;
@@ -309,6 +312,7 @@ export type DownloadTask = {
   authors?: string[];
   ehGid?: string | null;
   ehToken?: string | null;
+  ehEnriched?: boolean;
   externalFormat?: string | null;
   lastReadAt?: string | null;
   chapterSort?: number | null;
@@ -1240,19 +1244,33 @@ export const api = {
       },
     );
   },
-  enrichEhViewerMetadata: (options: { force?: boolean; applyCategoryAsLabel?: boolean } = {}) =>
+  enrichEhViewerMetadata: (
+    options: {
+      force?: boolean;
+      applyCategoryAsLabel?: boolean;
+      limit?: number;
+      excludeWorkIds?: string[];
+    } = {},
+    signal?: AbortSignal,
+  ) =>
     request<{
       result: {
         totalCandidates: number;
+        processed?: number;
+        remaining?: number;
         enriched: number;
         skippedNoToken: number;
         failed: number;
+        failedWorkIds?: string[];
+        rateLimited?: boolean;
+        aborted?: boolean;
         createdLabels: string[];
         errors: string[];
       };
     }>('/api/v1/data-transfer/enrich-ehviewer', {
       method: 'POST',
       body: JSON.stringify({ ...options, requestKey: requestKey() }),
+      signal,
     }),
   importComicFolderFiles: (
     meta: {

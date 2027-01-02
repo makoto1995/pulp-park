@@ -2598,5 +2598,8 @@
   "已存在": "Existing",
   "已停止同步": "Sync stopped",
   "停止同步": "Stop sync",
-  "开始同步": "Start sync"
+  "开始同步": "Start sync",
+  "停止补全": "Stop enriching",
+  "正在补全 {done} / {total}（成功 {enriched}，失败 {failed}）…": "Enriching {done} / {total} ({enriched} enriched, {failed} failed)…",
+  "已停止补全（已保存 {enriched} 部，失败 {failed} 部）": "Enrichment stopped ({enriched} saved, {failed} failed)"
 }

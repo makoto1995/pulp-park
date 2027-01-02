@@ -3547,9 +3547,12 @@
   }
 
   .native-popover-menu[popover] {
-    margin: auto;
+    margin: 0;
+    position: fixed;
+    inset: auto;
     padding: 6px;
-    min-width: 180px;
+    min-width: 176px;
+    max-width: calc(100vw - 16px);
     border: 1px solid var(--color-border-1);
     border-radius: 12px;
     background: var(--color-bg-2);

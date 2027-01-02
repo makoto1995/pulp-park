@@ -162,13 +162,13 @@ export function ImageReaderLayout({
         }
         setVisiblePages(new Set(visible));
       },
-      { rootMargin: '600px 0px' },
+      { rootMargin: offline ? '1400px 0px' : '600px 0px' },
     );
     figures.current.forEach((figure) => {
       if (figure) observer.observe(figure);
     });
     return () => observer.disconnect();
-  }, [layout, count]);
+  }, [layout, count, offline]);
 
   save.current = onPageChange;
   current.current = page;
@@ -713,6 +713,7 @@ export function ImageReaderLayout({
               }}
               data-half={layout === 'single' && index === start ? spread?.half : undefined}
               onLoadCapture={(event) => {
+                if (layout === 'scroll') return;
                 const image = event.target;
                 if (image instanceof HTMLImageElement && image.naturalHeight) {
                   const ratio = image.naturalWidth / image.naturalHeight;
@@ -721,13 +722,19 @@ export function ImageReaderLayout({
               }}
               hidden={layout !== 'scroll' && (index < start || index >= start + step)}
             >
-              {renderPage(
-                index,
-                prefs.ready &&
-                  ((layout === 'scroll' && visiblePages.has(index)) ||
-                    (index >= Math.max(0, start - Number(p.preloadPages)) && index < start + step + Number(p.preloadPages))),
-                cropMargins,
-              )}
+              {(() => {
+                const effectivePreload = offline
+                  ? Math.max(4, Number(p.preloadPages) || 0)
+                  : Number(p.preloadPages);
+                return renderPage(
+                  index,
+                  prefs.ready &&
+                    ((layout === 'scroll' && visiblePages.has(index)) ||
+                      (index >= Math.max(0, start - effectivePreload) &&
+                        index < start + step + effectivePreload)),
+                  cropMargins,
+                );
+              })()}
               <figcaption hidden={!p.readerShowPageNumber}>
                 {layout === 'scroll' && separated ? '— ' + (index + 1) + ' —' : t('第 ') + (index + 1) + t(' 页')}
               </figcaption>

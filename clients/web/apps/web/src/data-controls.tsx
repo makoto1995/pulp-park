@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type MouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
@@ -85,18 +86,55 @@ function Notice({ error, notice }: { error?: string; notice?: string }) {
   return error ? <p role="alert">{error}</p> : notice ? <p role="status">{notice}</p> : null;
 }
 
-export function LocalImage({ page, onFailure, cropMargins = false, onImageState, onUserRetry }: { page: LocalPage; onFailure?: () => void; cropMargins?: boolean;
+export function LocalImage({
+  page,
+  active = true,
+  windowed = false,
+  onFailure,
+  cropMargins = false,
+  onImageState,
+  onUserRetry,
+}: {
+  page: LocalPage;
+  active?: boolean;
+  windowed?: boolean;
+  onFailure?: () => void;
+  cropMargins?: boolean;
   onUserRetry?: (page: LocalPage) => void;
-  onImageState?: (page: LocalPage, image: HTMLImageElement, ready: boolean) => void }) {
+  onImageState?: (page: LocalPage, image: HTMLImageElement, ready: boolean) => void;
+}) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
   const [canvasReady, setCanvasReady] = useState(false);
+  const [measured, setMeasured] = useState<{ url: string; width: number; height: number }>();
   const [error, setError] = useState('');
   const needsCanvas = Boolean(page.transform || cropMargins);
-  useEffect(() => { if (error) onFailure?.(); }, [error, onFailure]);
+  const shouldRender = !windowed || active;
+  useEffect(() => {
+    if (error) onFailure?.();
+  }, [error, onFailure]);
+
+  const ratioStyle = useMemo(() => {
+    if (measured?.url === page.url && measured.width > 0 && measured.height > 0) {
+      return {
+        aspectRatio: `${measured.width} / ${measured.height}`,
+        '--image-width': `${measured.width}px`,
+      } as CSSProperties;
+    }
+    if (typeof page.aspect === 'number' && Number.isFinite(page.aspect) && page.aspect > 0) {
+      return { aspectRatio: String(page.aspect) } as CSSProperties;
+    }
+    if (windowed) {
+      return { aspectRatio: '3 / 4' } as CSSProperties;
+    }
+    return undefined;
+  }, [measured, page.url, page.aspect, windowed]);
 
   return (
-    <div className="authorized-image">
+    <div
+      className={windowed ? 'authorized-image is-offline-page' : 'authorized-image'}
+      style={!shouldRender || (windowed && !measured) ? ratioStyle : undefined}
+    >
       {error && !onFailure ? (
         <p role="alert">
           {error}
@@ -116,46 +154,73 @@ export function LocalImage({ page, onFailure, cropMargins = false, onImageState,
           </button>
         </p>
       ) : null}
-      {needsCanvas ? (
-        <canvas
-          ref={canvas}
-          role="img"
-          aria-label={t('离线漫画第') + (page.index + 1) + t('页')}
-          hidden={!canvasReady}
-          style={{ maxWidth: '100%', height: 'auto' }}
-        />
-      ) : null}
-      <img
-        ref={imageRef}
-        src={page.url}
-        crossOrigin={needsCanvas ? 'use-credentials' : undefined}
-        alt={needsCanvas && canvasReady ? '' : t('离线漫画第') + (page.index + 1) + t('页')}
-        hidden={needsCanvas && canvasReady}
-        loading="lazy"
-        style={{ maxWidth: '100%', height: 'auto', visibility: page.transform && !canvasReady ? 'hidden' : undefined }}
-        onLoad={async (event) => {
-          const image = event.currentTarget;
-          try {
-            if (onImageState) await image.decode();
-            if (!image.isConnected) return;
-            if (page.transform && canvas.current) {
-              restoreImage(canvas.current, image, page.transform);
-              setCanvasReady(true);
-            } else if (cropMargins && canvas.current) {
-              setCanvasReady(cropComicMargins(canvas.current, image));
-            }
-            onImageState?.(page, image, true);
-          } catch (reason) {
-            if (!image.isConnected) return;
-            onImageState?.(page, image, false);
-            setError(message(reason));
-          }
-        }}
-        onError={event => {
-          onImageState?.(page, event.currentTarget, false);
-          setError(t('本地图片读取失败，请检查下载文件。'));
-        }}
-      />
+      {shouldRender ? (
+        <>
+          {needsCanvas ? (
+            <canvas
+              ref={canvas}
+              role="img"
+              aria-label={t('离线漫画第') + (page.index + 1) + t('页')}
+              hidden={!canvasReady}
+              style={{ maxWidth: '100%', height: 'auto' }}
+            />
+          ) : null}
+          <img
+            ref={imageRef}
+            src={page.url}
+            crossOrigin={needsCanvas ? 'use-credentials' : undefined}
+            alt={needsCanvas && canvasReady ? '' : t('离线漫画第') + (page.index + 1) + t('页')}
+            hidden={needsCanvas && canvasReady}
+            loading={windowed ? 'eager' : 'lazy'}
+            decoding="async"
+            style={{
+              maxWidth: '100%',
+              height: 'auto',
+              visibility: page.transform && !canvasReady ? 'hidden' : undefined,
+            }}
+            onLoad={(event) => {
+              const image = event.currentTarget;
+              if (!image.isConnected) return;
+              try {
+                let useCanvas = false;
+                if (page.transform && canvas.current) {
+                  restoreImage(canvas.current, image, page.transform);
+                  useCanvas = true;
+                } else if (cropMargins && canvas.current) {
+                  useCanvas = cropComicMargins(canvas.current, image);
+                }
+                setCanvasReady(useCanvas);
+                const rendered = useCanvas ? canvas.current : null;
+                const width = rendered?.width ?? image.naturalWidth;
+                const height = rendered?.height ?? image.naturalHeight;
+                if (width > 0 && height > 0) {
+                  setMeasured((prev) =>
+                    prev?.url === page.url && prev.width === width && prev.height === height
+                      ? prev
+                      : { url: page.url, width, height },
+                  );
+                }
+                onImageState?.(page, image, true);
+              } catch (reason) {
+                if (!image.isConnected) return;
+                onImageState?.(page, image, false);
+                setError(message(reason));
+              }
+            }}
+            onError={(event) => {
+              onImageState?.(page, event.currentTarget, false);
+              setError(t('本地图片读取失败，请检查下载文件。'));
+            }}
+          />
+        </>
+      ) : (
+        <div
+          className={measured || page.aspect ? 'image-placeholder sized' : 'image-placeholder'}
+          aria-hidden="true"
+        >
+          {t('图片待加载')}
+        </div>
+      )}
     </div>
   );
 }
@@ -299,6 +364,17 @@ export function OfflinePage({ taskId }: { taskId: string }) {
   const isImmersiveReader = isComic || isNovel;
   const primaryHeading = data?.workTitle || data?.title || t('离线阅读与播放');
   const secondaryHeading = data?.title && data.title !== primaryHeading ? data.title : '';
+  const originWorkHref = data
+    ? (() => {
+        const targetSource = data.originSource || data.source;
+        const targetWorkId = data.originWorkId || data.workId;
+        const prefix =
+          data.originPresentation === 'post' || (isArticle && targetSource !== 'local' && targetSource !== '_local')
+            ? '/post/'
+            : '/work/';
+        return prefix + [targetSource, targetWorkId].map(encodeURIComponent).join('/');
+      })()
+    : undefined;
 
   return (
     <ReadingChrome active={isImmersiveReader}>
@@ -323,6 +399,15 @@ export function OfflinePage({ taskId }: { taskId: string }) {
             ) : null}
           </div>
           <div className="offline-reader-top-actions">
+            {originWorkHref ? (
+              <a
+                className="chip"
+                href={originWorkHref}
+                onClick={(event) => navigateClick(event, navigate, originWorkHref)}
+              >
+                {t('作品详情')}
+              </a>
+            ) : null}
             {data?.incomplete ? (
               <button type="button" className="chip" onClick={state.reload}>
                 {t('刷新已下载页')}
@@ -338,7 +423,7 @@ export function OfflinePage({ taskId }: { taskId: string }) {
                   }
                 }}
               >
-                {t('保存文件到本地')}
+                {t('保存文件')}
               </a>
             ) : null}
           </div>
@@ -588,7 +673,11 @@ export function OfflineReader({content, onFailure, active = true, requestedPage 
               initialOffset={initial.pageProgress ?? 0}
               onOffsetChange={(offset) => save({ page: offset, pageCount: content.content?.length ?? 0 })}
               navigate={navigate}
-              workHref={'/work/' + [content.source, content.workId].map(encodeURIComponent).join('/')}
+              workHref={
+                content.originSource && content.originWorkId
+                  ? '/work/' + [content.originSource, content.originWorkId].map(encodeURIComponent).join('/')
+                  : '/work/' + [content.source, content.workId].map(encodeURIComponent).join('/')
+              }
             />
           ) : content.paragraphs ? (
             <article className="chapter-text" style={{ maxWidth: '70ch', marginInline: 'auto' }}>
@@ -614,8 +703,17 @@ export function OfflineReader({content, onFailure, active = true, requestedPage 
                     ? {page, generation: privacyGeneration.current} : null;
                   saveDecodedPage();
                 }}
-                renderPage={(index, _active, cropMargins) => (
-                  <LocalImage onFailure={onFailure} key={content.pages[index]!.url + String(cropMargins)} page={content.pages[index]!} cropMargins={cropMargins} onImageState={imageState} onUserRetry={userRetry} />
+                renderPage={(index, pageActive, cropMargins) => (
+                  <LocalImage
+                    onFailure={onFailure}
+                    key={content.pages[index]!.url + String(cropMargins)}
+                    page={content.pages[index]!}
+                    active={active && pageActive}
+                    windowed
+                    cropMargins={cropMargins}
+                    onImageState={imageState}
+                    onUserRetry={userRetry}
+                  />
                 )}
               />
             </div>

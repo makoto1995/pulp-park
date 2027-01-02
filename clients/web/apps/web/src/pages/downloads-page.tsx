@@ -23,6 +23,17 @@ import { GameDownloadList } from './game-download-list.js';
 import { RecordingControls, StopRecording } from '../recording-controls.js';
 import { downloadAndroidFile, isAndroidTauri } from '../tauri-bridge.js';
 
+function resolveOriginWorkHref(item: DownloadTask): string {
+  const isLocal = item.source === 'local' || item.source === '_local';
+  const gid = item.ehGid?.trim();
+  const tok = item.ehToken?.trim();
+  if (isLocal && gid && /^\d+$/.test(gid) && tok && /^[0-9a-fA-F]{6,}$/.test(tok)) {
+    return '/work/ehentai/' + encodeURIComponent(`${gid}/${tok}`);
+  }
+  const prefix = item.mediaKind === 'article' && !isLocal ? '/post/' : '/work/';
+  return prefix + [item.source, item.workId].map(encodeURIComponent).join('/');
+}
+
 function PdfExportOptions({ href, close }: { href: string; close: () => void }) {
   const [revision, refresh] = useState(0);
   const snapshot = useAsync(() => api.settings(), [revision]);
@@ -275,6 +286,8 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
         (item) =>
           (item.source === 'local' || item.source === '_local') &&
           (item.externalFormat === 'ehviewer' || item.workId.startsWith('eh-') || Boolean(item.ehGid)) &&
+          Boolean(item.ehToken) &&
+          !item.ehEnriched &&
           (!item.tags || item.tags.length === 0),
       )
       .map((item) => item.workId),
@@ -907,8 +920,23 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
           const pdfUrl = api.downloadExportUrl(item.taskId, 'pdf');
           const rawUrl = api.downloadExportUrl(item.taskId, 'raw');
           const sourceHref = '/source/' + encodeURIComponent(item.source);
+          const originHref = resolveOriginWorkHref(item);
           return (
             <div className="sub-sheet-actions">
+              <a
+                className="sub-action-item"
+                href={originHref}
+                onClick={(event) => {
+                  setActionMenu(undefined);
+                  navigateClick(event, navigate, originHref);
+                }}
+              >
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+                  <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+                </svg>
+                <span>{t('作品详情')}</span>
+              </a>
               <button
                 type="button"
                 className="sub-action-item"
@@ -1045,8 +1073,23 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
           const completedCount = tasks.filter((row) => row.status === 'completed').length;
           const activeList = tasks.filter((row) => eligible(row, 'pause'));
           const resumableList = tasks.filter((row) => eligible(row, 'resume'));
+          const originHref = resolveOriginWorkHref(head);
           return (
             <div className="sub-sheet-actions">
+              <a
+                className="sub-action-item"
+                href={originHref}
+                onClick={(event) => {
+                  setActionMenu(undefined);
+                  navigateClick(event, navigate, originHref);
+                }}
+              >
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+                  <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+                </svg>
+                <span>{t('作品详情')}</span>
+              </a>
               <button
                 type="button"
                 className="sub-action-item"
@@ -1215,7 +1258,7 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
             const activeSpeed = group.reduce((acc, row) => acc + (row.status === 'running' && row.speed ? row.speed : 0), 0);
             const completedChapters = group.filter((row) => row.status === 'completed').length;
             const isOpen = !isSingle && expandedWorks.includes(key);
-            const workHref = '/work/' + [head.source, head.workId].map(encodeURIComponent).join('/');
+            const workHref = resolveOriginWorkHref(head);
             const sourceHref = '/source/' + encodeURIComponent(head.source);
 
             const saved = group

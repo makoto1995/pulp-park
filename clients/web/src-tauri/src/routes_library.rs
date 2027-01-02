@@ -178,17 +178,31 @@ async fn get_library_works(State(state): State<Arc<AppState>>) -> Result<Json<Va
                 .flatten()
                 .and_then(|s| serde_json::from_str(&s).ok())
                 .unwrap_or_else(|| json!({}));
-            let cover = stored["cover"].as_str().filter(|s| !s.is_empty());
-            let cover_auth = cover
-                .or_else(|| w.downloaded.then_some("offline://cover"))
-                .map(|u| {
-                    st.authorize_media(
-                        &w.source,
-                        &format!("cover:{}:{}", w.source, w.work_id),
-                        u,
-                        None,
-                    )
-                });
+            let raw_cover = stored["cover"].as_str().filter(|s| !s.is_empty());
+            let is_local_source = w.source == "local" || w.source == "_local";
+            let cover = if is_local_source {
+                let has_offline = w.downloaded
+                    || st.store.offline_work_cover_path(&w.source, &w.work_id).is_some()
+                    || raw_cover
+                        .and_then(|u| url::Url::parse(u).ok())
+                        .and_then(|u| (u.scheme() == "file").then(|| u.to_file_path().ok()).flatten())
+                        .is_some_and(|p| p.is_file());
+                if has_offline {
+                    raw_cover.or(Some("offline://cover"))
+                } else {
+                    None
+                }
+            } else {
+                raw_cover.or_else(|| w.downloaded.then_some("offline://cover"))
+            };
+            let cover_auth = cover.map(|u| {
+                st.authorize_media(
+                    &w.source,
+                    &format!("cover:{}:{}", w.source, w.work_id),
+                    u,
+                    None,
+                )
+            });
             let category = w
                 .content_domain
                 .clone()
@@ -1163,6 +1177,7 @@ async fn list_downloads(
                     "authors": effective_authors,
                     "ehGid": work_meta.and_then(|m| m.eh_gid.as_deref()),
                     "ehToken": work_meta.and_then(|m| m.eh_token.as_deref()),
+                    "ehEnriched": work_meta.is_some_and(|m| m.eh_enriched),
                     "externalFormat": work_meta.and_then(|m| m.external_format.as_deref()),
                     "updatedAt": created_at,
                     "version": 1,

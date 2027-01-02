@@ -1613,6 +1613,38 @@ fn build_offline_work_fallback(
             raw.insert("title".into(), json!(t));
         }
     }
+    if (source == "local" || source == "_local")
+        && !raw
+            .get("sourceUrl")
+            .or_else(|| raw.get("url"))
+            .and_then(Value::as_str)
+            .is_some_and(|s| !s.trim().is_empty())
+    {
+        let eh_gid = raw
+            .get("ehGid")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
+            .map(str::to_string)
+            .or_else(|| {
+                work_id
+                    .strip_prefix("eh-")
+                    .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
+                    .map(str::to_string)
+            });
+        let eh_token = raw
+            .get("ehToken")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| s.len() >= 6 && s.chars().all(|c| c.is_ascii_hexdigit()))
+            .map(str::to_string);
+        if let (Some(gid), Some(tok)) = (eh_gid, eh_token) {
+            raw.insert(
+                "url".into(),
+                json!(format!("https://e-hentai.org/g/{gid}/{tok}/")),
+            );
+        }
+    }
     if let Some(ref lw) = lib_meta {
         if raw.get("category").and_then(Value::as_str).is_none() {
             if let Some(ref dom) = lw.content_domain {

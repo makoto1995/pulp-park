@@ -1266,6 +1266,25 @@ impl ChapterImages {
             ChapterData::Source(chapter) => chapter.pages.len() as i32,
         }
     }
+    /// Fast path for reading unmodified local comic pages directly without queuing in ImagePool.
+    /// Returns `None` when the page requires strip descrambling or remote fetching.
+    pub fn direct_offline_file(&self, index: i32) -> Option<String> {
+        let idx = usize::try_from(index).ok()?;
+        let files = match &self.0 {
+            ChapterData::Files(f) | ChapterData::Partial(f, _) => f,
+            ChapterData::Source(_) => return None,
+        };
+        let page = files.pages.get(idx)?;
+        if strips(page.transform.as_ref()).ok()? != 0 {
+            return None;
+        }
+        let path = asset(&files.dir, &page.file).ok()?;
+        if path.is_file() {
+            path.to_str().map(str::to_owned)
+        } else {
+            None
+        }
+    }
     pub fn image(
         &self,
         index: i32,

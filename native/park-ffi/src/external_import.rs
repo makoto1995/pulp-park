@@ -1847,6 +1847,7 @@ pub struct DownloadWorkMetadata {
     pub eh_gid: Option<String>,
     pub eh_token: Option<String>,
     pub external_format: Option<String>,
+    pub eh_enriched: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -2282,6 +2283,7 @@ impl ProgressStore {
                 meta.eh_gid = item["ehGid"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
                 meta.eh_token = item["ehToken"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
                 meta.external_format = item["externalFormat"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+                meta.eh_enriched = item["ehEnrichedAt"].as_i64().is_some();
             }
             if let Some(w_raw) = work_raw {
                 if let Ok(w_val) = serde_json::from_str::<Value>(&w_raw) {
@@ -2295,6 +2297,9 @@ impl ProgressStore {
                     }
                     if meta.external_format.is_none() {
                         meta.external_format = w_val["externalFormat"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+                    }
+                    if !meta.eh_enriched && w_val["ehEnrichedAt"].as_i64().is_some() {
+                        meta.eh_enriched = true;
                     }
                 }
             }
@@ -2337,7 +2342,8 @@ impl ProgressStore {
                 continue;
             }
             let existing_tags = item["tags"].as_array().map(|a| a.len()).unwrap_or(0);
-            if !force && existing_tags > 0 {
+            let already_enriched = item["ehEnrichedAt"].as_i64().is_some();
+            if !force && (existing_tags > 0 || already_enriched) {
                 continue;
             }
             let gid = item["ehGid"]
@@ -2414,6 +2420,7 @@ impl ProgressStore {
                         item.insert("ehCategory".into(), json!(cat.trim()));
                     }
                 }
+                item.insert("ehEnrichedAt".into(), json!(now_ms()));
             }
             if apply_category_as_label && clean_label(task["downloadLabel"].as_str()).is_none() {
                 if let Some(cat_lbl) = clean_label(upd.category.as_deref()) {
@@ -3442,5 +3449,25 @@ mod tests {
         let m = meta_map.get(&("local".into(), "eh-777002".into())).unwrap();
         assert_eq!(m.tags, vec!["language:chinese", "female:stockings"]);
         assert_eq!(m.authors, vec!["AuthorX"]);
+        assert!(m.eh_enriched);
+
+        // Case D: zero-tag gallery enrichment still marks ehEnrichedAt so it won't re-queue
+        let (zero_cnt, _) = store
+            .apply_ehviewer_enrichment(
+                &[EhViewerEnrichUpdate {
+                    work_id: "eh-777001".into(),
+                    tags: vec![],
+                    authors: vec![],
+                    category: Some("Misc".into()),
+                }],
+                false,
+            )
+            .unwrap();
+        assert_eq!(zero_cnt, 1);
+        let remaining = store.ehviewer_enrichment_candidates(false).unwrap();
+        assert!(
+            !remaining.iter().any(|c| c.work_id == "eh-777001" || c.work_id == "eh-777002"),
+            "enriched works must not re-enter candidates when force=false"
+        );
     }
 }

@@ -21,6 +21,7 @@ import { FavoriteButton } from '../shared/favorite-button.js';
 import { MediaDownloadButton } from '../shared/media-download-button.js';
 import { QuickSubscribeButton, hasUpdateDimension } from '../subscription-condition.js';
 import { TagPackReminder } from '../tag-pack-reminder.js';
+import { openExternalUrl } from '../tauri-bridge.js';
 import { useOpenedSubscription } from '../subscription-navigation.js';
 import {
   // 章节续页受阻时保留已读目录，只恢复该页。
@@ -81,7 +82,20 @@ function WorkIdentityActions({ title, id, code, address }: {
     <button type="button" className="chip" onClick={() => void copy(id)}>{t('复制作品编号')}</button>
     {typeof code === 'string' && code.trim() && code !== id &&
       <button type="button" className="chip" onClick={() => void copy(code)}>{t('复制资料编号')}</button>}
-    {url && <a className="secondary-link" href={url} target="_blank" rel="noopener noreferrer">{t('打开原站')}</a>}
+    {url && (
+      <a
+        className="secondary-link"
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={(event) => {
+          event.preventDefault();
+          void openExternalUrl(url!);
+        }}
+      >
+        {t('打开原站')}
+      </a>
+    )}
     {url && (nativeShare
       ? <button type="button" className="chip" onClick={() => void share()}>{t('分享链接')}</button>
       : <button type="button" className="chip" onClick={() => void copy(title + '\n' + url)}>{t('复制标题与链接')}</button>)}

@@ -1364,31 +1364,166 @@ export function EhViewerEnrichSection({
   const [busy, setBusy] = useState(false);
   const [applyCategoryAsLabel, setApplyCategoryAsLabel] = useState(false);
   const [summaryText, setSummaryText] = useState('');
+  const [detailErrors, setDetailErrors] = useState<string[]>([]);
+  const [hardFailed, setHardFailed] = useState(false);
   const [error, setError] = useState('');
+  const abortRef = useRef<AbortController | null>(null);
+  const stoppedRef = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      stoppedRef.current = true;
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  const stopEnrich = () => {
+    stoppedRef.current = true;
+    abortRef.current?.abort();
+  };
 
   const runEnrich = async () => {
     if (busy) return;
     setBusy(true);
     setError('');
-    setSummaryText('');
+    setDetailErrors([]);
+    setHardFailed(false);
+    setSummaryText(t('正在补全…'));
+    stoppedRef.current = false;
+
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+
+    const failedIds = new Set<string>();
+    const collectedErrors: string[] = [];
+    const pushErr = (line: string) => {
+      const clean = line.trim();
+      if (!clean || collectedErrors.length >= 6 || collectedErrors.includes(clean)) return;
+      collectedErrors.push(clean);
+    };
+
+    let totalEnriched = 0;
+    let totalFailed = 0;
+    let totalProcessed = 0;
+    let skippedNoToken = 0;
+    let plannedTotal = missingCount;
+    let batchesDone = 0;
+    let stoppedByUser = false;
+    let abortedOrRateLimited = false;
+
     try {
-      const resp = await api.enrichEhViewerMetadata({ force: false, applyCategoryAsLabel });
-      const r = resp.result;
-      setSummaryText(
-        t('已补全 {enriched} 部作品的标签与作者（缺 Token 跳过 {skipped}，失败 {failed}）', {
-          enriched: r.enriched,
-          skipped: r.skippedNoToken,
-          failed: r.failed,
-        }),
-      );
-      if (r.enriched > 0) {
+      while (!stoppedRef.current && !ctrl.signal.aborted) {
+        if (batchesDone > 0) {
+          await new Promise<void>((resolve) => {
+            const timer = window.setTimeout(resolve, 1800);
+            const onAbort = () => {
+              window.clearTimeout(timer);
+              resolve();
+            };
+            ctrl.signal.addEventListener('abort', onAbort, { once: true });
+          });
+          if (stoppedRef.current || ctrl.signal.aborted) {
+            stoppedByUser = true;
+            break;
+          }
+        }
+
+        const resp = await api.enrichEhViewerMetadata(
+          {
+            force: false,
+            applyCategoryAsLabel,
+            limit: 50,
+            excludeWorkIds: [...failedIds],
+          },
+          ctrl.signal,
+        );
+        const r = resp.result;
+        batchesDone += 1;
+        totalEnriched += r.enriched;
+        totalFailed += r.failed;
+        skippedNoToken = r.skippedNoToken;
+        const stepProcessed = r.processed ?? (r.enriched + r.failed);
+        totalProcessed += stepProcessed;
+        const remaining = r.remaining ?? 0;
+        if (batchesDone === 1) {
+          plannedTotal = Math.max(stepProcessed + remaining, missingCount);
+        } else {
+          plannedTotal = Math.max(plannedTotal, totalProcessed + remaining);
+        }
+
+        for (const wid of r.failedWorkIds ?? []) failedIds.add(wid);
+        for (const errLine of r.errors ?? []) pushErr(errLine);
+
+        if (r.enriched > 0 && batchesDone % 2 === 0) {
+          invalidate();
+        }
+
+        if (r.rateLimited || r.aborted) {
+          abortedOrRateLimited = true;
+          break;
+        }
+        if (remaining <= 0 || stepProcessed === 0) {
+          break;
+        }
+
+        setSummaryText(
+          t('正在补全 {done} / {total}（成功 {enriched}，失败 {failed}）…', {
+            done: totalProcessed,
+            total: plannedTotal,
+            enriched: totalEnriched,
+            failed: totalFailed,
+          }),
+        );
+      }
+
+      if (collectedErrors.length > 0) {
+        setDetailErrors(collectedErrors);
+        setHardFailed(abortedOrRateLimited || totalEnriched === 0);
+      }
+
+      if (stoppedByUser || stoppedRef.current) {
+        setSummaryText(
+          t('已停止补全（已保存 {enriched} 部，失败 {failed} 部）', {
+            enriched: totalEnriched,
+            failed: totalFailed,
+          }),
+        );
+      } else {
+        setSummaryText(
+          t('已补全 {enriched} 部作品的标签与作者（缺 Token 跳过 {skipped}，失败 {failed}）', {
+            enriched: totalEnriched,
+            skipped: skippedNoToken,
+            failed: totalFailed,
+          }),
+        );
+      }
+
+      if (totalEnriched > 0) {
         invalidate();
         showToast(t('标签与元数据已补全'), 'success');
         onEnriched?.();
       }
     } catch (reason) {
-      setError(msg(reason));
+      if (stoppedRef.current || ctrl.signal.aborted) {
+        setSummaryText(
+          t('已停止补全（已保存 {enriched} 部，失败 {failed} 部）', {
+            enriched: totalEnriched,
+            failed: totalFailed,
+          }),
+        );
+        if (totalEnriched > 0) {
+          invalidate();
+          onEnriched?.();
+        }
+      } else {
+        setError(msg(reason));
+        if (totalEnriched > 0) {
+          invalidate();
+          onEnriched?.();
+        }
+      }
     } finally {
+      abortRef.current = null;
       setBusy(false);
     }
   };
@@ -1404,9 +1539,15 @@ export function EhViewerEnrichSection({
             })}
           </span>
         </div>
-        <button type="button" className="chip" disabled={busy} onClick={() => void runEnrich()}>
-          {busy ? t('正在补全…') : t('补全标签')}
-        </button>
+        {busy ? (
+          <button type="button" className="chip" onClick={stopEnrich}>
+            {t('停止补全')}
+          </button>
+        ) : (
+          <button type="button" className="chip" onClick={() => void runEnrich()}>
+            {t('补全标签')}
+          </button>
+        )}
       </div>
       <label className="dl-toggle-row dl-enrich-opt">
         <input
@@ -1421,6 +1562,19 @@ export function EhViewerEnrichSection({
         <p role="status" className="dl-import-status muted tabular-num">
           {summaryText}
         </p>
+      ) : null}
+      {!busy && detailErrors.length > 0 ? (
+        hardFailed ? (
+          <StatusMessage tone="danger" title={t('操作未完成，请重试。')}>
+            {detailErrors.join('；')}
+          </StatusMessage>
+        ) : (
+          <ul className="ext-result-list">
+            {detailErrors.map((errLine, idx) => (
+              <li key={idx}>{errLine}</li>
+            ))}
+          </ul>
+        )
       ) : null}
       {error ? (
         <StatusMessage tone="danger" title={t('操作未完成，请重试。')}>

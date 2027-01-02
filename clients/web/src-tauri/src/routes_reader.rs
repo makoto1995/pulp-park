@@ -206,34 +206,65 @@ fn lookup_offline_chapter(
 fn try_offline_cover_bytes(st: &AppState, source: &str, resource_key: &str) -> Option<Vec<u8>> {
     let prefix = format!("cover:{source}:");
     let work_id = resource_key.strip_prefix(&prefix)?;
-    if let Some(cov_path) = st.store.offline_work_cover_path(source, work_id) {
-        if let Ok(bytes) = fs::read(&cov_path) {
-            if !bytes.is_empty() {
-                return Some(bytes);
+    let source_candidates: Vec<&str> = match source {
+        "local" => vec!["local", "_local"],
+        "_local" => vec!["_local", "local"],
+        other => vec![other],
+    };
+    for src in &source_candidates {
+        if let Some(cov_path) = st.store.offline_work_cover_path(src, work_id) {
+            if let Ok(bytes) = fs::read(&cov_path) {
+                if !bytes.is_empty() {
+                    return Some(bytes);
+                }
             }
         }
     }
-    let info = st
-        .store
-        .download_row_info(source.to_string(), work_id.to_string())
-        .ok()?;
-    let chapter_id = info
-        .completed
-        .first()
-        .cloned()
-        .or_else(|| info.chapters.first().map(|c| c.id.clone()))
-        .unwrap_or_else(|| "_".to_string());
-    let key = ChapterKey {
-        source: source.to_string(),
-        work_id: work_id.to_string(),
-        chapter_id,
-    };
-    let cache_dir = st.cache_dir.to_string_lossy().into_owned();
-    if let Ok(images) = st.store.chapter_images(key.clone(), cache_dir) {
-        if images.count() > 0 {
-            if let Ok(page) = images.image(0, false, false, Request::new()) {
-                if let Ok(path) = page.path() {
-                    if let Ok(bytes) = fs::read(&path) {
+    for src in &source_candidates {
+        let Ok(info) = st
+            .store
+            .download_row_info((*src).to_string(), work_id.to_string())
+        else {
+            continue;
+        };
+        let chapter_id = info
+            .completed
+            .first()
+            .cloned()
+            .or_else(|| info.chapters.first().map(|c| c.id.clone()))
+            .unwrap_or_else(|| "_".to_string());
+        let key = ChapterKey {
+            source: (*src).to_string(),
+            work_id: work_id.to_string(),
+            chapter_id,
+        };
+        let cache_dir = st.cache_dir.to_string_lossy().into_owned();
+        if let Ok(images) = st.store.chapter_images(key.clone(), cache_dir) {
+            if images.count() > 0 {
+                if let Ok(page) = images.image(0, false, false, Request::new()) {
+                    if let Ok(path) = page.path() {
+                        if let Ok(bytes) = fs::read(&path) {
+                            if !bytes.is_empty() {
+                                return Some(bytes);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(dir) = find_pending_comic_dir(st, &key) {
+            if let Some(first) = list_pending_comic_files(&dir).first() {
+                if let Ok(bytes) = fs::read(dir.join(first)) {
+                    if !bytes.is_empty() {
+                        return Some(bytes);
+                    }
+                }
+            }
+        }
+        if let Ok(bundle) = st.store.offline_bundle(key.clone()) {
+            if let Some(img_entry) = bundle.entries.iter().find(|e| e.kind == "image") {
+                if let Ok(bf) = st.store.bundle_file(key, img_entry.id.clone()) {
+                    if let Ok(bytes) = fs::read(&bf.path) {
                         if !bytes.is_empty() {
                             return Some(bytes);
                         }
@@ -242,27 +273,26 @@ fn try_offline_cover_bytes(st: &AppState, source: &str, resource_key: &str) -> O
             }
         }
     }
-    if let Some(dir) = find_pending_comic_dir(st, &key) {
-        if let Some(first) = list_pending_comic_files(&dir).first() {
-            if let Ok(bytes) = fs::read(dir.join(first)) {
-                if !bytes.is_empty() {
-                    return Some(bytes);
-                }
-            }
-        }
-    }
-    if let Ok(bundle) = st.store.offline_bundle(key.clone()) {
-        if let Some(img_entry) = bundle.entries.iter().find(|e| e.kind == "image") {
-            if let Ok(bf) = st.store.bundle_file(key, img_entry.id.clone()) {
-                if let Ok(bytes) = fs::read(&bf.path) {
-                    if !bytes.is_empty() {
-                        return Some(bytes);
-                    }
-                }
-            }
-        }
-    }
     None
+}
+
+fn try_local_file_cover_bytes(st: &AppState, url: &str) -> Option<Vec<u8>> {
+    let parsed = Url::parse(url).ok()?;
+    if parsed.scheme() != "file" {
+        return None;
+    }
+    let path = parsed.to_file_path().ok()?;
+    let canon = fs::canonicalize(&path).ok()?;
+    let allowed = [&st.downloads_dir, &st.cache_dir].iter().any(|root| {
+        fs::canonicalize(root)
+            .map(|r| canon.starts_with(&r))
+            .unwrap_or(false)
+    });
+    if !allowed {
+        return None;
+    }
+    let bytes = fs::read(&canon).ok()?;
+    (!bytes.is_empty()).then_some(bytes)
 }
 
 async fn get_reader(
@@ -1490,9 +1520,14 @@ async fn serve_media(
     let url = rec.url.clone();
     let rkey = rec.resource_key.clone();
     let bytes = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, ApiError> {
-        if url == "offline://cover" {
-            return try_offline_cover_bytes(&st, &source, &rkey)
-                .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"));
+        if url == "offline://cover" || url.starts_with("file://") || source == "local" || source == "_local" {
+            if let Some(bytes) = try_offline_cover_bytes(&st, &source, &rkey) {
+                return Ok(bytes);
+            }
+            if let Some(bytes) = try_local_file_cover_bytes(&st, &url) {
+                return Ok(bytes);
+            }
+            return Err(ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"));
         }
         let remote_res = (|| -> Result<Vec<u8>, ApiError> {
             let images = st
@@ -2224,6 +2259,30 @@ fn sha256_hex(input: &str) -> String {
     hex_encode(&Sha256::digest(input.as_bytes()))
 }
 
+/// Lightweight primary-key chapter resolver for per-file serving (never scans `library_works()`).
+fn resolve_offline_chapter_key(st: &AppState, task_id: &str) -> Result<ChapterKey, ApiError> {
+    let (source, work_id, chapter_opt) = split_download_task_id(task_id)?;
+    let chapter_id = match chapter_opt {
+        Some(ch_id) => ch_id,
+        None => {
+            let info = st
+                .store
+                .download_row_info(source.clone(), work_id.clone())
+                .map_err(|_| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))?;
+            info.completed
+                .first()
+                .cloned()
+                .or_else(|| info.chapters.first().map(|c| c.id.clone()))
+                .unwrap_or_else(|| "_".to_string())
+        }
+    };
+    Ok(ChapterKey {
+        source,
+        work_id,
+        chapter_id,
+    })
+}
+
 fn resolve_offline_chapter_meta(
     st: &AppState,
     task_id: &str,
@@ -2233,23 +2292,68 @@ fn resolve_offline_chapter_meta(
         .store
         .download_row_info(source.clone(), work_id.clone())
         .map_err(|_| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))?;
-    let work_meta = st
-        .store
-        .library_works()
-        .ok()
-        .and_then(|list| list.into_iter().find(|w| w.source == source && w.work_id == work_id));
 
-    let media = work_meta
+    // Fast single-row lookup from `works` table first; only fall back to scanning `library_works()`
+    // if essential metadata (title / media) is absent.
+    let stored: Option<Value> = st
+        .store
+        .stored_work(source.clone(), work_id.clone())
+        .ok()
+        .flatten()
+        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok());
+    let mut media = stored
         .as_ref()
-        .map(|w| w.media.clone())
-        .filter(|m| !m.is_empty())
-        .unwrap_or_else(|| "comic".to_string());
-    let domain = work_meta.as_ref().and_then(|w| w.content_domain.clone());
-    let work_title = work_meta
+        .and_then(|w| {
+            w["mediaKind"]
+                .as_str()
+                .or_else(|| w["media"].as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+        })
+        .unwrap_or_default();
+    let mut domain = stored
         .as_ref()
-        .map(|w| w.title.clone())
-        .filter(|t| !t.trim().is_empty())
-        .unwrap_or_else(|| work_id.clone());
+        .and_then(|w| {
+            w["contentDomain"]
+                .as_str()
+                .or_else(|| w["category"].as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+        });
+    let mut work_title = stored
+        .as_ref()
+        .and_then(|w| w["title"].as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_default();
+
+    if media.is_empty() || work_title.is_empty() {
+        if let Some(work_meta) = st
+            .store
+            .library_works()
+            .ok()
+            .and_then(|list| list.into_iter().find(|w| w.source == source && w.work_id == work_id))
+        {
+            if media.is_empty() && !work_meta.media.is_empty() {
+                media = work_meta.media;
+            }
+            if domain.is_none() {
+                domain = work_meta.content_domain;
+            }
+            if work_title.is_empty() && !work_meta.title.trim().is_empty() {
+                work_title = work_meta.title;
+            }
+        }
+    }
+    if media.is_empty() {
+        media = "comic".to_string();
+    }
+    if work_title.is_empty() {
+        work_title = work_id.clone();
+    }
 
     let chosen_ch = match chapter_opt {
         Some(ch_id) => info
@@ -2379,14 +2483,55 @@ async fn get_offline_content(
             resolve_offline_chapter_meta(&st, &tid)?;
         let prog = st.store.read(key.clone()).ok().flatten();
         let enc_task = encode_url_seg(&tid);
-        let source_url: Option<String> = st
-            .get_cached_post(&key.source, &key.work_id)
-            .and_then(|p| {
-                p["url"]
-                    .as_str()
-                    .or_else(|| p["sourceUrl"].as_str())
-                    .filter(|s| !s.trim().is_empty())
+        let stored_work_val: Option<Value> = st
+            .store
+            .stored_work(key.source.clone(), key.work_id.clone())
+            .ok()
+            .flatten()
+            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok());
+
+        let (origin_source, origin_work_id, eh_url) =
+            if key.source == "local" || key.source == "_local" {
+                let eh_gid = stored_work_val
+                    .as_ref()
+                    .and_then(|w| w["ehGid"].as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
                     .map(str::to_string)
+                    .or_else(|| {
+                        key.work_id
+                            .strip_prefix("eh-")
+                            .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
+                            .map(str::to_string)
+                    });
+                let eh_token = stored_work_val
+                    .as_ref()
+                    .and_then(|w| w["ehToken"].as_str())
+                    .map(str::trim)
+                    .filter(|s| s.len() >= 6 && s.chars().all(|c| c.is_ascii_hexdigit()))
+                    .map(str::to_string);
+                if let (Some(gid), Some(tok)) = (eh_gid, eh_token) {
+                    (
+                        Some("ehentai".to_string()),
+                        Some(format!("{gid}/{tok}")),
+                        Some(format!("https://e-hentai.org/g/{gid}/{tok}/")),
+                    )
+                } else {
+                    (None, None, None)
+                }
+            } else {
+                (Some(key.source.clone()), Some(key.work_id.clone()), None)
+            };
+
+        let source_url: Option<String> = eh_url
+            .or_else(|| {
+                st.get_cached_post(&key.source, &key.work_id).and_then(|p| {
+                    p["url"]
+                        .as_str()
+                        .or_else(|| p["sourceUrl"].as_str())
+                        .filter(|s| !s.trim().is_empty())
+                        .map(str::to_string)
+                })
             })
             .or_else(|| {
                 st.get_cached_work(&key.source, &key.work_id).and_then(|w| {
@@ -2398,18 +2543,13 @@ async fn get_offline_content(
                 })
             })
             .or_else(|| {
-                st.store
-                    .stored_work(key.source.clone(), key.work_id.clone())
-                    .ok()
-                    .flatten()
-                    .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
-                    .and_then(|w| {
-                        w["url"]
-                            .as_str()
-                            .or_else(|| w["sourceUrl"].as_str())
-                            .filter(|s| !s.trim().is_empty())
-                            .map(str::to_string)
-                    })
+                stored_work_val.as_ref().and_then(|w| {
+                    w["url"]
+                        .as_str()
+                        .or_else(|| w["sourceUrl"].as_str())
+                        .filter(|s| !s.trim().is_empty())
+                        .map(str::to_string)
+                })
             })
             .or_else(|| {
                 st.manifest_value(&key.source).ok().and_then(|m| {
@@ -2438,6 +2578,16 @@ async fn get_offline_content(
         if let Some(ref su) = source_url {
             base["sourceUrl"] = json!(su);
         }
+        if let (Some(ref os), Some(ref ow)) = (&origin_source, &origin_work_id) {
+            base["originSource"] = json!(os);
+            base["originWorkId"] = json!(ow);
+        }
+        let is_post_origin = stored_work_val.as_ref().is_some_and(|w| {
+            w["presentation"].as_str() == Some("post") || w["kind"].as_str() == Some("post")
+        }) || media == "article";
+        if is_post_origin {
+            base["originPresentation"] = json!("post");
+        }
         if let Some(ref p) = prog {
             base["pageProgress"] = json!(p.page_index);
             base["videoPosition"] = json!(p.position_seconds);
@@ -2449,17 +2599,25 @@ async fn get_offline_content(
                 match st.store.chapter_images(key.clone(), cache_dir) {
                     Ok(images) => {
                         let count = images.count().max(0) as usize;
+                        let aspects = images.aspects();
                         let cache_key = format!(
                             "offline:{}:{}:{}",
                             key.source, key.work_id, key.chapter_id
                         );
+                        st.put_comic_chapter(format!("offline_task:{tid}"), images.clone());
                         st.put_comic_chapter(cache_key, images);
                         let pages: Vec<Value> = (0..count)
                             .map(|idx| {
-                                json!({
+                                let mut obj = json!({
                                     "index": idx,
                                     "url": format!("/api/v1/offline/{enc_task}/files/page-{idx}"),
-                                })
+                                });
+                                if let Some(&ratio) = aspects.get(idx) {
+                                    if ratio > 0.0 && ratio.is_finite() {
+                                        obj["aspect"] = json!(ratio);
+                                    }
+                                }
+                                obj
                             })
                             .collect();
                         base["pages"] = Value::Array(pages);
@@ -2547,6 +2705,9 @@ async fn get_offline_content(
                     "article"
                 };
                 base["mediaKind"] = json!(effective_media);
+                if effective_media == "article" {
+                    base["originPresentation"] = json!("post");
+                }
                 base["previewOnly"] = json!(bundle.preview_only);
                 base["incomplete"] = json!(!bundle.complete);
 
@@ -2720,87 +2881,125 @@ async fn get_offline_file(
         return Err(ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"));
     }
 
-    let st = state.clone();
-    let tid = task_id.clone();
-    let fid = file_id.clone();
-    let resolved_path: PathBuf = tokio::task::spawn_blocking(move || -> Result<PathBuf, ApiError> {
-        let (key, _media, _domain, _wt, _ct, _done) = resolve_offline_chapter_meta(&st, &tid)?;
+    let is_immutable_page = file_id.starts_with("page-");
+    let cache_control = if is_immutable_page {
+        "private, max-age=3600, immutable"
+    } else {
+        "private, max-age=300"
+    };
 
-        if let Some(idx_str) = fid.strip_prefix("page-") {
-            let idx: i32 = idx_str
-                .parse()
-                .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"))?;
-            let cache_key = format!("offline:{}:{}:{}", key.source, key.work_id, key.chapter_id);
-            let cached = st.get_comic_chapter(&cache_key);
-            let images = match cached {
-                Some(img) => img,
-                None => {
-                    let img = st
-                        .store
-                        .chapter_images(key.clone(), st.cache_dir.to_string_lossy().into_owned())?;
-                    st.put_comic_chapter(cache_key, img.clone());
-                    img
+    // Zero-SQLite, zero-ImagePool fast path for cached unmodified local comic pages.
+    let mut fast_path: Option<PathBuf> = None;
+    if let Some(idx_str) = file_id.strip_prefix("page-") {
+        if let Ok(idx) = idx_str.parse::<i32>() {
+            let task_cache_key = format!("offline_task:{task_id}");
+            if let Some(images) = state.get_comic_chapter(&task_cache_key) {
+                if let Some(direct) = images.direct_offline_file(idx) {
+                    fast_path = Some(PathBuf::from(direct));
                 }
-            };
-            let page = images.image(idx, false, false, Request::new())?;
-            let p = PathBuf::from(page.path()?);
-            if p.is_file() {
-                return Ok(p);
             }
-            return Err(ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"));
         }
+    }
 
-        if let Some(pending_enc) = fid.strip_prefix("pending-") {
-            let fname = percent_decode_str(pending_enc)
-                .decode_utf8_lossy()
-                .into_owned();
-            if fname.is_empty()
-                || fname.contains('/')
-                || fname.contains('\\')
-                || fname == "."
-                || fname == ".."
-            {
-                return Err(ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"));
-            }
-            let dir = find_pending_comic_dir(&st, &key)
-                .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))?;
-            let target = dir
-                .join(&fname)
-                .canonicalize()
-                .map_err(|_| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))?;
-            if target.starts_with(&dir) && target.is_file() {
-                return Ok(target);
-            }
-            return Err(ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"));
+    let resolved_path: PathBuf = match fast_path {
+        Some(p) => p,
+        None => {
+            let st = state.clone();
+            let tid = task_id.clone();
+            let fid = file_id.clone();
+            tokio::task::spawn_blocking(move || -> Result<PathBuf, ApiError> {
+                if let Some(idx_str) = fid.strip_prefix("page-") {
+                    let idx: i32 = idx_str
+                        .parse()
+                        .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"))?;
+                    let task_cache_key = format!("offline_task:{tid}");
+                    let images = match st.get_comic_chapter(&task_cache_key) {
+                        Some(img) => img,
+                        None => {
+                            let key = resolve_offline_chapter_key(&st, &tid)?;
+                            let cache_key =
+                                format!("offline:{}:{}:{}", key.source, key.work_id, key.chapter_id);
+                            let img = match st.get_comic_chapter(&cache_key) {
+                                Some(cached) => cached,
+                                None => {
+                                    let loaded = st.store.chapter_images(
+                                        key,
+                                        st.cache_dir.to_string_lossy().into_owned(),
+                                    )?;
+                                    st.put_comic_chapter(cache_key, loaded.clone());
+                                    loaded
+                                }
+                            };
+                            st.put_comic_chapter(task_cache_key, img.clone());
+                            img
+                        }
+                    };
+                    if let Some(direct) = images.direct_offline_file(idx) {
+                        return Ok(PathBuf::from(direct));
+                    }
+                    let page = images.image(idx, false, false, Request::new())?;
+                    let p = PathBuf::from(page.path()?);
+                    if p.is_file() {
+                        return Ok(p);
+                    }
+                    return Err(ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"));
+                }
+
+                let key = resolve_offline_chapter_key(&st, &tid)?;
+
+                if let Some(pending_enc) = fid.strip_prefix("pending-") {
+                    let fname = percent_decode_str(pending_enc)
+                        .decode_utf8_lossy()
+                        .into_owned();
+                    if fname.is_empty()
+                        || fname.contains('/')
+                        || fname.contains('\\')
+                        || fname == "."
+                        || fname == ".."
+                    {
+                        return Err(ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"));
+                    }
+                    let dir = find_pending_comic_dir(&st, &key)
+                        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))?;
+                    let target = dir
+                        .join(&fname)
+                        .canonicalize()
+                        .map_err(|_| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))?;
+                    if target.starts_with(&dir) && target.is_file() {
+                        return Ok(target);
+                    }
+                    return Err(ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"));
+                }
+
+                if let Some(rest) = fid.strip_prefix("bundle-hls/") {
+                    let (enc_id, rel) = rest
+                        .split_once('/')
+                        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))?;
+                    let entry_id = percent_decode_str(enc_id).decode_utf8_lossy().into_owned();
+                    let bf = st.store.bundle_file(key, entry_id)?;
+                    return match_whitelisted_bundle_file(&bf, rel)
+                        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"));
+                }
+
+                if let Some(enc_id) = fid.strip_prefix("bundle-") {
+                    let entry_id = percent_decode_str(enc_id).decode_utf8_lossy().into_owned();
+                    let bf = st.store.bundle_file(key, entry_id)?;
+                    let p = PathBuf::from(&bf.path);
+                    if p.is_file() {
+                        return Ok(p);
+                    }
+                    return Err(ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"));
+                }
+
+                // Video primary file or local HLS playlist/segment (strictly verified against park-ffi whitelist)
+                let bf = st.store.video_file(key)?;
+                match_whitelisted_bundle_file(&bf, &fid)
+                    .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))
+            })
+            .await
+            .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??
         }
-
-        if let Some(rest) = fid.strip_prefix("bundle-hls/") {
-            let (enc_id, rel) = rest
-                .split_once('/')
-                .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))?;
-            let entry_id = percent_decode_str(enc_id).decode_utf8_lossy().into_owned();
-            let bf = st.store.bundle_file(key, entry_id)?;
-            return match_whitelisted_bundle_file(&bf, rel)
-                .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"));
-        }
-
-        if let Some(enc_id) = fid.strip_prefix("bundle-") {
-            let entry_id = percent_decode_str(enc_id).decode_utf8_lossy().into_owned();
-            let bf = st.store.bundle_file(key, entry_id)?;
-            let p = PathBuf::from(&bf.path);
-            if p.is_file() {
-                return Ok(p);
-            }
-            return Err(ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"));
-        }
-
-        // Video primary file or local HLS playlist/segment (strictly verified against park-ffi whitelist)
-        let bf = st.store.video_file(key)?;
-        match_whitelisted_bundle_file(&bf, &fid)
-            .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND"))
-    })
-    .await
-    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    };
 
     let mut file = tokio::fs::File::open(&resolved_path)
         .await
@@ -2825,7 +3024,7 @@ async fn get_offline_file(
             .insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
         res.headers_mut().insert(
             header::CACHE_CONTROL,
-            HeaderValue::from_static("private, max-age=300"),
+            HeaderValue::from_static(cache_control),
         );
         res.headers_mut().insert(
             HeaderName::from_static("x-content-type-options"),
@@ -2861,7 +3060,7 @@ async fn get_offline_file(
             .insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
         res.headers_mut().insert(
             header::CACHE_CONTROL,
-            HeaderValue::from_static("private, max-age=300"),
+            HeaderValue::from_static(cache_control),
         );
         res.headers_mut().insert(
             HeaderName::from_static("x-content-type-options"),
@@ -2883,7 +3082,7 @@ async fn get_offline_file(
         .insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
     res.headers_mut().insert(
         header::CACHE_CONTROL,
-        HeaderValue::from_static("private, max-age=300"),
+        HeaderValue::from_static(cache_control),
     );
     res.headers_mut().insert(
         HeaderName::from_static("x-content-type-options"),
