@@ -2601,5 +2601,9 @@
   "开始同步": "Iniciar sincronización",
   "停止补全": "Detener",
   "正在补全 {done} / {total}（成功 {enriched}，失败 {failed}）…": "Completando {done} / {total} ({enriched} completados, {failed} fallidos)…",
-  "已停止补全（已保存 {enriched} 部，失败 {failed} 部）": "Detenido ({enriched} guardados, {failed} fallidos)"
+  "已停止补全（已保存 {enriched} 部，失败 {failed} 部）": "Detenido ({enriched} guardados, {failed} fallidos)",
+  "正在删除 {done} / {total}…": "Eliminando {done} / {total}…",
+  "正在处理 {done} / {total}…": "Procesando {done} / {total}…",
+  "已删除 {count} 项": "{count} elementos eliminados",
+  "…… 等共 {count} 项": "… {count} elementos en total"
 }

@@ -2601,5 +2601,9 @@
   "开始同步": "بدء المزامنة",
   "停止补全": "إيقاف الإكمال",
   "正在补全 {done} / {total}（成功 {enriched}，失败 {failed}）…": "جارٍ الإكمال {done} / {total} (نجح {enriched}، فشل {failed})…",
-  "已停止补全（已保存 {enriched} 部，失败 {failed} 部）": "تم الإيقاف (تم حفظ {enriched}، فشل {failed})"
+  "已停止补全（已保存 {enriched} 部，失败 {failed} 部）": "تم الإيقاف (تم حفظ {enriched}، فشل {failed})",
+  "正在删除 {done} / {total}…": "جارٍ الحذف {done} / {total}…",
+  "正在处理 {done} / {total}…": "جارٍ المعالجة {done} / {total}…",
+  "已删除 {count} 项": "تم حذف {count} عنصر",
+  "…… 等共 {count} 项": "… إجمالي {count} عنصر"
 }

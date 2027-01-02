@@ -9260,6 +9260,35 @@
     height: auto;
   }
 
+  .download-floating-bar.download-floating-progress {
+    justify-content: space-between;
+    gap: 12px;
+    min-width: min(320px, calc(100vw - 24px));
+  }
+
+  .download-floating-progress-copy {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--color-text-1);
+    white-space: nowrap;
+  }
+
+  .download-floating-progress-track {
+    flex: 1 1 100px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--color-fill-2);
+    overflow: hidden;
+  }
+
+  .download-floating-progress-track > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--color-text-1);
+    transition: width 160ms ease;
+  }
+
   .offline-reader-top {
     display: flex;
     align-items: center;

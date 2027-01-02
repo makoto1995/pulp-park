@@ -2601,5 +2601,9 @@
   "开始同步": "开始同步",
   "停止补全": "停止补全",
   "正在补全 {done} / {total}（成功 {enriched}，失败 {failed}）…": "正在补全 {done} / {total}（成功 {enriched}，失败 {failed}）…",
-  "已停止补全（已保存 {enriched} 部，失败 {failed} 部）": "已停止补全（已保存 {enriched} 部，失败 {failed} 部）"
+  "已停止补全（已保存 {enriched} 部，失败 {failed} 部）": "已停止补全（已保存 {enriched} 部，失败 {failed} 部）",
+  "正在删除 {done} / {total}…": "正在删除 {done} / {total}…",
+  "正在处理 {done} / {total}…": "正在处理 {done} / {total}…",
+  "已删除 {count} 项": "已删除 {count} 项",
+  "…… 等共 {count} 项": "…… 等共 {count} 项"
 }

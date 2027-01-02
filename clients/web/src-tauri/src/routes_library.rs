@@ -47,6 +47,7 @@ pub fn router() -> Router<Arc<AppState>> {
             patch(patch_history),
         )
         .route("/api/v1/downloads", get(list_downloads).post(create_download))
+        .route("/api/v1/downloads/batch-delete", post(batch_delete_downloads))
         .route("/api/v1/downloads/lines", get(get_download_lines_query))
         .route("/api/v1/downloads/{id}", delete(delete_download))
         .route("/api/v1/downloads/{id}/pause", post(pause_download))
@@ -1825,6 +1826,127 @@ async fn delete_download(
     .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
     state.emit_download_event(json!({ "taskId": id, "deleted": true }));
     Ok(Json(json!({ "deleted": true, "requestId": state.req_id() })))
+}
+
+async fn batch_delete_downloads(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    let raw_ids: Vec<String> = body["taskIds"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string))
+                .take(100)
+                .collect()
+        })
+        .unwrap_or_default();
+    let emit_event = body["emitEvent"].as_bool().unwrap_or(true);
+    if raw_ids.is_empty() {
+        return Ok(Json(json!({
+            "deletedIds": [],
+            "failedIds": [],
+            "requestId": state.req_id(),
+        })));
+    }
+
+    let st = state.clone();
+    let (deleted_ids, failed_ids) = tokio::task::spawn_blocking(move || {
+        // Group chapters by (source, work_id) so deleting a multi-chapter work issues one store call per work.
+        struct WorkGroup {
+            source: String,
+            work_id: String,
+            delete_all: bool,
+            chapters: Vec<String>,
+            task_ids: Vec<String>,
+        }
+        let mut group_order: Vec<(String, String)> = Vec::new();
+        let mut groups: HashMap<(String, String), WorkGroup> = HashMap::new();
+        let mut failed: Vec<String> = Vec::new();
+
+        for tid in raw_ids {
+            match split_download_task_id(&tid) {
+                Ok((s, w, ch)) => {
+                    let key = (s.clone(), w.clone());
+                    let entry = groups.entry(key.clone()).or_insert_with(|| {
+                        group_order.push(key);
+                        WorkGroup {
+                            source: s,
+                            work_id: w,
+                            delete_all: false,
+                            chapters: Vec::new(),
+                            task_ids: Vec::new(),
+                        }
+                    });
+                    match ch {
+                        Some(cid) => {
+                            if !entry.chapters.iter().any(|c| c == &cid) {
+                                entry.chapters.push(cid);
+                            }
+                        }
+                        None => entry.delete_all = true,
+                    }
+                    entry.task_ids.push(tid);
+                }
+                Err(_) => failed.push(tid),
+            }
+        }
+
+        let mut deleted: Vec<String> = Vec::new();
+        let mut need_kick = false;
+        for key in group_order {
+            let Some(group) = groups.remove(&key) else {
+                continue;
+            };
+            let need_cancel = if group.delete_all {
+                true
+            } else {
+                st.store
+                    .download_row_info(group.source.clone(), group.work_id.clone())
+                    .map(|info| {
+                        let deleting_all = !info.chapters.is_empty()
+                            && info
+                                .chapters
+                                .iter()
+                                .all(|c| group.chapters.iter().any(|t| t == &c.id));
+                        deleting_all
+                            || group
+                                .chapters
+                                .iter()
+                                .any(|cid| !info.completed.iter().any(|c| c == cid))
+                    })
+                    .unwrap_or(true)
+            };
+            if need_cancel {
+                cancel_active_download(&st, &group.source, &group.work_id);
+                need_kick = true;
+            }
+            let targets = if group.delete_all {
+                Vec::new()
+            } else {
+                group.chapters
+            };
+            match st.store.delete_download(group.source, group.work_id, targets) {
+                Ok(_) => deleted.extend(group.task_ids),
+                Err(_) => failed.extend(group.task_ids),
+            }
+        }
+        if need_kick {
+            kick_queued_downloads(st);
+        }
+        (deleted, failed)
+    })
+    .await
+    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))?;
+
+    if emit_event && !deleted_ids.is_empty() {
+        state.emit_download_event(json!({ "batchDeleted": deleted_ids.len() }));
+    }
+    Ok(Json(json!({
+        "deletedIds": deleted_ids,
+        "failedIds": failed_ids,
+        "requestId": state.req_id(),
+    })))
 }
 
 async fn remove_damaged_download(

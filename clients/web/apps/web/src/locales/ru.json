@@ -2601,5 +2601,9 @@
   "开始同步": "Начать синхронизацию",
   "停止补全": "Остановить",
   "正在补全 {done} / {total}（成功 {enriched}，失败 {failed}）…": "Загрузка тегов {done} / {total} (успешно {enriched}, ошибок {failed})…",
-  "已停止补全（已保存 {enriched} 部，失败 {failed} 部）": "Остановлено (сохранено {enriched}, ошибок {failed})"
+  "已停止补全（已保存 {enriched} 部，失败 {failed} 部）": "Остановлено (сохранено {enriched}, ошибок {failed})",
+  "正在删除 {done} / {total}…": "Удаление {done} / {total}…",
+  "正在处理 {done} / {total}…": "Обработка {done} / {total}…",
+  "已删除 {count} 项": "Удалено: {count}",
+  "…… 等共 {count} 项": "… всего {count}"
 }

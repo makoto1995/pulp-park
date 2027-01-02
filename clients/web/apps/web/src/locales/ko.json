@@ -2601,5 +2601,9 @@
   "开始同步": "동기화 시작",
   "停止补全": "보완 중지",
   "正在补全 {done} / {total}（成功 {enriched}，失败 {failed}）…": "보완 중 {done} / {total} (성공 {enriched}, 실패 {failed})…",
-  "已停止补全（已保存 {enriched} 部，失败 {failed} 部）": "보완 중지됨 ({enriched}개 저장됨, {failed}개 실패)"
+  "已停止补全（已保存 {enriched} 部，失败 {failed} 部）": "보완 중지됨 ({enriched}개 저장됨, {failed}개 실패)",
+  "正在删除 {done} / {total}…": "삭제 중 {done} / {total}…",
+  "正在处理 {done} / {total}…": "처리 중 {done} / {total}…",
+  "已删除 {count} 项": "{count}개 항목 삭제됨",
+  "…… 等共 {count} 项": "… 총 {count}개 항목"
 }

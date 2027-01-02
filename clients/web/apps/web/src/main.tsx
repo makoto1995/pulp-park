@@ -1363,12 +1363,14 @@ function RouterSwitch({
   const isDiscoverRoot = path === '/discover' || path === '/browse' || (path === '/' && !preferSubscriptionsHome);
   const isSubscriptionsRoot = path === '/subscriptions' || (path === '/' && preferSubscriptionsHome);
   const isLibraryRoot = path === '/library';
+  const isDownloadsRoot = path === '/downloads';
   const isSettingsRoot = path === '/settings';
 
   const [mountedRoots, setMountedRoots] = useState(() => ({
     discover: isDiscoverRoot,
     subscriptions: isSubscriptionsRoot,
     library: isLibraryRoot,
+    downloads: isDownloadsRoot,
     settings: isSettingsRoot,
   }));
 
@@ -1377,11 +1379,12 @@ function RouterSwitch({
       discover: prev.discover || isDiscoverRoot,
       subscriptions: prev.subscriptions || isSubscriptionsRoot,
       library: prev.library || isLibraryRoot,
+      downloads: prev.downloads || isDownloadsRoot,
       settings: prev.settings || isSettingsRoot,
     }));
-  }, [isDiscoverRoot, isSubscriptionsRoot, isLibraryRoot, isSettingsRoot]);
+  }, [isDiscoverRoot, isSubscriptionsRoot, isLibraryRoot, isDownloadsRoot, isSettingsRoot]);
 
-  const isAnyRoot = isDiscoverRoot || isSubscriptionsRoot || isLibraryRoot || isSettingsRoot;
+  const isAnyRoot = isDiscoverRoot || isSubscriptionsRoot || isLibraryRoot || isDownloadsRoot || isSettingsRoot;
 
   return (
     <>
@@ -1406,6 +1409,13 @@ function RouterSwitch({
           </Suspense>
         </KeepAliveView>
       ) : null}
+      {mountedRoots.downloads ? (
+        <KeepAliveView active={isDownloadsRoot} storageKey="/downloads" incognito={incognito}>
+          <Suspense fallback={<StatusMessage title={t('正在加载')} />}>
+            <DownloadsPage active={isDownloadsRoot} search={isDownloadsRoot ? (search ?? '') : undefined} navigate={navigate} />
+          </Suspense>
+        </KeepAliveView>
+      ) : null}
       {mountedRoots.settings ? (
         <KeepAliveView active={isSettingsRoot} storageKey="/settings" incognito={incognito}>
           <Suspense fallback={<StatusMessage title={t('正在加载')} />}>
@@ -1424,8 +1434,6 @@ function RouterSwitch({
             <DiscoverPage sitesOnly navigate={navigate} />
           ) : path === '/discover' ? (
             <DiscoverPage navigate={navigate} />
-          ) : path === '/downloads' ? (
-            <DownloadsPage active navigate={navigate} />
           ) : path === '/history' ? (
             <LibraryPage view={params.get('mode') === 'continue' ? 'continue' : 'history'} category="" navigate={navigate} />
           ) : path.startsWith('/domain/') ? (

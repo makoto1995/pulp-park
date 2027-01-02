@@ -740,6 +740,7 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
       '/session/activity',
       '/session/unlock',
       '/session/lock',
+      '/downloads/batch-delete',
     ].some((suffix) => path.endsWith(suffix)) &&
     typeof window !== 'undefined'
   ) {
@@ -1126,6 +1127,11 @@ export const api = {
     request<Record<string, unknown>>('/api/v1/downloads/' + enc(id), {
       method: 'DELETE',
       body: JSON.stringify({ requestKey: requestKey() }),
+    }),
+  batchDeleteDownloads: (taskIds: string[], emitEvent = false) =>
+    request<{ deletedIds: string[]; failedIds: string[] }>('/api/v1/downloads/batch-delete', {
+      method: 'POST',
+      body: JSON.stringify({ taskIds, emitEvent, requestKey: requestKey() }),
     }),
   downloadExportUrl: (taskId: string, format: 'cbz' | 'pdf' | 'raw') =>
     API_BASE + '/api/v1/downloads/' + enc(taskId) + '/export?format=' + enc(format),

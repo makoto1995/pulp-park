@@ -387,7 +387,16 @@ export function OfflinePage({ taskId }: { taskId: string }) {
             <a
               className="editorial-inline-link reader-work-link"
               href="/downloads"
-              onClick={(event) => navigateClick(event, navigate, '/downloads')}
+              onClick={(event) => {
+                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                const from = (window.history.state as { hpFrom?: string } | null)?.hpFrom;
+                if (typeof from === 'string' && from.split('?')[0] === '/downloads' && window.history.length > 1) {
+                  event.preventDefault();
+                  window.history.back();
+                  return;
+                }
+                navigateClick(event, navigate, '/downloads');
+              }}
             >
               {t('返回下载')}
             </a>

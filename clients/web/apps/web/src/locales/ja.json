@@ -2601,5 +2601,9 @@
   "开始同步": "同期を開始",
   "停止补全": "補完を停止",
   "正在补全 {done} / {total}（成功 {enriched}，失败 {failed}）…": "補完中 {done} / {total}（成功 {enriched}、失敗 {failed}）…",
-  "已停止补全（已保存 {enriched} 部，失败 {failed} 部）": "補完を停止しました（保存済み {enriched} 件、失敗 {failed} 件）"
+  "已停止补全（已保存 {enriched} 部，失败 {failed} 部）": "補完を停止しました（保存済み {enriched} 件、失敗 {failed} 件）",
+  "正在删除 {done} / {total}…": "削除中 {done} / {total}…",
+  "正在处理 {done} / {total}…": "処理中 {done} / {total}…",
+  "已删除 {count} 项": "{count} 件を削除しました",
+  "…… 等共 {count} 项": "… 合計 {count} 件"
 }

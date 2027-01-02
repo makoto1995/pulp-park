@@ -1,6 +1,6 @@
 import { uuid } from '../uuid.js';
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { AdaptiveSheet, SegmentedTabs, StatusMessage, confirmAction } from '@hentai-park/design-system';
+import { AdaptiveSheet, SegmentedTabs, StatusMessage, confirmAction, showToast } from '@hentai-park/design-system';
 import { allPages, api, ApiError, request, requestErrorMessage, type DownloadTask } from '../api.js';
 import { navigateClick } from '../app/app-context.js';
 import { mediaLabels } from '../browse-ui.js';
@@ -140,7 +140,15 @@ type ActionMenuTarget =
 
 const sizeFormatter = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
 
-export function DownloadsPage({ navigate, active }: { navigate: (url: string, replace?: boolean) => void; active:boolean }) {
+export function DownloadsPage({
+  navigate,
+  active,
+  search,
+}: {
+  navigate: (url: string, replace?: boolean) => void;
+  active: boolean;
+  search?: string;
+}) {
   const prefs = usePreferences();
   const grid = prefs.settings.downloadDisplay === 'grid';
   const version = useServerVersion(['download.statusChanged', 'plugin.installed', 'account.updated', 'backup.restored', 'sync.required']);
@@ -151,16 +159,18 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
   const [shareTask, setShareTask] = useState<DownloadTask>();
   const [actionMenu, setActionMenu] = useState<ActionMenuTarget>();
   const retry = () => setReload(value => value + 1);
-  const state = useAsync(() => allPages(api.downloads), [version, reload], undefined, { cacheKey: 'downloads' });
+  const state = useAsync(() => allPages(api.downloads), [reload], undefined, { refreshKey: version, cacheKey: 'downloads' });
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [previous, setPrevious] = useState<DownloadTask[]>([]);
+  const [optimisticRemoved, setOptimisticRemoved] = useState<Set<string>>(() => new Set());
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedTasks, setSelectedTasks] = useState<string[]>([]);
   const [expandedWorks, setExpandedWorks] = useState<string[]>([]);
   const [workSortReverse, setWorkSortReverse] = useState<Record<string, boolean>>({});
   const [workChapterFilter, setWorkChapterFilter] = useState<Record<string, 'all' | 'active' | 'failed' | 'completed'>>({});
   const [batchBusy, setBatchBusy] = useState(false);
+  const [batchProgress, setBatchProgress] = useState<{ action: 'delete' | 'pause' | 'resume'; done: number; total: number } | null>(null);
   const [filterOpen, setFilterOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [importTab, setImportTab] = useState<'directory' | 'novel' | 'cbz'>('directory');
@@ -170,7 +180,10 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
     currentLabel?: string | null;
   }>();
   const [labelRevision, setLabelRevision] = useState(0);
-  const labelsState = useAsync((signal) => api.downloadLabels(signal), [version, reload, labelRevision]);
+  const labelsState = useAsync((signal) => api.downloadLabels(signal), [reload, labelRevision], undefined, {
+    refreshKey: version,
+    cacheKey: 'download-labels',
+  });
   const longPressTimer = useRef<number | undefined>(undefined);
   const longPressOrigin = useRef<{ x: number; y: number } | null>(null);
   const suppressNextClick = useRef(false);
@@ -179,45 +192,54 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
     setSelectionMode(false);
     setSelectedTasks([]);
   };
-  useBackDismissable(selecting && !moveLabelTarget, exitSelection);
-  useBackDismissable(filterOpen, () => setFilterOpen(false));
-  useBackDismissable(importOpen, () => setImportOpen(false));
-  useBackDismissable(labelManagerOpen, () => setLabelManagerOpen(false));
-  useBackDismissable(Boolean(moveLabelTarget), () => setMoveLabelTarget(undefined));
-  useBackDismissable(Boolean(actionMenu), () => setActionMenu(undefined));
+  useBackDismissable(active && selecting && !moveLabelTarget, exitSelection);
+  useBackDismissable(active && filterOpen, () => setFilterOpen(false));
+  useBackDismissable(active && importOpen, () => setImportOpen(false));
+  useBackDismissable(active && labelManagerOpen, () => setLabelManagerOpen(false));
+  useBackDismissable(active && Boolean(moveLabelTarget), () => setMoveLabelTarget(undefined));
+  useBackDismissable(active && Boolean(actionMenu), () => setActionMenu(undefined));
 
   useEffect(() => () => {
     if (longPressTimer.current !== undefined) window.clearTimeout(longPressTimer.current);
   }, []);
 
   useEffect(() => {
-    if (state.data) setPrevious(state.data);
+    if (state.data) {
+      setPrevious(state.data);
+      setOptimisticRemoved((prev) => (prev.size ? new Set() : prev));
+    }
   }, [state.data]);
-  const items = (state.data ?? previous).map((task) => {
-    const live = telemetry[task.taskId];
-    return live
-      ? {
-          ...task,
-          bytes: live.bytes ?? task.bytes,
-          completedCount: live.completedCount ?? task.completedCount,
-          totalCount: live.totalCount ?? task.totalCount,
-          speed: live.speed !== undefined ? live.speed : task.speed,
-        }
-      : task;
-  });
+  const items = (state.data ?? previous)
+    .filter((task) => !optimisticRemoved.has(task.taskId))
+    .map((task) => {
+      const live = telemetry[task.taskId];
+      return live
+        ? {
+            ...task,
+            bytes: live.bytes ?? task.bytes,
+            completedCount: live.completedCount ?? task.completedCount,
+            totalCount: live.totalCount ?? task.totalCount,
+            speed: live.speed !== undefined ? live.speed : task.speed,
+          }
+        : task;
+    });
 
   const sourceState = useAsync(
     () => allPages((params) => api.sources({ ...params, limit: 500, summary: 'minimal' })),
-    [version],
+    [],
     undefined,
-    { cacheKey: 'source-catalog-minimal' },
+    { refreshKey: version, cacheKey: 'source-catalog-minimal' },
   );
   const sourceLabel = (id: string) =>
     id === 'local' || id === '_local'
       ? t('本地导入')
       : String(sourceState.data?.find((item) => item.source === id)?.manifest?.name ?? id);
 
-  const params = new URLSearchParams(window.location.search);
+  const lastActiveSearch = useRef(search ?? window.location.search);
+  if (active) {
+    lastActiveSearch.current = search !== undefined ? search : window.location.search;
+  }
+  const params = new URLSearchParams(lastActiveSearch.current);
   const query = params.get('q') ?? '';
   const kind = params.get('kind') ?? '';
   const status = params.get('status') ?? '';
@@ -446,14 +468,26 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
       if (!ok) return;
     }
     setBusy(id);
+    if (action === 'delete') setBatchProgress({ action: 'delete', done: 0, total: 1 });
     setError('');
     try {
-      if (action === 'delete') await api.deleteDownload(id);
-      else await api.downloadAction(id, action);
+      if (action === 'delete') {
+        await api.deleteDownload(id);
+        setOptimisticRemoved((prev) => {
+          const next = new Set(prev);
+          next.add(id);
+          return next;
+        });
+        setBatchProgress({ action: 'delete', done: 1, total: 1 });
+        showToast(t('已删除 {count} 项', { count: 1 }), 'success');
+      } else {
+        await api.downloadAction(id, action);
+      }
     } catch (reason) {
       setError(errorMessage(reason));
     } finally {
       setBusy('');
+      if (action === 'delete') setBatchProgress(null);
     }
   };
 
@@ -486,34 +520,109 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
     const targets = scope.filter(task => eligible(task, action));
     if (!targets.length || batchBusy) return;
     if (action === 'delete') {
+      const previewLines = targets
+        .slice(0, 5)
+        .map((item) => [item.workTitle || item.workId, item.chapterTitle || item.chapterId].join(' · '));
+      if (targets.length > 5) {
+        previewLines.push(t('…… 等共 {count} 项', { count: targets.length }));
+      }
       const ok = await confirmAction({
         title: t('删除所选任务及其本地文件？'),
-        description: targets.map((item) => [item.workTitle || item.workId, item.chapterTitle || item.chapterId].join(' · ')).join('\n'),
+        description: previewLines.join('\n'),
         confirmLabel: t('删除'),
         danger: true,
       });
       if (!ok) return;
     }
     setBatchBusy(true);
+    setBatchProgress({ action, done: 0, total: targets.length });
     setError('');
+    let firstError: unknown;
+    let deletedTotal = 0;
     try {
-      const results = await Promise.allSettled(targets.map(task => {
-        if (action === 'delete') return api.deleteDownload(task.taskId);
-        return api.downloadAction(task.taskId, action === 'resume' && task.status === 'failed' ? 'retry' : action);
-      }));
       if (action === 'delete') {
-        const removed = new Set(targets.filter((_, index) => results[index]?.status === 'fulfilled').map(task => task.taskId));
-        setSelectedTasks(current => {
-          const remaining = current.filter(id => !removed.has(id));
-          if (!remaining.length) setSelectionMode(false);
-          return remaining;
-        });
+        const CHUNK_SIZE = 15;
+        let useSingleFallback = false;
+        let doneCount = 0;
+        for (let i = 0; i < targets.length; i += CHUNK_SIZE) {
+          const chunk = targets.slice(i, i + CHUNK_SIZE);
+          const isLast = i + CHUNK_SIZE >= targets.length;
+          let removedChunk: string[] = [];
+
+          if (!useSingleFallback) {
+            try {
+              const resp = await api.batchDeleteDownloads(
+                chunk.map((task) => task.taskId),
+                isLast,
+              );
+              removedChunk = resp.deletedIds ?? [];
+              if (resp.failedIds?.length && !firstError) {
+                firstError = new Error(t('操作未完成，请重试。'));
+              }
+            } catch (reason) {
+              if (reason instanceof ApiError && (reason.status === 404 || reason.status === 405)) {
+                useSingleFallback = true;
+              } else {
+                if (!firstError) firstError = reason;
+              }
+            }
+          }
+
+          if (useSingleFallback) {
+            const CONCURRENCY = 4;
+            for (let j = 0; j < chunk.length; j += CONCURRENCY) {
+              const slice = chunk.slice(j, j + CONCURRENCY);
+              const res = await Promise.allSettled(slice.map((task) => api.deleteDownload(task.taskId)));
+              res.forEach((r, idx) => {
+                if (r.status === 'fulfilled') removedChunk.push(slice[idx]!.taskId);
+                else if (!firstError) firstError = r.reason;
+              });
+            }
+          }
+
+          doneCount = Math.min(targets.length, i + chunk.length);
+          deletedTotal += removedChunk.length;
+          if (removedChunk.length > 0) {
+            const removedSet = new Set(removedChunk);
+            setOptimisticRemoved((prev) => {
+              const next = new Set(prev);
+              removedSet.forEach((id) => next.add(id));
+              return next;
+            });
+            setSelectedTasks((current) => {
+              const remaining = current.filter((id) => !removedSet.has(id));
+              if (!remaining.length) setSelectionMode(false);
+              return remaining;
+            });
+          }
+          setBatchProgress({ action: 'delete', done: doneCount, total: targets.length });
+        }
+        if (deletedTotal > 0) {
+          showToast(t('已删除 {count} 项', { count: deletedTotal }), 'success');
+        }
+      } else {
+        const CONCURRENCY = 6;
+        let doneCount = 0;
+        for (let i = 0; i < targets.length; i += CONCURRENCY) {
+          const slice = targets.slice(i, i + CONCURRENCY);
+          const results = await Promise.allSettled(
+            slice.map((task) =>
+              api.downloadAction(task.taskId, action === 'resume' && task.status === 'failed' ? 'retry' : action),
+            ),
+          );
+          const failure = results.find((result) => result.status === 'rejected');
+          if (failure && !firstError) firstError = failure.reason;
+          doneCount = Math.min(targets.length, i + slice.length);
+          setBatchProgress({ action, done: doneCount, total: targets.length });
+        }
       }
-      const failure = results.find((result) => result.status === 'rejected');
-      if (failure) setError(errorMessage(failure.reason));
+      if (firstError) setError(errorMessage(firstError));
+      setLabelRevision((v) => v + 1);
+      retry();
       window.dispatchEvent(new Event('hp:invalidate'));
     } finally {
       setBatchBusy(false);
+      setBatchProgress(null);
     }
   };
 
@@ -1869,7 +1978,22 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
         </div>
       </StateView>
 
-      {selecting ? (
+      {batchProgress ? (
+        <div className="download-floating-bar download-floating-progress" role="status" aria-live="polite">
+          <span className="download-floating-progress-copy tabular-num">
+            {batchProgress.action === 'delete'
+              ? t('正在删除 {done} / {total}…', { done: batchProgress.done, total: batchProgress.total })
+              : t('正在处理 {done} / {total}…', { done: batchProgress.done, total: batchProgress.total })}
+          </span>
+          <span className="download-floating-progress-track" aria-hidden="true">
+            <span
+              style={{
+                width: `${Math.min(100, Math.round((batchProgress.done / Math.max(1, batchProgress.total)) * 100))}%`,
+              }}
+            />
+          </span>
+        </div>
+      ) : selecting ? (
         <div className="download-floating-bar" role="toolbar" aria-label={t('批量选择')}>
           <span className="download-floating-count tabular-num">
             {t('已选 {value0}', { value0: selected.length })}
