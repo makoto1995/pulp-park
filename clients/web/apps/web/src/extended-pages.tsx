@@ -1206,10 +1206,12 @@ interface GameView {
 }
 
 export function GameDownloadRecovery() {
+  const navigate = useContext(AppNavigate);
   const params = new URLSearchParams(window.location.hash.slice(1));
   const ticket = params.get('ticket');
   const source = params.get('source');
   const work = params.get('work');
+  const workHref = source && work ? '/work/' + enc(source) + '/' + enc(work) : '/discover';
   return (
     <section className="section-block">
       <h1>{t('下载失败')}</h1>
@@ -1217,9 +1219,9 @@ export function GameDownloadRecovery() {
         {ticket && /^[a-zA-Z0-9_-]{43}$/.test(ticket) && (
           <a className="primary-link" href={'/api/v1/game-files/' + ticket}>{t('重试下载')}</a>
         )}
-        {source && work ? (
-          <a className="chip" href={'/work/' + enc(source) + '/' + enc(work)}>{t('返回作品详情')}</a>
-        ) : <a className="chip" href="/discover">{t('返回首页')}</a>}
+        <a className="chip" href={workHref} onClick={(event) => navigateClick(event, navigate, workHref)}>
+          {source && work ? t('返回作品详情') : t('返回首页')}
+        </a>
       </div>
     </section>
   );
@@ -1340,156 +1342,202 @@ export function GameResources({ source, workId, title, online = false }: { sourc
     }
   };
 
+  const openExternal = (event: React.MouseEvent<HTMLAnchorElement>, href: string) => {
+    if (!/^https?:\/\//i.test(href)) return;
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    void openExternalUrl(href);
+  };
+
   return (
-    <section className="section-block">
-      <h2>{online ? t('在线游玩') : t('游戏资源')}</h2>
-      <p>
-        {online
-          ? t('开始后可使用键盘、鼠标或虚拟手柄游玩，支持导出和导入本地存档。')
-          : t('先确认资源支持的平台与版本，再选择下载渠道。')}
-      </p>
+    <section className="section-block game-resources">
+      <div className="game-resources-header">
+        <h2>{online ? t('在线游玩') : t('游戏资源')}</h2>
+        {online ? (
+          <p className="muted game-resources-note">
+            {t('开始后可使用键盘、鼠标或虚拟手柄游玩，支持导出和导入本地存档。')}
+          </p>
+        ) : null}
+      </div>
       {online ? (
         game ? (
           <GameSurface game={game} onClose={() => setGame(undefined)} />
         ) : (
-          <button
-            className="primary-link"
-            disabled={loading}
-            onClick={() => {
-              if (currentRequest.current) return;
-              const scope = new AbortController();
-              currentRequest.current = scope;
-              setLoading(true);
-              setError('');
-              void request<GameView>(base + '/play', { method: 'POST', body: '{}', signal: scope.signal })
-                .then(setGame)
-                .catch((err) => { if (!scope.signal.aborted) setError(errorText(err)); })
-                .finally(() => { currentRequest.current = undefined; if (!scope.signal.aborted) setLoading(false); });
-            }}
-          >
-            {t('开始游玩')}
-          </button>
+          <div className="game-resource-channels">
+            <button
+              className="primary-link"
+              disabled={loading}
+              onClick={() => {
+                if (currentRequest.current) return;
+                const scope = new AbortController();
+                currentRequest.current = scope;
+                setLoading(true);
+                setError('');
+                void request<GameView>(base + '/play', { method: 'POST', body: '{}', signal: scope.signal })
+                  .then(setGame)
+                  .catch((err) => { if (!scope.signal.aborted) setError(errorText(err)); })
+                  .finally(() => { currentRequest.current = undefined; if (!scope.signal.aborted) setLoading(false); });
+              }}
+            >
+              {t('开始游玩')}
+            </button>
+          </div>
         )
       ) : (
-        scopedItems.map((resource) => (
-          <article key={String(resource.id)} className="feed-item">
-            <h3>{String(resource.title || resource.id)}</h3>
-            <div className="game-resource-meta">
-              {[
-                resource.version ? t('版本 ') + String(resource.version) : '',
-                resource.size ? String(resource.size) : '',
-                ...((resource.platforms as string[]) ?? []),
-                ...((resource.languages as string[]) ?? []),
-                resource.testStatus === 'tested'
-                  ? t('原站标记已测试')
-                  : resource.testStatus === 'untested'
-                    ? t('原站标记未测试')
-                    : t('测试状态未知'),
-              ]
-                .filter(Boolean)
-                .map((item, idx) => (
-                  <span key={idx} className="work-summary-item tabular-num">
-                    {item}
-                  </span>
-                ))}
-            </div>
-            {resource.notes ? (
-              <details>
-                <summary>{t('准备步骤与资源说明')}</summary>
-                <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{String(resource.notes)}</p>
-              </details>
-            ) : null}
-            <div className="action-row">
-              {((resource.channels as Row[]) ?? []).filter(channel=>!retryScope || channel.id===selectedChannel).map((channel) => (
-                <button
-                  className="chip"
-                  key={String(channel.id)}
-                  disabled={loading || resource.status === 'expired'}
-                  onClick={() => void resolve(resource, channel)}
-                >
-                  {resource.status === 'expired' ? t('已失效：') : ''}
-                  {String(channel.label || channel.id)}
-                </button>
-              ))}
-            </div>
-          </article>
-        ))
+        <div className="game-resource-list">
+          {scopedItems.map((resource) => {
+            const metaItems = [
+              resource.version ? t('版本 ') + String(resource.version) : '',
+              resource.size ? String(resource.size) : '',
+              ...((resource.platforms as string[]) ?? []),
+              ...((resource.languages as string[]) ?? []),
+              resource.testStatus === 'tested'
+                ? t('原站标记已测试')
+                : resource.testStatus === 'untested'
+                  ? t('原站标记未测试')
+                  : t('测试状态未知'),
+            ].filter(Boolean);
+            const channels = ((resource.channels as Row[]) ?? []).filter(
+              (channel) => !retryScope || channel.id === selectedChannel,
+            );
+            return (
+              <article key={String(resource.id)} className="game-resource-card">
+                <div className="game-resource-head">
+                  <h3>{String(resource.title || resource.id)}</h3>
+                  <div className="game-resource-meta">
+                    {metaItems.map((item, idx) => (
+                      <span key={idx} className="work-summary-item tabular-num">
+                        {item}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                {resource.notes ? (
+                  <details className="game-resource-notes">
+                    <summary>{t('准备步骤与资源说明')}</summary>
+                    <p>{String(resource.notes)}</p>
+                  </details>
+                ) : null}
+                {channels.length > 0 ? (
+                  <div className="game-resource-channels">
+                    {channels.map((channel) => (
+                      <button
+                        type="button"
+                        className="chip"
+                        key={String(channel.id)}
+                        disabled={loading || resource.status === 'expired'}
+                        onClick={() => void resolve(resource, channel)}
+                      >
+                        {resource.status === 'expired' ? t('已失效：') : ''}
+                        {String(channel.label || channel.id)}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </article>
+            );
+          })}
+        </div>
       )}
 
       {retryScope && !loading && !scopedItems.some(resource=>((resource.channels as Row[])??[]).some(channel=>channel.id===selectedChannel)) &&
         <p role="status">{t('暂无游戏资源')}</p>}
       {resolved ? (
-        <section className="settings-panel" aria-label={t('当次资源链接')} style={{ marginTop: 16 }}>
-          <h3>{t('当次资源链接')}</h3>
-          <div className="action-row">
-            {resolved.downloadUrl ? (
-              <>
-                <a className="primary-link" href={String(resolved.downloadUrl)} target="_blank" rel="noreferrer">{t('下载资源文件')}</a>
-                <button className="chip" disabled={loading} onClick={()=>void enqueue(String(resolved.downloadUrl))}>{t('加入下载队列')}</button>
-              </>
-            ) : (
-              ((resolved.urls as string[]) ?? []).map((url, index) => {
+        <section className="game-resolved-panel" aria-label={t('当次资源链接')}>
+          <div className="game-resolved-head">
+            <h3>{t('当次资源链接')}</h3>
+            <button type="button" className="chip" onClick={() => setResolved(undefined)}>{t('完成')}</button>
+          </div>
+          {resolved.downloadUrl ? (
+            <div className="game-resolved-row">
+              <a
+                className="primary-link"
+                href={String(resolved.downloadUrl)}
+                target="_blank"
+                rel="noreferrer"
+                onClick={(event) => openExternal(event, String(resolved.downloadUrl))}
+              >
+                {t('下载资源文件')}
+              </a>
+              <button type="button" className="chip" disabled={loading} onClick={() => void enqueue(String(resolved.downloadUrl))}>
+                {t('加入下载队列')}
+              </button>
+            </div>
+          ) : (
+            <div className="game-resolved-rows">
+              {((resolved.urls as string[]) ?? []).map((url, index) => {
                 const code = (resolved.extractionCodes as string[] | undefined)?.[index];
                 return (
-                  <span key={index} className="action-row">
-                    <a className={index === 0 ? 'primary-link' : 'secondary-link'} href={url} target="_blank" rel="noreferrer">
+                  <div key={index} className="game-resolved-row">
+                    <a
+                      className={index === 0 ? 'primary-link' : 'secondary-link'}
+                      href={url}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={(event) => openExternal(event, url)}
+                    >
                       {t('打开渠道 ')}{index + 1}
                     </a>
                     <button type="button" className="chip" onClick={() => void copy(url)}>{t('复制链接')}</button>
-                    {code && (
-                      <button type="button" className="chip" onClick={() =>
-                        void copy(code)
-                      }>
+                    {code ? (
+                      <button type="button" className="chip tabular-num" onClick={() => void copy(code)}>
                         {t('提取码：')}{code} ({t('复制')})
                       </button>
-                    )}
-                  </span>
+                    ) : null}
+                  </div>
                 );
-              })
-            )}
-            {resolved.extractionCode ? (
-              <button
-                type="button"
-                className="chip"
-                onClick={() =>
-                  void copy(String(resolved.extractionCode))
-                }
-              >
-                {t('提取码：')}
-                {String(resolved.extractionCode)} ({t('复制')})
-              </button>
-            ) : null}
-            {resolved.archivePassword ? (
-              <button
-                type="button"
-                className="chip"
-                onClick={() =>
-                  void copy(String(resolved.archivePassword))
-                }
-              >
-                {t('解压密码：')}
-                {String(resolved.archivePassword)} ({t('复制')})
-              </button>
-            ) : null}
-            {Array.isArray(resolved.urls) && resolved.urls.length > 0 ? (
-              <button type="button" className="chip" onClick={() => copyAll(resolved)}>{t('复制全部')}</button>
-            ) : null}
-            <button type="button" className="chip" onClick={() => setResolved(undefined)}>{t('完成')}</button>
-          </div>
+              })}
+            </div>
+          )}
+          {(resolved.extractionCode || resolved.archivePassword || (Array.isArray(resolved.urls) && resolved.urls.length > 0)) ? (
+            <div className="game-resolved-footer">
+              {resolved.extractionCode ? (
+                <button
+                  type="button"
+                  className="chip tabular-num"
+                  onClick={() => void copy(String(resolved.extractionCode))}
+                >
+                  {t('提取码：')}{String(resolved.extractionCode)} ({t('复制')})
+                </button>
+              ) : null}
+              {resolved.archivePassword ? (
+                <button
+                  type="button"
+                  className="chip tabular-num"
+                  onClick={() => void copy(String(resolved.archivePassword))}
+                >
+                  {t('解压密码：')}{String(resolved.archivePassword)} ({t('复制')})
+                </button>
+              ) : null}
+              {Array.isArray(resolved.urls) && resolved.urls.length > 0 ? (
+                <button type="button" className="chip" onClick={() => copyAll(resolved)}>{t('复制全部')}</button>
+              ) : null}
+            </div>
+          ) : null}
         </section>
       ) : null}
 
-      {loading ? <p role="status">{t('正在处理游戏资源')}</p> : null}
+      {loading ? <p role="status" className="game-resources-status">{t('正在处理游戏资源')}</p> : null}
       {error ? (
-        <p role="alert" className="action-row">
-          {error}
-          {confirmationUrl ? <a href={confirmationUrl} target="_blank" rel="noreferrer">{t('打开原站')}</a> : null}
+        <div role="alert" className="game-resources-error">
+          <span>{error}</span>
+          {confirmationUrl ? (
+            <a
+              className="chip"
+              href={confirmationUrl}
+              target="_blank"
+              rel="noreferrer"
+              onClick={(event) => openExternal(event, confirmationUrl)}
+            >
+              {t('打开原站')}
+            </a>
+          ) : null}
           {!online ? (
-            <button className="chip" onClick={() => setAttempt((value) => value + 1)}>
+            <button type="button" className="chip" onClick={() => setAttempt((value) => value + 1)}>
               {t('重试内容')}
             </button>
           ) : null}
-        </p>
+        </div>
       ) : null}
     </section>
   );
@@ -2128,10 +2176,10 @@ export function TavernSourcePanel({
               <h4>
                 {t('世界书条目')} ({parsed.loreEntries.length})
               </h4>
-              <ul className="chapter-list">
+              <ul className="tavern-lore-list">
                 {parsed.loreEntries.map((entry) => (
-                  <li key={entry.id} style={{ flexDirection: 'column', alignItems: 'flex-start', padding: '12px 0' }}>
-                    <div className="action-row" style={{ margin: 0 }}>
+                  <li key={entry.id} className="tavern-lore-item">
+                    <div className="tavern-lore-head">
                       <strong>{entry.comment || `#${entry.id}`}</strong>
                       {entry.keys.map((kw) => (
                         <span key={kw} className="collection-tag">
@@ -2140,7 +2188,7 @@ export function TavernSourcePanel({
                       ))}
                       {!entry.enabled ? <span className="chapter-state">{t('已停用')}</span> : null}
                     </div>
-                    <p style={{ whiteSpace: 'pre-wrap', margin: '8px 0 0', fontSize: 13 }}>{entry.content}</p>
+                    <p className="tavern-lore-body">{entry.content}</p>
                   </li>
                 ))}
               </ul>
@@ -2256,14 +2304,14 @@ export function TavernLibraryPage({ navigate }: { navigate?: (to: string) => voi
               const id = String(item.assetId ?? item.id ?? '');
               const busy = busyId === id;
               return (
-                <li key={id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '12px 0' }}>
-                  <div>
+                <li key={id} className="tavern-asset-row">
+                  <div className="tavern-asset-title">
                     <strong>{String(item.name ?? item.title ?? id)}</strong>
-                    <span className="chapter-state" style={{ marginLeft: 8 }}>
+                    <span className="chapter-state">
                       {item.kind === 'lorebook' || item.kind === 'worldbook' ? t('世界书') : t('角色卡')}
                     </span>
                   </div>
-                  <div className="action-row" style={{ margin: 0 }}>
+                  <div className="tavern-asset-actions">
                     {hasTauriTavern ? (
                       <button type="button" className="secondary-link" disabled={busy} onClick={() => sendSavedToTauriTavern(item)}>
                         {t('一键导入 TauriTavern')}

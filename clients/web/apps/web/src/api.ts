@@ -1250,6 +1250,25 @@ export const api = {
       },
     );
   },
+  syncEhViewerDb: (file: File, applyCategoryAsLabel = false) => {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    form.append('applyCategoryAsLabel', applyCategoryAsLabel ? 'true' : 'false');
+    return request<{
+      result: {
+        dbRecordCount: number;
+        matchedWorks: number;
+        tokensUpdated: number;
+        tagsUpdated: number;
+        authorsUpdated: number;
+        labelsUpdated: number;
+        createdLabels: string[];
+      };
+    }>('/api/v1/data-transfer/sync-ehviewer-db', {
+      method: 'POST',
+      body: form,
+    });
+  },
   enrichEhViewerMetadata: (
     options: {
       force?: boolean;

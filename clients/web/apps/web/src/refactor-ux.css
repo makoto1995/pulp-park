@@ -7775,9 +7775,22 @@
 
   .dl-enrich-head {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     justify-content: space-between;
-    gap: 12px;
+    flex-wrap: wrap;
+    gap: 10px 12px;
+  }
+
+  .dl-enrich-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .dl-enrich-actions > .chip {
+    white-space: nowrap;
   }
 
   .dl-enrich-copy {
@@ -7883,6 +7896,45 @@
     border-top: 1px dashed var(--color-border-1);
   }
 
+  .tavern-lore-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+  }
+
+  .tavern-lore-item {
+    display: grid;
+    gap: 6px;
+    justify-items: start;
+    text-align: start;
+    padding: 12px 0;
+    border-top: 1px solid var(--color-border-1);
+    min-width: 0;
+  }
+
+  .tavern-lore-item:first-child {
+    border-top: 0;
+    padding-top: 4px;
+  }
+
+  .tavern-lore-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    min-width: 0;
+  }
+
+  .tavern-lore-body {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.65;
+    color: var(--color-text-2);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
   /* ==========================================================================
    * Mobile Visual & Gesture Polish (<= 839px, desktop layout untouched)
    * ========================================================================== */
@@ -7913,18 +7965,18 @@
       display: none !important;
     }
 
-    /* 2. Work Detail Page: magazine header (108px cover + right title/source) + full-width actions & facts */
+    /* 2. Work Detail Page: magazine header (108px cover + right heading) + safe default full-width rows */
     html .app-shell .detail-layout:not(.without-cover):not(.detail-video):not(.detail-voice):not(.detail-metadata) {
       display: grid !important;
       grid-template-columns: 108px minmax(0, 1fr) !important;
-      gap: 10px 14px !important;
+      gap: 12px 14px !important;
       align-items: start !important;
     }
 
     html .app-shell .detail-layout:not(.without-cover):not(.detail-video):not(.detail-voice):not(.detail-metadata) > .detail-cover {
       float: none !important;
       grid-column: 1 !important;
-      grid-row: 1 / span 3 !important;
+      grid-row: 1 !important;
       width: 108px !important;
       max-width: 108px !important;
       min-height: 0 !important;
@@ -7939,42 +7991,43 @@
       display: contents !important;
     }
 
-    html .app-shell .detail-layout:not(.without-cover):not(.detail-video):not(.detail-voice):not(.detail-metadata) > .work-overview-content > h1 {
+    /* Default every child of .work-overview-content to full width so nothing can ever fall into the 108px cover column */
+    html .app-shell .detail-layout:not(.without-cover):not(.detail-video):not(.detail-voice):not(.detail-metadata) > .work-overview-content > * {
+      grid-column: 1 / -1 !important;
+      min-width: 0;
+    }
+
+    html .app-shell .detail-layout:not(.without-cover):not(.detail-video):not(.detail-voice):not(.detail-metadata) > .work-overview-content > .work-heading {
       grid-column: 2 !important;
+      grid-row: 1 !important;
+      display: grid;
+      gap: 8px;
+      align-content: start;
+      min-width: 0;
+    }
+
+    html .app-shell .detail-layout:not(.without-cover):not(.detail-video):not(.detail-voice):not(.detail-metadata) > .work-overview-content > .work-heading .work-title h1,
+    html .app-shell .detail-layout:not(.without-cover):not(.detail-video):not(.detail-voice):not(.detail-metadata) > .work-overview-content > h1 {
       margin: 0 !important;
       font-size: 18px !important;
       line-height: 1.35 !important;
       min-width: 0;
     }
 
-    html .app-shell .detail-layout:not(.without-cover):not(.detail-video):not(.detail-voice):not(.detail-metadata) > .work-overview-content > .work-identity-strip {
-      grid-column: 2 !important;
+    html .app-shell .detail-layout:not(.without-cover):not(.detail-video):not(.detail-voice):not(.detail-metadata) > .work-overview-content > .work-heading .work-identity-strip {
       margin: 0 !important;
       min-width: 0;
-      align-self: start;
     }
 
-    html .app-shell .detail-layout:not(.without-cover):not(.detail-video):not(.detail-voice):not(.detail-metadata) > .work-overview-content > p:not(.chapter-state):not([role='status']) {
-      grid-column: 2 !important;
-      margin: 0 !important;
-      font-size: 13px;
-      color: var(--color-text-2);
-      min-width: 0;
-    }
-
-    html .app-shell .detail-layout:not(.without-cover):not(.detail-video):not(.detail-voice):not(.detail-metadata) > .work-overview-content > :is(.action-row, .chapter-state, [role='status'], .work-facts, .character-card-panel, .game-resources, button.chip) {
-      grid-column: 1 / -1 !important;
-      min-width: 0;
-    }
-
-    html .app-shell .detail-layout .action-row {
+    /* Scope mobile 2-column action grid strictly to the primary overview action bar (never nested panels) */
+    html .app-shell .detail-layout > .work-overview-content > .action-row {
       display: grid !important;
       grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
       gap: 8px !important;
-      margin-block: 6px 4px !important;
+      margin-block: 4px !important;
     }
 
-    html .app-shell .detail-layout .action-row > :is(a, button) {
+    html .app-shell .detail-layout > .work-overview-content > .action-row > :is(a, button) {
       width: 100% !important;
       min-height: 38px !important;
       padding: 0 12px !important;
@@ -7989,10 +8042,11 @@
       object-fit: cover;
     }
 
-    html .app-shell .detail-layout .action-row > :only-child,
-    html .app-shell .detail-layout .action-row > .primary-link:only-child,
-    html .app-shell .detail-layout .action-row > .primary-link:nth-last-child(3),
-    html .app-shell .detail-layout .action-row > .primary-link:nth-last-child(1) {
+    html .app-shell .detail-layout > .work-overview-content > .action-row > :only-child,
+    html .app-shell .detail-layout > .work-overview-content > .action-row > .primary-link:only-child,
+    html .app-shell .detail-layout > .work-overview-content > .action-row > .primary-link:nth-last-child(3),
+    html .app-shell .detail-layout > .work-overview-content > .action-row > .primary-link:nth-last-child(1),
+    html .app-shell .detail-layout > .work-overview-content > .action-row > span.muted {
       grid-column: 1 / -1;
     }
 
@@ -11733,6 +11787,220 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
+    min-width: 0;
+  }
+
+  /* Game Resources & Tavern Saved Assets — unified clean design-system layout */
+  .game-resources {
+    display: grid;
+    gap: 14px;
+    margin-top: 24px;
+    min-width: 0;
+  }
+
+  .game-resources-header {
+    display: grid;
+    gap: 4px;
+  }
+
+  .game-resources-header h2 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 650;
+    color: var(--color-text-1);
+  }
+
+  .game-resources-note {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .game-resource-list {
+    display: grid;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  .game-resource-card {
+    display: grid;
+    gap: 10px;
+    padding: 14px 16px;
+    background: var(--color-bg-2);
+    border: 1px solid var(--color-border-1);
+    border-radius: 12px;
+    min-width: 0;
+  }
+
+  .game-resource-head {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .game-resource-head h3 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 650;
+    line-height: 1.35;
+    color: var(--color-text-1);
+    overflow-wrap: anywhere;
+  }
+
+  .game-resource-card .game-resource-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--color-text-2);
+  }
+
+  .game-resource-notes {
+    border-top: 1px solid var(--color-border-1);
+    padding-top: 10px;
+    margin: 0;
+    min-width: 0;
+  }
+
+  .game-resource-notes > summary {
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--color-text-2);
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .game-resource-notes > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .game-resource-notes > summary::after {
+    content: '';
+    width: 7px;
+    height: 7px;
+    border-right: 1.6px solid currentColor;
+    border-bottom: 1.6px solid currentColor;
+    transform: rotate(45deg);
+    transition: transform 0.16s ease;
+    flex-shrink: 0;
+  }
+
+  .game-resource-notes[open] > summary::after {
+    transform: rotate(-135deg);
+  }
+
+  .game-resource-notes > p {
+    margin: 8px 0 0;
+    font-size: 13px;
+    line-height: 1.65;
+    color: var(--color-text-2);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .game-resource-channels {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .game-resolved-panel {
+    display: grid;
+    gap: 12px;
+    padding: 14px 16px;
+    background: var(--color-bg-2);
+    border: 1px solid var(--color-border-2);
+    border-radius: 12px;
+    min-width: 0;
+  }
+
+  .game-resolved-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .game-resolved-head h3 {
+    margin: 0;
+    font-size: 14.5px;
+    font-weight: 650;
+  }
+
+  .game-resolved-rows {
+    display: grid;
+    gap: 8px;
+  }
+
+  .game-resolved-row,
+  .game-resolved-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .game-resolved-footer {
+    padding-top: 8px;
+    border-top: 1px solid var(--color-border-1);
+  }
+
+  .game-resources-status {
+    margin: 0;
+    font-size: 13px;
+    color: var(--color-text-2);
+  }
+
+  .game-resources-error {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    background: var(--color-danger-light-1, rgba(220, 38, 38, 0.08));
+    color: var(--color-danger-6, #b91c1c);
+    font-size: 13px;
+  }
+
+  /* Tavern Saved Library responsive row */
+  .tavern-asset-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px 14px;
+    padding: 12px 16px;
+    min-width: 0;
+  }
+
+  .tavern-asset-title {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    min-width: 0;
+    flex: 1 1 200px;
+  }
+
+  .tavern-asset-title strong {
+    overflow-wrap: anywhere;
+  }
+
+  .tavern-asset-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
     min-width: 0;
   }
 

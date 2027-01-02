@@ -1362,11 +1362,13 @@ export function EhViewerEnrichSection({
   onEnriched?: () => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const [dbBusy, setDbBusy] = useState(false);
   const [applyCategoryAsLabel, setApplyCategoryAsLabel] = useState(false);
   const [summaryText, setSummaryText] = useState('');
   const [detailErrors, setDetailErrors] = useState<string[]>([]);
   const [hardFailed, setHardFailed] = useState(false);
   const [error, setError] = useState('');
+  const dbSyncInputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const stoppedRef = useRef(false);
 
@@ -1380,6 +1382,39 @@ export function EhViewerEnrichSection({
   const stopEnrich = () => {
     stoppedRef.current = true;
     abortRef.current?.abort();
+  };
+
+  const handleDbSyncSelected = async (file: File | undefined) => {
+    if (!file || busy || dbBusy) return;
+    if (file.size > 64 * 1024 * 1024) {
+      setError(t('数据库文件不能超过 64 MiB。'));
+      return;
+    }
+    setDbBusy(true);
+    setError('');
+    setDetailErrors([]);
+    setHardFailed(false);
+    try {
+      const resp = await api.syncEhViewerDb(file, applyCategoryAsLabel);
+      const r = resp.result;
+      setSummaryText(
+        t('已从数据库匹配 {matched} 部（修正 Token {tokens}，补全标签 {tags}，同步分类 {labels}）', {
+          matched: r.matchedWorks,
+          tokens: r.tokensUpdated,
+          tags: r.tagsUpdated,
+          labels: r.labelsUpdated,
+        }),
+      );
+      if (r.tokensUpdated > 0 || r.tagsUpdated > 0 || r.labelsUpdated > 0) {
+        invalidate();
+        showToast(t('已从 EhViewer 数据库同步配置'), 'success');
+        onEnriched?.();
+      }
+    } catch (reason) {
+      setError(msg(reason));
+    } finally {
+      setDbBusy(false);
+    }
   };
 
   const runEnrich = async () => {
@@ -1539,15 +1574,36 @@ export function EhViewerEnrichSection({
             })}
           </span>
         </div>
-        {busy ? (
-          <button type="button" className="chip" onClick={stopEnrich}>
-            {t('停止补全')}
+        <div className="dl-enrich-actions">
+          <input
+            ref={dbSyncInputRef}
+            type="file"
+            accept="*/*"
+            style={{ display: 'none' }}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              void handleDbSyncSelected(file);
+              e.target.value = '';
+            }}
+          />
+          <button
+            type="button"
+            className="chip"
+            disabled={busy || dbBusy}
+            onClick={() => dbSyncInputRef.current?.click()}
+          >
+            {dbBusy ? t('正在同步 .db…') : t('从 .db 同步')}
           </button>
-        ) : (
-          <button type="button" className="chip" onClick={() => void runEnrich()}>
-            {t('补全标签')}
-          </button>
-        )}
+          {busy ? (
+            <button type="button" className="chip" onClick={stopEnrich}>
+              {t('停止补全')}
+            </button>
+          ) : (
+            <button type="button" className="chip" disabled={dbBusy} onClick={() => void runEnrich()}>
+              {t('补全标签')}
+            </button>
+          )}
+        </div>
       </div>
       <label className="dl-toggle-row dl-enrich-opt">
         <input

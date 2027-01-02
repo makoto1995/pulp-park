@@ -2605,5 +2605,9 @@
   "正在删除 {done} / {total}…": "正在刪除 {done} / {total}…",
   "正在处理 {done} / {total}…": "正在處理 {done} / {total}…",
   "已删除 {count} 项": "已刪除 {count} 項",
-  "…… 等共 {count} 项": "…… 等共 {count} 項"
+  "…… 等共 {count} 项": "…… 等共 {count} 項",
+  "从 .db 同步": "從 .db 同步",
+  "正在同步 .db…": "正在同步 .db…",
+  "已从数据库匹配 {matched} 部（修正 Token {tokens}，补全标签 {tags}，同步分类 {labels}）": "已從資料庫比對 {matched} 部（修正 Token {tokens}，補全標籤 {tags}，同步分類 {labels}）",
+  "已从 EhViewer 数据库同步配置": "已從 EhViewer 資料庫同步設定"
 }

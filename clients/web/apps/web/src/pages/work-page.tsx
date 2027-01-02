@@ -595,14 +595,21 @@ export function WorkPage({
                 {message ? <p role="status">{message}</p> : null}
                 {updateRead.error ? <button className="chip" onClick={updateRead.retry}>{t('标为已读')}</button> : null}
 
-                {work.capabilities.onlineGame || work.capabilities.gameResources ? (
-                  <GameResources key={'game:' + workIdentityKey({ source, id })} source={source} workId={id} title={work.title} online={work.capabilities.onlineGame === true} />
-                ) : null}
                 {work.capabilities.tavernAsset ? <TavernSourcePanel source={source} workId={id} sourceUrl={work.sourceUrl} /> : null}
 
                 <WorkFacts work={work} />
               </div>
             </section>
+
+            {work.capabilities.onlineGame || work.capabilities.gameResources ? (
+              <GameResources
+                key={'game:' + workIdentityKey({ source, id })}
+                source={source}
+                workId={id}
+                title={work.title}
+                online={work.capabilities.onlineGame === true}
+              />
+            ) : null}
 
             <section className="detail-body">
               {work.summary?.trim() ? (

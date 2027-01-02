@@ -2605,5 +2605,9 @@
   "正在删除 {done} / {total}…": "Удаление {done} / {total}…",
   "正在处理 {done} / {total}…": "Обработка {done} / {total}…",
   "已删除 {count} 项": "Удалено: {count}",
-  "…… 等共 {count} 项": "… всего {count}"
+  "…… 等共 {count} 项": "… всего {count}",
+  "从 .db 同步": "Синхр. из .db",
+  "正在同步 .db…": "Синхронизация .db…",
+  "已从数据库匹配 {matched} 部（修正 Token {tokens}，补全标签 {tags}，同步分类 {labels}）": "Найдено в БД: {matched} (токенов {tokens}, тегов {tags}, меток {labels})",
+  "已从 EhViewer 数据库同步配置": "Метаданные синхронизированы из БД EhViewer"
 }

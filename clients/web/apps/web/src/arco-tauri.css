@@ -1456,17 +1456,19 @@
     }
   }
 
-  /* Mobile: give landscape video & voice covers full-width hero stage instead of tiny 136px float */
+  /* Mobile: give landscape video, voice & metadata covers full-width hero stage instead of tiny 136px float */
   @media (max-width: 839px) {
     .detail-layout.detail-video,
-    .detail-layout.detail-voice {
+    .detail-layout.detail-voice,
+    .detail-layout.detail-metadata {
       display: grid;
       grid-template-columns: 1fr;
       gap: 16px;
     }
 
     .detail-layout.detail-video > .detail-cover,
-    .detail-layout.detail-voice > .detail-cover {
+    .detail-layout.detail-voice > .detail-cover,
+    .detail-layout.detail-metadata > .detail-cover {
       float: none;
       width: 100%;
       max-width: 100%;

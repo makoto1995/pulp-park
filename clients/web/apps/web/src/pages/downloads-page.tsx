@@ -308,7 +308,6 @@ export function DownloadsPage({
         (item) =>
           (item.source === 'local' || item.source === '_local') &&
           (item.externalFormat === 'ehviewer' || item.workId.startsWith('eh-') || Boolean(item.ehGid)) &&
-          Boolean(item.ehToken) &&
           !item.ehEnriched &&
           (!item.tags || item.tags.length === 0),
       )

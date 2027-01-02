@@ -1142,38 +1142,82 @@ pub fn parse_ehviewer_meta(content: &str, folder_name: &str) -> EhViewerMeta {
     }
 }
 
-pub fn read_ehviewer_db_labels_from_file(db_path: &Path) -> HashMap<String, String> {
-    let mut map = HashMap::new();
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EhViewerDbRecord {
+    pub gid: String,
+    pub token: Option<String>,
+    pub title: Option<String>,
+    pub title_jpn: Option<String>,
+    pub category: Option<String>,
+    pub uploader: Option<String>,
+    pub label: Option<String>,
+    pub tags: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EhViewerDbSyncSummary {
+    pub db_record_count: usize,
+    pub matched_works: usize,
+    pub tokens_updated: usize,
+    pub tags_updated: usize,
+    pub authors_updated: usize,
+    pub labels_updated: usize,
+    pub created_labels: Vec<String>,
+}
+
+fn parse_eh_db_tags(raw: &str) -> Vec<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    let mut out: Vec<String> = Vec::new();
+    let mut push = |val: &str| {
+        let clean = val.trim().trim_matches('"').trim_matches('\'').trim();
+        if !clean.is_empty() && !out.iter().any(|x| x.eq_ignore_ascii_case(clean)) {
+            out.push(clean.to_owned());
+        }
+    };
+    if trimmed.starts_with('[') {
+        if let Ok(arr) = serde_json::from_str::<Vec<String>>(trimmed) {
+            for s in arr {
+                push(&s);
+            }
+            return out;
+        }
+    }
+    for part in trimmed.split(['\n', '\r', ',', ';', '|']) {
+        push(part);
+    }
+    out
+}
+
+fn eh_db_table_priority(name: &str) -> u8 {
+    let lower = name.to_ascii_lowercase();
+    if lower == "downloads" {
+        0
+    } else if lower == "download_info" || lower.contains("download") {
+        1
+    } else if lower == "local_favorites" || lower.contains("favorite") {
+        2
+    } else if lower == "galleries" || lower.contains("gallery") {
+        3
+    } else if lower == "history" {
+        4
+    } else {
+        5
+    }
+}
+
+/// Reads full per-gallery metadata (token, label, category, uploader, title, simple_tags)
+/// from any EhViewer SQLite backup database (Hippo / NekoInverter / SXJ / FooIbar / Kotlin Room).
+pub fn read_ehviewer_db_records_from_file(db_path: &Path) -> HashMap<String, EhViewerDbRecord> {
+    let mut map: HashMap<String, EhViewerDbRecord> = HashMap::new();
     let Ok(conn) = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY) else {
         return map;
     };
-    // 1. Standard EhViewer SQLite schemas across Hippo / NekoInverter / SXJ / Kotlin Room forks
-    let queries = [
-        "SELECT CAST(GID AS TEXT), LABEL FROM DOWNLOADS WHERE LABEL IS NOT NULL AND TRIM(LABEL) != ''",
-        "SELECT CAST(gid AS TEXT), label FROM downloads WHERE label IS NOT NULL AND TRIM(label) != ''",
-        "SELECT CAST(GID AS TEXT), LABEL FROM DOWNLOAD_INFO WHERE LABEL IS NOT NULL AND TRIM(LABEL) != ''",
-    ];
-    for sql in queries {
-        if let Ok(mut stmt) = conn.prepare(sql) {
-            if let Ok(rows) = stmt.query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            }) {
-                for row in rows.flatten() {
-                    let gid = row.0.trim().to_owned();
-                    if !gid.is_empty() {
-                        if let Some(lbl) = clean_label(Some(&row.1)) {
-                            map.insert(gid, lbl);
-                        }
-                    }
-                }
-                if !map.is_empty() {
-                    return map;
-                }
-            }
-        }
-    }
-    // 2. Dynamic fallback: inspect all user tables for any pair of (gid, label) columns
-    let table_names: Vec<String> = conn
+    let mut table_names: Vec<String> = conn
         .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
         .ok()
         .and_then(|mut st| {
@@ -1182,6 +1226,8 @@ pub fn read_ehviewer_db_labels_from_file(db_path: &Path) -> HashMap<String, Stri
                 .map(|rows| rows.flatten().collect())
         })
         .unwrap_or_default();
+    table_names.sort_by_key(|name| (eh_db_table_priority(name), name.to_ascii_lowercase()));
+
     for table in table_names {
         let safe_table = table.replace('"', "\"\"");
         let cols: Vec<String> = conn
@@ -1193,32 +1239,121 @@ pub fn read_ehviewer_db_labels_from_file(db_path: &Path) -> HashMap<String, Stri
                     .map(|rows| rows.flatten().collect())
             })
             .unwrap_or_default();
-        let gid_col = cols
-            .iter()
-            .find(|c| c.eq_ignore_ascii_case("gid") || c.eq_ignore_ascii_case("gallery_id"));
-        let lbl_col = cols
-            .iter()
-            .find(|c| c.eq_ignore_ascii_case("label") || c.eq_ignore_ascii_case("download_label"));
-        if let (Some(gc), Some(lc)) = (gid_col, lbl_col) {
-            let safe_gc = gc.replace('"', "\"\"");
-            let safe_lc = lc.replace('"', "\"\"");
-            let sql = format!(
-                "SELECT CAST(\"{safe_gc}\" AS TEXT), CAST(\"{safe_lc}\" AS TEXT) FROM \"{safe_table}\" WHERE \"{safe_lc}\" IS NOT NULL AND TRIM(CAST(\"{safe_lc}\" AS TEXT)) != ''"
-            );
-            if let Ok(mut stmt) = conn.prepare(&sql) {
-                if let Ok(rows) = stmt.query_map([], |row| {
-                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-                }) {
-                    for row in rows.flatten() {
-                        let gid = row.0.trim().to_owned();
-                        if !gid.is_empty() && gid.chars().all(|c| c.is_ascii_digit()) {
-                            if let Some(lbl) = clean_label(Some(&row.1)) {
-                                map.insert(gid, lbl);
-                            }
-                        }
+        let find_col = |candidates: &[&str]| -> Option<String> {
+            candidates.iter().find_map(|wanted| {
+                cols.iter()
+                    .find(|c| c.eq_ignore_ascii_case(wanted))
+                    .cloned()
+            })
+        };
+        let Some(gid_col) = find_col(&["gid", "gallery_id"]) else {
+            continue;
+        };
+        let token_col = find_col(&["token", "gallery_token"]);
+        let title_col = find_col(&["title"]);
+        let title_jpn_col = find_col(&["title_jpn", "titlejpn"]);
+        let cat_col = find_col(&["category"]);
+        let uploader_col = find_col(&["uploader"]);
+        let label_col = find_col(&["label", "download_label"]);
+        let tags_col = find_col(&["simple_tags", "simpletags", "tags"]);
+
+        if token_col.is_none()
+            && label_col.is_none()
+            && tags_col.is_none()
+            && uploader_col.is_none()
+            && cat_col.is_none()
+        {
+            continue;
+        }
+
+        let col_expr = |col: &Option<String>| -> String {
+            match col {
+                Some(c) => format!("CAST(\"{}\" AS TEXT)", c.replace('"', "\"\"")),
+                None => "NULL".to_owned(),
+            }
+        };
+        let sql = format!(
+            "SELECT CAST(\"{}\" AS TEXT), {}, {}, {}, {}, {}, {}, {} FROM \"{}\"",
+            gid_col.replace('"', "\"\""),
+            col_expr(&token_col),
+            col_expr(&title_col),
+            col_expr(&title_jpn_col),
+            col_expr(&cat_col),
+            col_expr(&uploader_col),
+            col_expr(&label_col),
+            col_expr(&tags_col),
+            safe_table,
+        );
+        let Ok(mut stmt) = conn.prepare(&sql) else {
+            continue;
+        };
+        let Ok(rows) = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, Option<String>>(0)?,
+                row.get::<_, Option<String>>(1)?,
+                row.get::<_, Option<String>>(2)?,
+                row.get::<_, Option<String>>(3)?,
+                row.get::<_, Option<String>>(4)?,
+                row.get::<_, Option<String>>(5)?,
+                row.get::<_, Option<String>>(6)?,
+                row.get::<_, Option<String>>(7)?,
+            ))
+        }) else {
+            continue;
+        };
+        for row in rows.flatten() {
+            let Some(gid_raw) = row.0 else {
+                continue;
+            };
+            let gid = gid_raw.trim().to_owned();
+            if gid.is_empty() || gid.len() > 12 || !gid.chars().all(|c| c.is_ascii_digit()) {
+                continue;
+            }
+            let entry = map.entry(gid.clone()).or_insert_with(|| EhViewerDbRecord {
+                gid,
+                ..Default::default()
+            });
+            if entry.token.is_none() {
+                if let Some(tok) = row.1.as_deref().map(str::trim) {
+                    if tok.len() >= 6 && tok.len() <= 16 && tok.chars().all(|c| c.is_ascii_hexdigit()) {
+                        entry.token = Some(tok.to_ascii_lowercase());
                     }
-                    if !map.is_empty() {
-                        return map;
+                }
+            }
+            if entry.title.is_none() {
+                if let Some(t) = row.2.as_deref().map(str::trim).filter(|s| is_usable_eh_title(s)) {
+                    entry.title = Some(t.to_owned());
+                }
+            }
+            if entry.title_jpn.is_none() {
+                if let Some(tj) = row.3.as_deref().map(str::trim).filter(|s| is_usable_eh_title(s)) {
+                    entry.title_jpn = Some(tj.to_owned());
+                }
+            }
+            if entry.category.is_none() {
+                if let Some(cat_raw) = row.4.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                    if let Ok(num) = cat_raw.parse::<i64>() {
+                        entry.category = eh_category_name(num).map(str::to_owned);
+                    } else {
+                        entry.category = Some(cat_raw.to_owned());
+                    }
+                }
+            }
+            if entry.uploader.is_none() {
+                if let Some(up) = row.5.as_deref().map(str::trim).filter(|s| !s.is_empty() && !s.starts_with("http")) {
+                    entry.uploader = Some(up.to_owned());
+                }
+            }
+            if entry.label.is_none() {
+                if let Some(lbl) = clean_label(row.6.as_deref()) {
+                    entry.label = Some(lbl);
+                }
+            }
+            if entry.tags.is_empty() {
+                if let Some(raw_tags) = row.7.as_deref() {
+                    let parsed = parse_eh_db_tags(raw_tags);
+                    if !parsed.is_empty() {
+                        entry.tags = parsed;
                     }
                 }
             }
@@ -1227,7 +1362,14 @@ pub fn read_ehviewer_db_labels_from_file(db_path: &Path) -> HashMap<String, Stri
     map
 }
 
-fn read_ehviewer_db_labels(root: &Path) -> HashMap<String, String> {
+pub fn read_ehviewer_db_labels_from_file(db_path: &Path) -> HashMap<String, String> {
+    read_ehviewer_db_records_from_file(db_path)
+        .into_iter()
+        .filter_map(|(gid, rec)| rec.label.map(|lbl| (gid, lbl)))
+        .collect()
+}
+
+fn read_ehviewer_db_records(root: &Path) -> HashMap<String, EhViewerDbRecord> {
     let mut candidates = Vec::new();
     let sub_db = root.join("databases");
     let sub_backup = root.join("backup");
@@ -1258,7 +1400,7 @@ fn read_ehviewer_db_labels(root: &Path) -> HashMap<String, String> {
         }
     }
     for db_path in candidates {
-        let map = read_ehviewer_db_labels_from_file(&db_path);
+        let map = read_ehviewer_db_records_from_file(&db_path);
         if !map.is_empty() {
             return map;
         }
@@ -1267,13 +1409,34 @@ fn read_ehviewer_db_labels(root: &Path) -> HashMap<String, String> {
 }
 
 /// Safely extracts a 10-char hex E-Hentai token from binary (e.g. CBOR) `.ehviewer` payloads
-/// without ever touching titles.
+/// without ever touching titles or confusing `pTokenMap` entries for the gallery token.
 fn extract_eh_token_from_binary(raw: &[u8]) -> Option<String> {
     let needle = b"token";
     let mut pos = 0usize;
     while let Some(rel) = raw[pos..].windows(needle.len()).position(|w| w == needle) {
-        let start = pos + rel + needle.len();
-        let end = (start + 24).min(raw.len());
+        let key_start = pos + rel;
+        let prev = key_start.checked_sub(1).and_then(|idx| raw.get(idx)).copied();
+        // Skip "pToken" / "pTokenMap" keys (preceded by ASCII letter).
+        if prev.is_some_and(|b| b.is_ascii_alphabetic()) {
+            pos = key_start + needle.len();
+            continue;
+        }
+        let start = key_start + needle.len();
+        // Skip keys like "tokenMap" (followed by ASCII letter).
+        if raw.get(start).copied().is_some_and(|b| b.is_ascii_alphabetic()) {
+            pos = start;
+            continue;
+        }
+        // CBOR exact text(10) header 0x6a immediately after "token"
+        if raw.get(start) == Some(&0x6a) && start + 11 <= raw.len() {
+            let tok = &raw[start + 1..start + 11];
+            if tok.iter().all(|b| b.is_ascii_hexdigit()) {
+                if let Ok(s) = std::str::from_utf8(tok) {
+                    return Some(s.to_ascii_lowercase());
+                }
+            }
+        }
+        let end = (start + 16).min(raw.len());
         let slice = &raw[start..end];
         for i in 0..slice.len() {
             if i + 10 <= slice.len()
@@ -1441,7 +1604,7 @@ struct DiscoveredWork {
 fn inspect_ehviewer_gallery(
     dir: &Path,
     suggested_parent_label: Option<String>,
-    db_labels: &HashMap<String, String>,
+    db_records: &HashMap<String, EhViewerDbRecord>,
 ) -> Option<DiscoveredWork> {
     let folder_name = dir.file_name()?.to_string_lossy().into_owned();
     if folder_name.ends_with("_tmp") || folder_name.starts_with('.') {
@@ -1486,21 +1649,30 @@ fn inspect_ehviewer_gallery(
         .iter()
         .filter_map(|p| fs::metadata(p).ok().map(|m| m.len()))
         .sum();
+    let db_rec = meta.gid.as_ref().and_then(|g| db_records.get(g));
     let work_id = if let Some(ref gid) = meta.gid {
         format!("eh-{gid}")
     } else {
         format!("eh-{}", sha1_hex16(dir.to_string_lossy().as_bytes()))
     };
-    let suggested_label = meta
-        .gid
-        .as_ref()
-        .and_then(|g| db_labels.get(g).cloned())
+    let suggested_label = db_rec
+        .and_then(|r| r.label.clone())
         .or(suggested_parent_label);
-    let mut tags = Vec::new();
-    if let Some(ref cat) = meta.category_tag {
-        tags.push(cat.clone());
+    // Prefer authoritative DB token over heuristic `.ehviewer` extraction.
+    let final_token = db_rec
+        .and_then(|r| r.token.clone())
+        .or(meta.token);
+    let mut tags = db_rec.map(|r| r.tags.clone()).unwrap_or_default();
+    if tags.is_empty() {
+        if let Some(ref cat) = meta.category_tag {
+            tags.push(cat.clone());
+        }
     }
-    let authors = meta.uploader.into_iter().collect();
+    let authors: Vec<String> = db_rec
+        .and_then(|r| r.uploader.clone())
+        .or(meta.uploader)
+        .into_iter()
+        .collect();
     let page_count = images.len();
     Some(DiscoveredWork {
         work_id,
@@ -1510,7 +1682,7 @@ fn inspect_ehviewer_gallery(
         source_name: "EhViewer".to_owned(),
         suggested_label,
         gid: meta.gid,
-        token: meta.token,
+        token: final_token,
         authors,
         tags,
         description: String::new(),
@@ -1677,7 +1849,7 @@ fn inspect_tachiyomi_manga_dir(
 fn discover_external_works(
     root: &Path,
     format: ExternalDirFormat,
-    db_labels: &HashMap<String, String>,
+    db_records: &HashMap<String, EhViewerDbRecord>,
 ) -> Vec<DiscoveredWork> {
     let mut found = Vec::new();
     let mut seen_paths: HashSet<PathBuf> = HashSet::new();
@@ -1690,7 +1862,7 @@ fn discover_external_works(
 
     // Case 0: root itself is a single EhViewer gallery
     if matches!(format, ExternalDirFormat::Auto | ExternalDirFormat::EhViewer) {
-        if let Some(work) = inspect_ehviewer_gallery(root, parent_label.clone(), db_labels) {
+        if let Some(work) = inspect_ehviewer_gallery(root, parent_label.clone(), db_records) {
             return vec![work];
         }
     }
@@ -1737,7 +1909,7 @@ fn discover_external_works(
 
         // 1A: d1 is directly an EhViewer gallery (<root>/<gid>-<title>)
         if matches!(format, ExternalDirFormat::Auto | ExternalDirFormat::EhViewer) {
-            if let Some(work) = inspect_ehviewer_gallery(d1, root_label.clone(), db_labels) {
+            if let Some(work) = inspect_ehviewer_gallery(d1, root_label.clone(), db_records) {
                 if seen_paths.insert(work.path.clone()) {
                     found.push(work);
                 }
@@ -1769,7 +1941,7 @@ fn discover_external_works(
         if matches!(format, ExternalDirFormat::Auto | ExternalDirFormat::EhViewer) {
             let mut eh_children = Vec::new();
             for d2 in &level2_dirs {
-                if let Some(work) = inspect_ehviewer_gallery(d2, d1_label.clone(), db_labels) {
+                if let Some(work) = inspect_ehviewer_gallery(d2, d1_label.clone(), db_records) {
                     eh_children.push(work);
                 }
             }
@@ -2447,6 +2619,160 @@ impl ProgressStore {
         Ok((enriched, created_labels.into_keys().collect()))
     }
 
+    /// Authoritatively syncs EhViewer `.db` records (true gallery tokens, simple tags, uploader,
+    /// category, download labels) onto already-imported local EhViewer works.
+    pub fn sync_ehviewer_db_metadata(
+        &self,
+        records: &HashMap<String, EhViewerDbRecord>,
+        apply_category_as_label: bool,
+    ) -> Result<EhViewerDbSyncSummary> {
+        let mut summary = EhViewerDbSyncSummary {
+            db_record_count: records.len(),
+            ..Default::default()
+        };
+        if records.is_empty() {
+            return Ok(summary);
+        }
+        let mut db = self.lock()?;
+        let rows: Vec<(String, String, String)> = {
+            let mut stmt =
+                db.prepare("SELECT uid, json, dir FROM download_tasks WHERE source='local'")?;
+            let mapped = stmt.query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })?;
+            mapped.flatten().collect()
+        };
+
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut created_labels: BTreeMap<String, ()> = BTreeMap::new();
+
+        for (uid, raw, dir_str) in rows {
+            let work_id = uid.strip_prefix("local:").unwrap_or(&uid);
+            let Ok(mut task) = serde_json::from_str::<Value>(&raw) else {
+                continue;
+            };
+            let gid = task["item"]["ehGid"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
+                .map(str::to_owned)
+                .or_else(|| {
+                    work_id
+                        .strip_prefix("eh-")
+                        .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
+                        .map(str::to_owned)
+                });
+            let Some(gid) = gid else {
+                continue;
+            };
+            let Some(rec) = records.get(&gid) else {
+                continue;
+            };
+            summary.matched_works += 1;
+            let mut changed = false;
+
+            if let Some(item) = task.get_mut("item").and_then(Value::as_object_mut) {
+                if item.get("ehGid").and_then(Value::as_str).is_none() {
+                    item.insert("ehGid".into(), json!(gid));
+                    changed = true;
+                }
+                if let Some(ref db_tok) = rec.token {
+                    let cur_tok = item
+                        .get("ehToken")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .unwrap_or("");
+                    if !cur_tok.eq_ignore_ascii_case(db_tok) {
+                        item.insert("ehToken".into(), json!(db_tok));
+                        summary.tokens_updated += 1;
+                        changed = true;
+                        // Allow re-enrichment when a missing/wrong token is repaired and tags are still absent.
+                        let has_tags = item
+                            .get("tags")
+                            .and_then(Value::as_array)
+                            .is_some_and(|a| !a.is_empty());
+                        if !has_tags {
+                            item.remove("ehEnrichedAt");
+                        }
+                    }
+                }
+                if !rec.tags.is_empty() {
+                    let has_tags = item
+                        .get("tags")
+                        .and_then(Value::as_array)
+                        .is_some_and(|a| !a.is_empty());
+                    if !has_tags {
+                        item.insert("tags".into(), json!(rec.tags));
+                        summary.tags_updated += 1;
+                        changed = true;
+                    }
+                }
+                if let Some(ref up) = rec.uploader {
+                    let has_authors = item
+                        .get("authors")
+                        .and_then(Value::as_array)
+                        .is_some_and(|a| !a.is_empty());
+                    if !has_authors {
+                        item.insert("authors".into(), json!([up]));
+                        summary.authors_updated += 1;
+                        changed = true;
+                    }
+                }
+                if let Some(ref cat) = rec.category {
+                    if item
+                        .get("ehCategory")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .unwrap_or("")
+                        .is_empty()
+                    {
+                        item.insert("ehCategory".into(), json!(cat));
+                        changed = true;
+                    }
+                }
+            }
+
+            if clean_label(task["downloadLabel"].as_str()).is_none() {
+                let next_label = rec.label.clone().or_else(|| {
+                    if apply_category_as_label {
+                        clean_label(rec.category.as_deref())
+                    } else {
+                        None
+                    }
+                });
+                if let Some(lbl) = next_label {
+                    if let Some(obj) = task.as_object_mut() {
+                        obj.insert("downloadLabel".into(), json!(lbl));
+                        created_labels.insert(lbl, ());
+                        summary.labels_updated += 1;
+                        changed = true;
+                    }
+                }
+            }
+
+            if changed {
+                tx.execute(
+                    "UPDATE download_tasks SET json=?1 WHERE uid=?2",
+                    params![task.to_string(), uid],
+                )?;
+                let item_val = task["item"].clone();
+                let _ = park_storage::library::upsert_summary(&tx, "local", &item_val);
+                let work_json_path = PathBuf::from(&dir_str).join("work.json");
+                if work_json_path.parent().is_some_and(|p| p.is_dir()) {
+                    let _ = fs::write(&work_json_path, item_val.to_string());
+                }
+            }
+        }
+
+        tx.commit()?;
+        summary.created_labels = created_labels.into_keys().collect();
+        Ok(summary)
+    }
+
     pub fn all_download_labels(&self) -> Result<HashMap<(String, String), String>> {
         let db = self.lock()?;
         let mut stmt = db.prepare("SELECT source, uid, json FROM download_tasks")?;
@@ -2788,8 +3114,9 @@ impl ProgressStore {
             return Err(StorageError::InvalidDownload);
         }
         let canonical = io(root.canonicalize())?;
-        let db_labels = read_ehviewer_db_labels(&canonical);
-        let discovered = discover_external_works(&canonical, format, &db_labels);
+        let db_records = read_ehviewer_db_records(&canonical);
+        let detected_db_labels = db_records.values().filter(|r| r.label.is_some()).count();
+        let discovered = discover_external_works(&canonical, format, &db_records);
 
         let existing_uids: HashSet<String> = {
             let db = self.lock()?;
@@ -2824,7 +3151,7 @@ impl ProgressStore {
 
         Ok(ScanDirectoryResult {
             root_path: canonical.to_string_lossy().into_owned(),
-            detected_db_labels: db_labels.len(),
+            detected_db_labels,
             items,
         })
     }
@@ -2838,8 +3165,8 @@ impl ProgressStore {
             return Err(StorageError::InvalidDownload);
         }
         let canonical = io(opts.root_path.canonicalize())?;
-        let db_labels = read_ehviewer_db_labels(&canonical);
-        let discovered = discover_external_works(&canonical, opts.format, &db_labels);
+        let db_records = read_ehviewer_db_records(&canonical);
+        let discovered = discover_external_works(&canonical, opts.format, &db_records);
         let filter_set: Option<HashSet<String>> = opts
             .selected_paths
             .map(|list| list.into_iter().collect());
@@ -2879,7 +3206,7 @@ impl ProgressStore {
                 .get(&path_str)
                 .or_else(|| work.gid.as_ref().and_then(|g| opts.label_overrides.get(g)))
                 .and_then(|s| clean_label(Some(s)));
-            let db_matched_label = work.gid.as_ref().and_then(|g| db_labels.get(g).cloned());
+            let db_matched_label = work.gid.as_ref().and_then(|g| db_records.get(g).and_then(|r| r.label.clone()));
             let explicit_opt_label = clean_label(opts.download_label.as_deref());
             let effective_label = match opts.label_mode.as_str() {
                 "none" => None,
@@ -3422,15 +3749,30 @@ mod tests {
             .unwrap();
         assert!(imp_b.created_labels.is_empty());
 
-        // Case C: uploaded EhViewer DB backup (custom schema) + enrichment updates tags & authors
+        // Case C: uploaded EhViewer DB backup (custom schema) + DB sync repairs wrong/missing token & syncs tags/labels
         let db_file = tmp.path().join("backup-eh.db");
         {
             let conn = Connection::open(&db_file).unwrap();
-            conn.execute("CREATE TABLE custom_dl (gallery_id INTEGER, download_label TEXT)", []).unwrap();
-            conn.execute("INSERT INTO custom_dl VALUES (777002, '单行本')", []).unwrap();
+            conn.execute(
+                "CREATE TABLE DOWNLOADS (GID INTEGER, TOKEN TEXT, TITLE TEXT, CATEGORY INTEGER, UPLOADER TEXT, LABEL TEXT, SIMPLE_TAGS TEXT)",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO DOWNLOADS VALUES (777002, '0439fa3666', 'DemoB', 2, 'UploaderB', '单行本', '[\"language:chinese\",\"female:stockings\"]')",
+                [],
+            )
+            .unwrap();
         }
         let parsed_db = read_ehviewer_db_labels_from_file(&db_file);
         assert_eq!(parsed_db.get("777002").map(String::as_str), Some("单行本"));
+        let db_records = read_ehviewer_db_records_from_file(&db_file);
+        let db_sync = store.sync_ehviewer_db_metadata(&db_records, true).unwrap();
+        assert_eq!(db_sync.matched_works, 1);
+        assert_eq!(db_sync.tokens_updated, 1);
+        assert_eq!(db_sync.tags_updated, 1);
+        assert_eq!(db_sync.labels_updated, 1);
+        assert_eq!(db_sync.created_labels, vec!["单行本"]);
 
         let (enriched_cnt, cat_labels) = store
             .apply_ehviewer_enrichment(
@@ -3444,9 +3786,10 @@ mod tests {
             )
             .unwrap();
         assert_eq!(enriched_cnt, 1);
-        assert_eq!(cat_labels, vec!["Doujinshi"]);
+        assert!(cat_labels.is_empty());
         let meta_map = store.all_download_work_metadata().unwrap();
         let m = meta_map.get(&("local".into(), "eh-777002".into())).unwrap();
+        assert_eq!(m.eh_token.as_deref(), Some("0439fa3666"));
         assert_eq!(m.tags, vec!["language:chinese", "female:stockings"]);
         assert_eq!(m.authors, vec!["AuthorX"]);
         assert!(m.eh_enriched);

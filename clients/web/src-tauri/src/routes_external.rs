@@ -7,9 +7,9 @@ use axum::{
 };
 use park_ffi::{
     decode_text_bytes, parse_comic_info_xml, parse_ehviewer_meta, parse_tachiyomi_details_json,
-    preview_novel_bytes, read_ehviewer_db_labels_from_file, DirectoryImportOptions,
-    EhViewerEnrichUpdate, ExternalDirFormat, MemoryComicChapterInput, MemoryComicImportOptions,
-    NovelImportOptions,
+    preview_novel_bytes, read_ehviewer_db_records_from_file, DirectoryImportOptions,
+    EhViewerDbSyncSummary, EhViewerEnrichUpdate, ExternalDirFormat, MemoryComicChapterInput,
+    MemoryComicImportOptions, NovelImportOptions,
 };
 use park_net::Purpose;
 use serde_json::{json, Value};
@@ -35,6 +35,10 @@ pub fn router() -> Router<Arc<AppState>> {
         .route(
             "/api/v1/data-transfer/parse-ehviewer-db",
             post(parse_ehviewer_db),
+        )
+        .route(
+            "/api/v1/data-transfer/sync-ehviewer-db",
+            post(sync_ehviewer_db),
         )
         .layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES));
 
@@ -874,18 +878,32 @@ async fn parse_ehviewer_db(
         }
     }
     let bytes = file_bytes.ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"))?;
-    let labels = tokio::task::spawn_blocking(move || -> Result<HashMap<String, String>, ApiError> {
-        let tmp = tempfile::Builder::new()
-            .prefix("eh-db-")
-            .suffix(".db")
-            .tempfile()
-            .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "STORAGE"))?;
-        std::fs::write(tmp.path(), &bytes)
-            .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "STORAGE"))?;
-        Ok(read_ehviewer_db_labels_from_file(tmp.path()))
-    })
-    .await
-    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+    let st = state.clone();
+    let (labels, sync_summary) =
+        tokio::task::spawn_blocking(move || -> Result<(HashMap<String, String>, EhViewerDbSyncSummary), ApiError> {
+            let tmp = tempfile::Builder::new()
+                .prefix("eh-db-")
+                .suffix(".db")
+                .tempfile()
+                .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "STORAGE"))?;
+            std::fs::write(tmp.path(), &bytes)
+                .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "STORAGE"))?;
+            let records = read_ehviewer_db_records_from_file(tmp.path());
+            let labels: HashMap<String, String> = records
+                .iter()
+                .filter_map(|(gid, rec)| rec.label.as_ref().map(|l| (gid.clone(), l.clone())))
+                .collect();
+            let sync = st
+                .store
+                .sync_ehviewer_db_metadata(&records, false)
+                .unwrap_or_default();
+            if !sync.created_labels.is_empty() {
+                st.ensure_download_labels_registered(&sync.created_labels);
+            }
+            Ok((labels, sync))
+        })
+        .await
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
 
     let unique_labels: Vec<String> = labels
         .values()
@@ -894,12 +912,78 @@ async fn parse_ehviewer_db(
         .into_iter()
         .collect();
     let count = labels.len();
+    if sync_summary.tokens_updated > 0 || sync_summary.tags_updated > 0 || sync_summary.labels_updated > 0 {
+        state.emit_download_event(json!({ "ehDbSynced": sync_summary.matched_works }));
+    }
     Ok(Json(json!({
         "labels": labels,
         "count": count,
         "uniqueLabels": unique_labels,
+        "sync": sync_summary,
         "requestId": state.req_id(),
     })))
+}
+
+async fn sync_ehviewer_db(
+    State(state): State<Arc<AppState>>,
+    mut multipart: Multipart,
+) -> Result<Json<Value>, ApiError> {
+    let mut file_bytes: Option<Vec<u8>> = None;
+    let mut apply_category_as_label = false;
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"))?
+    {
+        match field.name() {
+            Some("file") => {
+                let data = field
+                    .bytes()
+                    .await
+                    .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"))?;
+                if data.len() > 64 * 1024 * 1024 {
+                    return Err(ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "FILE_TOO_LARGE"));
+                }
+                file_bytes = Some(data.to_vec());
+            }
+            Some("applyCategoryAsLabel") => {
+                if let Ok(text) = field.text().await {
+                    apply_category_as_label = matches!(text.trim(), "true" | "1");
+                }
+            }
+            _ => {}
+        }
+    }
+    let bytes = file_bytes.ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST"))?;
+    let st = state.clone();
+    let summary = tokio::task::spawn_blocking(move || -> Result<EhViewerDbSyncSummary, ApiError> {
+        let tmp = tempfile::Builder::new()
+            .prefix("eh-db-sync-")
+            .suffix(".db")
+            .tempfile()
+            .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "STORAGE"))?;
+        std::fs::write(tmp.path(), &bytes)
+            .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "STORAGE"))?;
+        let records = read_ehviewer_db_records_from_file(tmp.path());
+        let summary = st
+            .store
+            .sync_ehviewer_db_metadata(&records, apply_category_as_label)?;
+        if !summary.created_labels.is_empty() {
+            st.ensure_download_labels_registered(&summary.created_labels);
+        }
+        Ok(summary)
+    })
+    .await
+    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"))??;
+
+    let payload = json!({
+        "result": summary,
+        "requestId": state.req_id(),
+    });
+    if summary.tokens_updated > 0 || summary.tags_updated > 0 || summary.labels_updated > 0 {
+        state.emit_download_event(payload.clone());
+    }
+    Ok(Json(payload))
 }
 
 fn format_transport_error(err: &park_net::Error) -> String {

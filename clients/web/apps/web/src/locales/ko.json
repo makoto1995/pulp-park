@@ -2605,5 +2605,9 @@
   "正在删除 {done} / {total}…": "삭제 중 {done} / {total}…",
   "正在处理 {done} / {total}…": "처리 중 {done} / {total}…",
   "已删除 {count} 项": "{count}개 항목 삭제됨",
-  "…… 等共 {count} 项": "… 총 {count}개 항목"
+  "…… 等共 {count} 项": "… 총 {count}개 항목",
+  "从 .db 同步": ".db에서 동기화",
+  "正在同步 .db…": ".db 동기화 중…",
+  "已从数据库匹配 {matched} 部（修正 Token {tokens}，补全标签 {tags}，同步分类 {labels}）": "DB에서 {matched}개 일치 (Token 수정 {tokens}, 태그 보완 {tags}, 라벨 동기화 {labels})",
+  "已从 EhViewer 数据库同步配置": "EhViewer DB에서 메타데이터를 동기화했습니다"
 }
